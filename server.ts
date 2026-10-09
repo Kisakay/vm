@@ -1914,8 +1914,10 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (!db) return bad("history disabled (STATS_DB_FILE empty)", 404);
             const now = Date.now();
             const span = range === "7d" ? 7 * 86400 * 1000 : range === "24h" ? 86400 * 1000 : range === "1h" ? 3600 * 1000 : 15 * 60 * 1000;
-            const rows = db.query("SELECT t,cpu,mem,rx,tx,rd,wr,vcpus FROM samples WHERE vm = ? AND hv = ? AND t >= ? ORDER BY t").all(name, hv.name, now - span) as Array<[number, number, number, number, number, number, number, number]>;
-            const all = rows.map((r) => ({ t: r[0], cpu: r[1], mem: r[2], rx: r[3], tx: r[4], rd: r[5], wr: r[6], vcpus: r[7] }));
+            // bun:sqlite .all() returns OBJECTS ({t, cpu, …}), not tuples:
+            // reading r[0] gave undefined everywhere → empty `{}` on the client.
+            const rows = db.query("SELECT t,cpu,mem,rx,tx,rd,wr,vcpus FROM samples WHERE vm = ? AND hv = ? AND t >= ? ORDER BY t").all(name, hv.name, now - span) as Array<{ t: number; cpu: number; mem: number; rx: number; tx: number; rd: number; wr: number; vcpus: number }>;
+            const all = rows.map((r) => ({ t: r.t, cpu: r.cpu, mem: r.mem, rx: r.rx, tx: r.tx, rd: r.rd, wr: r.wr, vcpus: r.vcpus }));
             const stride = Math.max(1, Math.ceil(all.length / 400));
             return Response.json({ ok: true, points: all.filter((_, i) => i % stride === 0) });
           }
