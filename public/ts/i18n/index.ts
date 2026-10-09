@@ -28,6 +28,18 @@ export function tr(k: string, o: Record<string, string | number>): string {
   return s;
 }
 
+/** Localized memory/storage units. */
+export function memU(): { m: string; g: string; disk: string } {
+  return lang() === "fr" ? { m: "MiB", g: "GiB", disk: "GB" } : { m: "MiB", g: "GiB", disk: "GB" };
+}
+
+/** Localized short days (0 = Sunday, see Date.getDay). */
+export function dowShort(): string[] {
+  return lang() === "fr"
+    ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+}
+
 function paintStatic(): void {
   document.documentElement.lang = lang();
   const lb = document.getElementById("lang-btn");
@@ -39,6 +51,10 @@ function paintStatic(): void {
   if (sub) sub.innerHTML = t("app_sub");
   const lbl = document.getElementById("login-key-lbl");
   if (lbl) lbl.textContent = t("api_key");
+  const tlbl = document.getElementById("login-totp-lbl");
+  if (tlbl) tlbl.textContent = t("login_totp");
+  const totp = document.getElementById("totp") as HTMLInputElement | null;
+  if (totp) totp.placeholder = t("login_totp_ph");
   const btn = document.getElementById("login-btn");
   if (btn) btn.textContent = t("connect");
   const show = document.getElementById("show-btn");

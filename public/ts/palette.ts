@@ -1,5 +1,5 @@
 import { $, $all, ic, esc, mib, osIcon } from "./utils.js";
-import { VM_CACHE } from "./store.js";
+import { VM_CACHE, ROLE } from "./store.js";
 import { t } from "./i18n/index.js";
 import { go } from "./nav.js";
 import { refresh, openConsole } from "./actions.js";
@@ -11,14 +11,17 @@ interface PalItem {
   label: string;
   hint: string;
   run: () => void;
+  /** Visible to admins only (hidden in read-only). */
+  admin?: boolean;
 }
 
 let idx = 0;
 let items: PalItem[] = [];
 
 function allItems(): PalItem[] {
+  const admin = ROLE === "admin";
   const list: PalItem[] = [
-    { icon: "plus", label: t("quick_create"), hint: t("pal_view"), run: () => go("#/create") },
+    { icon: "plus", label: t("quick_create"), hint: t("pal_view"), run: () => go("#/create"), admin: true },
     { icon: "layout-dashboard", label: t("nav_dashboard"), hint: t("pal_view"), run: () => go("#/dashboard") },
     { icon: "monitor", label: t("nav_machines"), hint: t("pal_view"), run: () => go("#/machines") },
     { icon: "disc-3", label: t("nav_isos"), hint: t("pal_view"), run: () => go("#/isos") },
@@ -37,11 +40,11 @@ function allItems(): PalItem[] {
       hint: (v.cpu || "?") + "c · " + mib(v.maxMemKiB || 0) + "M",
       run: () => go("#/vm/" + encodeURIComponent(n)),
     });
-    if (running) {
-      list.push({ icon: "monitor", label: t("d_console") + " : " + n, hint: "VNC/SPICE", run: () => openConsole(n) });
+    if (running && admin) {
+      list.push({ icon: "monitor", label: t("d_console") + " : " + n, hint: "VNC/SPICE", run: () => openConsole(n), admin: true });
     }
   });
-  return list;
+  return admin ? list : list.filter((i) => !i.admin);
 }
 
 export function openPalette(): void {

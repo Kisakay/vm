@@ -2,7 +2,7 @@ import { ic, esc, input, osIcon } from "../utils.js";
 import { VM_CACHE } from "../store.js";
 import { api, fetchVMs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
-import { t, fmtB } from "../i18n/index.js";
+import { t, fmtB, memU, dowShort } from "../i18n/index.js";
 import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
 import { go } from "../nav.js";
@@ -81,7 +81,7 @@ function vmHead(name: string): string {
     "</span>" +
     g +
     "</div></div>" +
-    '<button class="btn btn-default" data-console>' +
+    '<button class="btn btn-default needs-admin" data-console>' +
     ic("monitor") +
     t("d_console") +
     "</button></div>" +
@@ -343,17 +343,17 @@ function paintDetailActions(name: string): void {
   if (!v || !box) return;
   const running = /running/i.test(v.state);
   box.innerHTML = running
-    ? '<button class="btn btn-outline btn-sm" data-a="shutdown">' +
+    ? '<button class="btn btn-outline btn-sm needs-admin" data-a="shutdown">' +
       ic("power") +
       t("stop") +
-      '</button><button class="btn btn-outline btn-sm" data-a="reboot">' +
+      '</button><button class="btn btn-outline btn-sm needs-admin" data-a="reboot">' +
       ic("rotate-ccw") +
       t("reboot") +
-      '</button><button class="btn btn-destructive btn-sm" data-a="destroy">' +
+      '</button><button class="btn btn-destructive btn-sm needs-admin" data-a="destroy">' +
       ic("ban") +
       t("force") +
       "</button>"
-    : '<button class="btn btn-default btn-sm" data-a="start">' + ic("play") + t("start") + "</button>";
+    : '<button class="btn btn-default btn-sm needs-admin" data-a="start">' + ic("play") + t("start") + "</button>";
   box.querySelectorAll("[data-a]").forEach((b) => {
     b.addEventListener("click", () => act(name, b.getAttribute("data-a") || ""));
   });
@@ -601,11 +601,10 @@ async function delBackup(file: string): Promise<void> {
   }
 }
 
-const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
 async function refreshSched(): Promise<void> {
   const box = document.getElementById("sched-list");
   if (!box || !DETAIL) return;
+  const DOW = dowShort();
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/schedule")) as {
       schedules: SchedEntry[];
@@ -646,6 +645,7 @@ async function refreshSched(): Promise<void> {
 function paintSchedDays(): void {
   const box = document.getElementById("sched-days");
   if (!box) return;
+  const DOW = dowShort();
   const sel = new Set([1, 2, 3, 4, 5]);
   box.innerHTML = DOW.map(
     (d, i) =>
@@ -833,7 +833,7 @@ function paintCharts(): void {
       windowSec: D.winSec,
       lines: [{ v: 80, color: "#fcd34d", label: "80 %" }],
     });
-  if (memV) memV.innerHTML = Math.round(lastVal(D.h.mem)) + " <small>/ " + D.memMax + " MiB</small>";
+  if (memV) memV.innerHTML = Math.round(lastVal(D.h.mem)) + " <small>/ " + D.memMax + " " + memU().m + "</small>";
   if (memG)
     memG.innerHTML = chartSVG(
       "mem",

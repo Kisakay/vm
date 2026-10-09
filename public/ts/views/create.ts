@@ -1,7 +1,7 @@
 import { ic, esc, input } from "../utils.js";
 import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
-import { t, fmtB } from "../i18n/index.js";
+import { t, fmtB, memU } from "../i18n/index.js";
 import { go } from "../nav.js";
 import type { IsoFile } from "../types.js";
 
@@ -134,8 +134,8 @@ function paintWizard(): void {
     body =
       '<div class="card-c" style="display:grid;gap:6px">' +
       sliderRow("w-cpu", t("w_cpu"), "cpu", 1, 16, 1, WZ.cpu, "") +
-      sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " GiB") +
-      sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " Go") +
+      sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " " + memU().g) +
+      sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " " + memU().disk) +
       '<div class="recap" style="margin-top:10px">' +
       '<div><b class="mono">' +
       esc(WZ.name) +
@@ -143,9 +143,13 @@ function paintWizard(): void {
       WZ.cpu +
       " vCPU · " +
       WZ.mem +
-      " GiB · " +
+      " " +
+      memU().g +
+      " · " +
       WZ.disk +
-      " Go</span></div>" +
+      " " +
+      memU().disk +
+      "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
       esc(WZ.iso) +
       "</div>" +
@@ -277,7 +281,7 @@ function sliderRow(id: string, lbl: string, icon: string, min: number, max: numb
 function bindSlider(id: string, set: (v: number) => void): void {
   const el = document.getElementById(id) as HTMLInputElement | null;
   if (!el) return;
-  const unit = id === "w-cpu" ? "" : id === "w-mem" ? " GiB" : " GB";
+  const unit = id === "w-cpu" ? "" : id === "w-mem" ? " " + memU().g : " " + memU().disk;
   el.addEventListener("input", () => {
     const o = document.getElementById(id + "-o");
     if (o) o.textContent = el.value + unit;

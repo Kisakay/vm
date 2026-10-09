@@ -123,17 +123,41 @@ websockify, no token on disk.
   with TLS + IP restrictions.
 - Rotation: `bun run genkey --force` (or new prod file), `systemctl restart vm-manager`.
 
-## API (all under `/api`, header `Authorization: Bearer <key>` required)
+## API (header `Authorization: Bearer <key>` required; `X-TOTP` if TOTP is enabled)
 
 | Method | Route | Usage |
 |---|---|---|
-| GET | `/api/vms` | list + state, CPU, RAM |
-| GET | `/api/isos` | detected ISOs (local or via remote SSH) |
-| GET | `/api/auth/verify` | tests your key |
+| GET | `/api/vms` | list + state, CPU, RAM, OS, graphics |
+| GET | `/api/isos` | ISOs `{path, size}` on the hypervisor |
+| POST | `/api/isos/upload` | octet-stream + `X-Filename` (streamed, 409 if it exists) |
+| GET | `/api/auth/verify` | tests your key → `{role}` |
+| POST | `/api/auth/login` | `{totp?}` → 12h session (if TOTP enabled) |
+| DELETE | `/api/auth/session` | revokes the current session |
+| GET | `/api/host/stats` | hypervisor CPU/RAM/pool/network/uptime |
+| GET | `/api/networks` | virtual networks (+ POST create, POST `:net/:action`) |
+| GET | `/api/audit?limit=` | server log (admin) |
+| GET | `/api/jobs/:id` | backup/migration tracking |
 | POST | `/api/vms` | `{name, iso, diskSize:"40G", memory:"4G", cpu:2}` |
-| POST | `/api/vms/:name/action` | `{action: start\|shutdown\|reboot\|destroy\|suspend\|resume\|autostart\|noautostart}` |
-| POST | `/api/vms/:name/config` | `{cpu?, memory?}` (applied at next boot) |
+| POST | `/api/vms/define` | `{xml}`: adopt an existing XML |
+| POST | `/api/vms/:name/action` | `{action: start\|shutdown\|…\|autostart\|noautostart}` |
+| POST | `/api/vms/:name/config` | `{cpu?, memory?}` (next boot) |
+| GET | `/api/vms/:name/stats` | instantaneous counters |
+| GET | `/api/vms/:name/history?range=` | `live\|1h\|24h\|7d` (sqlite) |
+| POST | `/api/vms/:name/stats-ticket` | ticket for `/ws/stats` |
+| POST | `/api/vms/:name/console` | `{viewOnly?}` → noVNC/SPICE URL + token |
+| GET/POST | `/api/vms/:name/snapshots` | list / creates `{name, diskOnly?}` |
+| POST | `/api/vms/:name/snapshots/:s/revert` | restores |
+| DELETE | `/api/vms/:name/snapshots/:s` | deletes |
+| GET/POST | `/api/vms/:name/backups` | list / starts (VM off, rotation) |
+| POST | `/api/vms/:name/backups/:f/restore` | restores (VM off) |
+| DELETE | `/api/vms/:name/backups/:f` | deletes |
+| GET/PUT | `/api/vms/:name/schedule` | schedule HH:MM + days |
+| POST | `/api/vms/:name/migrate` | `{dest?}` → job live |
+| GET | `/api/vms/:name/xml` | raw dumpxml |
 | DELETE | `/api/vms/:name?deleteStorage=true` | destroy + undefine + disk |
+
+Roles: `reader` = GET only (403 otherwise). TOTP: if `TOTP_FILE` is configured,
+6-digit code at login → 12h session (no more TOTP afterwards).
 
 ## CLI
 

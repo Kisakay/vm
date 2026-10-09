@@ -57,7 +57,7 @@ async function refreshNets(): Promise<void> {
               "</td>" +
               '<td style="white-space:nowrap;text-align:right">' +
               (on
-                ? '<button class="btn btn-ghost btn-sm" data-nact="destroy" data-net="' + esc(n.name) + '">' + ic("power") + "</button>"
+                ? '<button class="btn btn-ghost btn-sm needs-admin" data-nact="destroy" data-net="' + esc(n.name) + '">' + ic("power") + "</button>"
                 : '<button class="btn btn-ghost btn-sm needs-admin" data-nact="start" data-net="' + esc(n.name) + '">' + ic("play") + "</button>") +
               '<button class="btn btn-ghost btn-sm needs-admin" data-nact="' +
               (n.autostart ? "noautostart" : "autostart") +

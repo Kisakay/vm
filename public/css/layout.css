@@ -32,6 +32,7 @@ aside{width:238px;flex:none;border-right:1px solid var(--border-soft);display:fl
 #bulkbar.show{display:flex}
 /* Read-only role: write actions are hidden (the backend enforces it too). */
 body.reader .needs-admin{display:none !important}
+body.reader #bulkbar{display:none !important}
 #palette{position:fixed;inset:0;z-index:70;display:none}
 #palette.open{display:block}
 #palette .scrim{position:absolute;inset:0;background:rgba(0,0,0,.6)}

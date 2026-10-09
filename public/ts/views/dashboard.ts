@@ -2,7 +2,7 @@ import { ic, esc } from "../utils.js";
 import { VM_CACHE, ISO_CACHE, ENV_INFO } from "../store.js";
 import { api, fetchVMs, fetchISOs } from "../api.js";
 import { view, skelCards, statCard, kv, toast } from "../ui.js";
-import { t, fmtAgo, fmtDur } from "../i18n/index.js";
+import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
 import { startListTimer, startHostTimer } from "../timers.js";
 import type { HostStats } from "../types.js";
@@ -96,7 +96,7 @@ export function paintDashStats(): void {
     statCard("cpu", String(cpu), t("st_cpu"), false) +
     statCard(
       "memory-stick",
-      (ram / 1024 / 1024).toFixed(1) + ' <small style="font-size:12px;color:var(--faint)">GiB</small>',
+      (ram / 1024 / 1024).toFixed(1) + ' <small style="font-size:12px;color:var(--faint)">' + memU().g + "</small>",
       t("st_ram"),
       false
     );
@@ -151,7 +151,8 @@ export async function paintHost(): Promise<void> {
         (usedMiB / 1024).toFixed(1) +
           " / " +
           (totalMiB / 1024).toFixed(1) +
-          " GiB" +
+          " " +
+          memU().g +
           (cacheMiB > 0 ? " <small>(+" + (cacheMiB / 1024).toFixed(1) + " cache)</small>" : ""),
         pct
       );
@@ -159,7 +160,7 @@ export async function paintHost(): Promise<void> {
       const pc = Math.round((j.pool.capacity / 1073741824) * 10) / 10;
       const pu = Math.round((j.pool.allocation / 1073741824) * 10) / 10;
       const pp = j.pool.capacity ? (j.pool.allocation / j.pool.capacity) * 100 : 0;
-      html += bar(t("hv_pool"), pu + " / " + pc + " GiB", pp);
+      html += bar(t("hv_pool"), pu + " / " + pc + " " + memU().g, pp);
     }
     const rxK = j.net ? j.net.rxRate * 8 / 1000 : 0;
     const txK = j.net ? j.net.txRate * 8 / 1000 : 0;

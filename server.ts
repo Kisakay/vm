@@ -11,7 +11,7 @@
 // Generate a key: bun run genkey
 
 import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, unlinkSync, appendFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, appendFileSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
@@ -190,6 +190,12 @@ if (extraKeys.length) console.error(`[auth] ${extraKeys.length} additional key(s
 function audit(action: string, target: string, detail: string, req?: Request): void {
   if (!AUDIT_FILE) return;
   try {
+    // Simple rotation: beyond 5 MB, the old log becomes .old (one generation).
+    try {
+      if (existsSync(AUDIT_FILE) && statSync(AUDIT_FILE).size > 5 * 1024 * 1024) {
+        renameSync(AUDIT_FILE, AUDIT_FILE + ".old");
+      }
+    } catch {}
     appendFileSync(
       AUDIT_FILE,
       JSON.stringify({ t: new Date().toISOString(), action, target, detail, ip: req ? clientIp(req) : undefined }) + "\n"
@@ -296,7 +302,7 @@ function readSchedules(): Record<string, ScheduleEntry[]> {
 
 function writeSchedules(all: Record<string, ScheduleEntry[]>): void {
   mkdirSync(dirname(SCHEDULE_FILE), { recursive: true });
-  Bun.write(SCHEDULE_FILE, JSON.stringify(all, null, 2));
+  writeFileSync(SCHEDULE_FILE, JSON.stringify(all, null, 2));
 }
 
 const schedDone = new Map<string, string>();
@@ -698,6 +704,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             const ok = await totpVerify(totpSecret, String(b.totp ?? ""));
             if (!ok) {
               noteFail(clientIp(req));
+              audit("login", role, "invalid TOTP", req);
               return bad("invalid TOTP code", 401);
             }
           }
@@ -937,7 +944,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           if (!dname || !NAME_RE.test(dname)) return bad("invalid domain name in the XML", 400);
           const tmp = tmpdir() + "/vm-define-" + randomBytes(6).toString("hex") + ".xml";
           try {
-            Bun.write(tmp, xml);
+            writeFileSync(tmp, xml);
             const r = await run(virshCmd(["define", tmp]));
             try { unlinkSync(tmp); } catch {}
             if (r.code !== 0) return bad(r.err || "define failed", 500);
@@ -966,10 +973,21 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             return bad("invalid subnet (e.g. 192.168.100.0/24)", 400);
           }
           const gw = `${sm[1]}.${sm[2]}.${sm[3]}.1`;
-          const xml = `<network><name>${name}</name><forward mode='nat'/><bridge stp='on' delay='0'/><ip address='${gw}' netmask='255.255.255.0'><dhcp><range start='${sm[1]}.${sm[2]}.${sm[3]}.2' end='${sm[1]}.${sm[2]}.${sm[3]}.254'/></dhcp></ip></network>`;
+          // Mask + DHCP range computed from the prefix (not only /24).
+          const bits = Number(sm[5]);
+          const maskNum = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+          const mask = [(maskNum >>> 24) & 255, (maskNum >>> 16) & 255, (maskNum >>> 8) & 255, maskNum & 255].join(".");
+          const ipNum = (Number(sm[1]) << 24) | (Number(sm[2]) << 16) | (Number(sm[3]) << 8) | Number(sm[4]);
+          const netNum = (ipNum & maskNum) >>> 0;
+          const bcast = (netNum | (~maskNum >>> 0)) >>> 0;
+          const n2ip = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+          const gwIp = n2ip(netNum + 1);
+          const dhcpFrom = n2ip(netNum + 2);
+          const dhcpTo = n2ip(bcast - 1);
+          const xml = `<network><name>${name}</name><forward mode='nat'/><bridge stp='on' delay='0'/><ip address='${gwIp}' netmask='${mask}'><dhcp><range start='${dhcpFrom}' end='${dhcpTo}'/></dhcp></ip></network>`;
           const tmp = tmpdir() + "/vm-net-" + randomBytes(6).toString("hex") + ".xml";
           try {
-            Bun.write(tmp, xml);
+            writeFileSync(tmp, xml);
             const r1 = await run(virshCmd(["net-define", tmp]));
             try { unlinkSync(tmp); } catch {}
             if (r1.code !== 0) return bad(r1.err || "net-define failed", 500);
@@ -1026,7 +1044,10 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
               noautostart: virshCmd(["autostart", "--disable", name]),
             };
             const r = await run(map[action]);
-            if (r.code !== 0) return bad(r.err || `${action} failed`, 500);
+            if (r.code !== 0) {
+              audit("action", name, action + " failed: " + (r.err || ""), req);
+              return bad(r.err || `${action} failed`, 500);
+            }
             audit("action", name, action, req);
             notify("vm.action", { vm: name, action });
             return Response.json({ ok: true, message: `${action} -> ${name}` });

@@ -2,7 +2,7 @@ import { ic, esc, mib, osIcon } from "../utils.js";
 import { VM_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQuery, setMachView, setMachSort } from "../store.js";
 import { fetchVMs } from "../api.js";
 import { view } from "../ui.js";
-import { t } from "../i18n/index.js";
+import { t, memU } from "../i18n/index.js";
 import { startListTimer } from "../timers.js";
 import { go } from "../nav.js";
 import { act, openConsole } from "../actions.js";
@@ -22,7 +22,7 @@ export async function vMachines(): Promise<void> {
       '</button><button id="v-table" title="table">' +
       ic("list") +
       "</button></div>" +
-      '<span style="flex:1"></span><button class="btn btn-default btn-sm" data-go="#/create">' +
+      '<span style="flex:1"></span><button class="btn btn-default btn-sm needs-admin" data-go="#/create">' +
       ic("plus") +
       t("create") +
       "</button></div>" +
@@ -138,7 +138,9 @@ export function paintCards(): void {
       ic("memory-stick") +
       "<span><b>" +
       mib(v.maxMemKiB) +
-      "</b> MiB</span></div></div>" +
+      "</b> " +
+      memU().m +
+      "</span></div></div>" +
       '<div class="card-f" style="margin-top:auto"><button class="btn btn-secondary btn-sm" data-open="' +
       esc(v.name) +
       '">' +
@@ -146,13 +148,13 @@ export function paintCards(): void {
       t("details") +
       "</button>" +
       (running
-        ? '<button class="btn btn-outline btn-sm" data-act="shutdown" data-vm="' +
+        ? '<button class="btn btn-outline btn-sm needs-admin" data-act="shutdown" data-vm="' +
           esc(v.name) +
           '">' +
           ic("power") +
           t("stop") +
           "</button>"
-        : '<button class="btn btn-default btn-sm" data-act="start" data-vm="' +
+        : '<button class="btn btn-default btn-sm needs-admin" data-act="start" data-vm="' +
           esc(v.name) +
           '">' +
           ic("play") +
@@ -222,21 +224,21 @@ export function paintTable(): void {
         t("details") +
         "</button> " +
         (running
-          ? '<button class="btn btn-ghost btn-sm" data-act="shutdown" data-vm="' +
+          ? '<button class="btn btn-ghost btn-sm needs-admin" data-act="shutdown" data-vm="' +
             esc(v.name) +
             '" title="' +
             t("stop") +
             '">' +
             ic("power") +
             "</button>"
-          : '<button class="btn btn-ghost btn-sm" data-act="start" data-vm="' +
+          : '<button class="btn btn-ghost btn-sm needs-admin" data-act="start" data-vm="' +
             esc(v.name) +
             '" title="' +
             t("start") +
             '">' +
             ic("play") +
             "</button>") +
-        ' <button class="btn btn-ghost btn-sm" data-console="' +
+        ' <button class="btn btn-ghost btn-sm needs-admin" data-console="' +
         esc(v.name) +
         '" title="Console">' +
         ic("monitor") +

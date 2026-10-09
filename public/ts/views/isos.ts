@@ -9,7 +9,7 @@ let UPL_XHR: XMLHttpRequest | null = null;
 
 export async function vIsos(): Promise<void> {
   view(
-    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
       ic("upload") +
       t("iso_add") +
       "</h2>" +
@@ -174,7 +174,7 @@ export async function refreshIsosView(): Promise<void> {
         "</code></div>" +
         '<span class="badge">' +
         fmtB(f.size) +
-        '</span><button class="btn btn-outline btn-sm" data-iso="' +
+        '</span><button class="btn btn-outline btn-sm needs-admin" data-iso="' +
         esc(f.path) +
         '">' +
         ic("plus") +
