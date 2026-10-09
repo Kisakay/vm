@@ -5,175 +5,396 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VM Manager</title>
 <style>
-  :root{
-    --bg:#0b0e14; --bg2:#111624; --card:rgba(26,32,48,.85); --line:#2a3350;
-    --txt:#eef1f8; --mut:#9aa3b5; --acc:#5b8cff; --acc2:#8b5cf6;
-    --ok:#3ecf8e; --bad:#ff5c5c; --warn:#ffb020; --r:14px;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;color:var(--txt);font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-    background:radial-gradient(1200px 600px at 80% -10%,#1b2450 0%,transparent 60%),
-               radial-gradient(900px 500px at 10% 110%,#2a1650 0%,transparent 55%),var(--bg);
-    min-height:100vh}
-  header{display:flex;gap:12px;align-items:center;padding:14px 22px;position:sticky;top:0;z-index:5;
-    background:rgba(11,14,20,.8);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-  header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
-  header h1 .grad{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
-  header .sp{flex:1}
-  .pill{font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:3px 12px;background:#141a2c}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:6px;box-shadow:0 0 8px var(--ok)}
-  button,input,select{background:#1c2338;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:13px;transition:.15s}
-  button{cursor:pointer;font-weight:600} button:hover{border-color:var(--acc);transform:translateY(-1px)}
-  button:active{transform:none}
-  button.primary{background:linear-gradient(90deg,var(--acc),var(--acc2));border:none;color:#fff}
-  button.primary:hover{filter:brightness(1.1)}
-  button.danger{border-color:#5a2b33;color:var(--bad);background:#2a1620} button.danger:hover{border-color:var(--bad)}
-  button.ok{border-color:#1e4d3a;color:var(--ok);background:#10251d} button.ok:hover{border-color:var(--ok)}
-  button:disabled{opacity:.45;cursor:wait;transform:none}
-  main{padding:24px;max-width:1150px;margin:auto;display:grid;gap:18px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;backdrop-filter:blur(8px);
-    box-shadow:0 10px 30px rgba(0,0,0,.35)}
-  .card h3{margin:0 0 6px;font-size:17px;display:flex;align-items:center;gap:10px}
-  .badge{display:inline-flex;align-items:center;gap:6px;padding:3px 12px;border-radius:99px;font-size:12px;font-weight:600;
-    border:1px solid var(--line);color:var(--mut);background:#141a2c}
-  .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-  .badge.on{color:var(--ok);border-color:#1e4d3a;background:#0f231b}
-  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-  .mut{color:var(--mut);font-size:12px}
-  .meta{color:var(--mut);font-size:12.5px;margin-top:2px}
-  .meta b{color:var(--txt);font-weight:600}
-  .cfg{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap} .cfg input{width:84px;font-family:ui-monospace,monospace}
-  form.create{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;
-    display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
-  form.create h2{grid-column:1/-1;margin:0 0 4px;font-size:15px}
-  form.create label{display:grid;gap:6px;font-size:12px;color:var(--mut);font-weight:600}
-  form.create input{width:100%}
-  /* ---- login ---- */
-  #login{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;
-    background:radial-gradient(1000px 500px at 50% -10%,#232c5e 0%,transparent 60%),
-               radial-gradient(800px 500px at 50% 115%,#3a1c60 0%,transparent 55%),var(--bg)}
-  #login .box{background:rgba(20,26,44,.92);border:1px solid var(--line);border-radius:20px;padding:36px 34px;
-    width:min(420px,94vw);display:grid;gap:14px;box-shadow:0 30px 80px rgba(0,0,0,.5);text-align:center}
-  #login .logo{width:58px;height:58px;margin:0 auto;border-radius:18px;display:grid;place-items:center;font-size:28px;
-    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 8px 30px rgba(91,140,255,.4)}
-  #login h2{margin:0;font-size:22px} #login p{margin:0}
-  #login .keywrap{position:relative}
-  #login input{width:100%;font-family:ui-monospace,monospace;padding-right:46px}
-  #login .show{position:absolute;right:6px;top:6px;bottom:6px;border:none;background:transparent;font-size:16px;padding:0 10px}
-  #login .err{min-height:20px;color:var(--bad);font-size:13px}
-  #login.shake .box{animation:shake .35s}
-  @keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
-  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1c2338;border:1px solid var(--line);
-    padding:11px 20px;border-radius:12px;display:none;max-width:92vw;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:20}
-  .empty{grid-column:1/-1;text-align:center;padding:34px}
-  @media(max-width:560px){main{padding:14px}form.create{grid-template-columns:1fr 1fr}}
+:root{
+  --bg:#09090b; --card:#0e0e11; --border:#27272a; --border-soft:#1c1c1f;
+  --txt:#fafafa; --mut:#a1a1aa; --faint:#63636b;
+  --primary:#fafafa; --primary-txt:#09090b;
+  --danger:#dc2626; --danger-bg:#1c0d0d; --danger-bd:#4c1d1d; --danger-txt:#fca5a5;
+  --ok-bg:#0a1f16; --ok-bd:#14532d; --ok-txt:#6ee7b7;
+  --r:10px; --rl:14px;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--txt);background:var(--bg);
+  font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+/* icons (inlined Lucide sprite, no CDN) */
+.ic{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn .ic{width:15px;height:15px}
+h1 .ic,h2 .ic{width:18px;height:18px}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;
+  height:36px;padding:0 16px;border-radius:8px;font-size:13.5px;font-weight:500;cursor:pointer;user-select:none;
+  border:1px solid transparent;background:transparent;color:var(--txt);transition:background .15s,border-color .15s}
+.btn:focus-visible{outline:2px solid #d4d4d8;outline-offset:2px}
+.btn:disabled{opacity:.5;pointer-events:none}
+.btn-default{background:var(--primary);color:var(--primary-txt)} .btn-default:hover{background:#e4e4e7}
+.btn-destructive{background:var(--danger);color:#fff} .btn-destructive:hover{background:#b91c1c}
+.btn-outline{border-color:var(--border)} .btn-outline:hover{background:#18181b}
+.btn-secondary{background:#27272a} .btn-secondary:hover{background:#3f3f46}
+.btn-ghost:hover{background:#18181b}
+.btn-sm{height:32px;padding:0 12px;font-size:12.5px}
+.btn-icon{width:36px;padding:0}
+/* cards */
+.card{background:var(--card);border:1px solid var(--border-soft);border-radius:var(--rl)}
+.card-h{padding:22px 22px 0} .card-c{padding:14px 22px} .card-f{padding:0 22px 20px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card-t{margin:0;font-size:15.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
+.card-t .ic{color:var(--mut)}
+.card-d{margin:5px 0 0;font-size:13px;color:var(--mut)}
+/* fields */
+.lbl{display:block;font-size:13px;font-weight:500;margin-bottom:6px}
+.inp{display:flex;height:36px;width:100%;border-radius:8px;border:1px solid var(--border);background:transparent;
+  padding:0 12px;font-size:13.5px;color:var(--txt)}
+.inp::placeholder{color:var(--faint)} .inp:focus{outline:2px solid #d4d4d8;outline-offset:1px}
+/* badges */
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:6px;border:1px solid var(--border);
+  padding:2px 10px;font-size:12px;font-weight:600;color:var(--mut)}
+.badge-ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-txt)}
+/* header */
+header{position:sticky;top:0;z-index:40;border-bottom:1px solid var(--border-soft);background:rgba(9,9,11,.85);backdrop-filter:blur(10px)}
+.wrap{max-width:1150px;margin:auto;padding:0 16px}
+.hbar{height:56px;display:flex;align-items:center;gap:12px}
+.logo{width:32px;height:32px;border-radius:9px;background:var(--primary);color:var(--primary-txt);
+  display:grid;place-items:center;font-size:17px;flex:none} .logo .ic{width:17px;height:17px}
+.brand{font-weight:650;letter-spacing:-.01em}
+.sp{flex:1}
+.search{position:relative} .search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
+.search .inp{width:210px;padding-left:32px} @media(max-width:640px){.search{display:none}}
+main{padding:24px 0 60px;display:grid;gap:20px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat{display:flex;align-items:center;gap:13px;padding:15px 17px}
+.stat .ic{width:19px;height:19px;color:var(--faint)} .stat .up{color:var(--ok-txt)}
+.stat b{display:block;font-size:20px;font-weight:650;line-height:1.1} .stat span{font-size:12px;color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.spec{display:flex;align-items:center;gap:9px;font-size:13.5px;color:#d4d4d8;padding:3px 0}
+.spec .ic{color:var(--faint)} .spec b{font-weight:600} .spec small{color:var(--mut);font-size:12px}
+.cfgrow{display:flex;align-items:center;gap:8px;padding:14px 22px 18px;font-size:12px;color:var(--mut);flex-wrap:wrap}
+.cfgrow .inp{height:30px;width:76px;padding:0 8px;font-size:12.5px}
+.empty{grid-column:1/-1;text-align:center;padding:42px 20px;color:var(--mut);font-size:13.5px}
+/* login */
+#login{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:var(--bg)}
+.login-card{width:400px;max-width:100%;padding:34px 32px 26px;text-align:center}
+.login-card .logo{width:48px;height:48px;border-radius:14px;margin:0 auto 2px;font-size:24px} .login-card .logo .ic{width:24px;height:24px}
+.login-card h2{margin:12px 0 4px;font-size:21px;letter-spacing:-.02em}
+.login-card p{margin:0 0 20px;font-size:13px;color:var(--mut)}
+.keywrap{position:relative;text-align:left} .keywrap .ic.lead{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
+.keywrap .inp{padding-left:34px;padding-right:42px}
+.show{position:absolute;right:5px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--faint);
+  cursor:pointer;padding:6px;border-radius:7px;display:grid;place-items:center} .show:hover{color:var(--txt);background:#1c1c1f}
+.err{display:none;align-items:center;gap:8px;margin-top:12px;border:1px solid var(--danger-bd);background:var(--danger-bg);
+  color:var(--danger-txt);font-size:13px;border-radius:8px;padding:10px 12px;text-align:left}
+.err.show{display:flex}
+.login-card .btn-default{width:100%;margin-top:16px}
+.trust{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:18px;padding-top:16px;
+  border-top:1px solid var(--border-soft);font-size:12px;color:var(--faint)}
+#login.shake .login-card{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+/* dialog */
+dialog{border:1px solid var(--border);border-radius:var(--rl);background:var(--card);color:var(--txt);padding:0;width:400px;max-width:92vw}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+/* toasts */
+#toasts{position:fixed;bottom:16px;right:16px;z-index:60;display:grid;gap:8px;justify-items:end}
+.toast{pointer-events:auto;width:360px;max-width:92vw;border-radius:12px;border:1px solid var(--border);
+  background:#131316;padding:13px 15px;font-size:13.5px;display:flex;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.5);
+  animation:tin .22s ease-out}
+.toast.ok{border-color:var(--ok-bd)} .toast.err{border-color:var(--danger-bd)}
+.toast .ic{width:16px;height:16px;margin-top:2px;flex:none} .toast.ok .ic{color:var(--ok-txt)} .toast.err .ic{color:var(--danger-txt)}
+.toast small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-word}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}}
+.skel{border-radius:8px;background:#1b1b1f;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.create-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.create-grid .w2{grid-column:span 2} .create-grid .w1{grid-column:span 1}
+@media(max-width:760px){.create-grid .w2,.create-grid .w1{grid-column:span 3}}
+@media(max-width:520px){.create-grid .w2,.create-grid .w1{grid-column:span 6}}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-ban" viewBox="0 0 24 24"><path d="M4.929 4.929 19.07 19.071" />
+  <circle cx="12" cy="12" r="10" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><path d="M12 20v2" />
+  <path d="M12 2v2" />
+  <path d="M17 20v2" />
+  <path d="M17 2v2" />
+  <path d="M2 12h2" />
+  <path d="M2 17h2" />
+  <path d="M2 7h2" />
+  <path d="M20 12h2" />
+  <path d="M20 17h2" />
+  <path d="M20 7h2" />
+  <path d="M7 20v2" />
+  <path d="M7 2v2" />
+  <rect x="4" y="4" width="16" height="16" rx="2" />
+  <rect x="8" y="8" width="8" height="8" rx="1" /></symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+  <path d="m2 2 20 20" /></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" /></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" /></symbol>
+<symbol id="i-hard-drive" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12" />
+  <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+  <line x1="6" x2="6.01" y1="16" y2="16" />
+  <line x1="10" x2="10.01" y1="16" y2="16" /></symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+  <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+<symbol id="i-laptop" viewBox="0 0 24 24"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z" />
+  <path d="M20.054 15.987H3.946" /></symbol>
+<symbol id="i-log-out" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5" />
+  <path d="M21 12H9" />
+  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
+<symbol id="i-memory-stick" viewBox="0 0 24 24"><path d="M6 19v-3" />
+  <path d="M10 19v-3" />
+  <path d="M14 19v-3" />
+  <path d="M18 19v-3" />
+  <path d="M8 11V9" />
+  <path d="M16 11V9" />
+  <path d="M12 11V9" />
+  <path d="M2 15h20" />
+  <path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.837V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.837Z" /></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2" />
+  <line x1="8" x2="16" y1="21" y2="21" />
+  <line x1="12" x2="12" y1="17" y2="21" /></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" />
+  <path d="M12 5v14" /></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10" />
+  <path d="M18.4 6.6a9 9 0 1 1-12.77.04" /></symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" /></symbol>
+<symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" /></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+  <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+  <line x1="6" x2="6.01" y1="6" y2="6" />
+  <line x1="6" x2="6.01" y1="18" y2="18" /></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></symbol>
+</svg>
+
+<!-- ============ LOGIN ============ -->
 <div id="login">
-  <form class="box" onsubmit="return doLogin(event)" autocomplete="off">
-    <div class="logo">🖥️</div>
+  <div class="card login-card">
+    <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
     <h2>VM Manager</h2>
-    <p class="mut">Paste your API key to manage your machines.<br>It stays in this tab, never in the URL.</p>
-    <div class="keywrap">
-      <input id="key" type="password" spellcheck="false" placeholder="vm_…" required>
-      <button type="button" class="show" onclick="toggleShow()" title="show/hide">👁</button>
-    </div>
-    <button class="primary" type="submit" id="login-btn">Sign in →</button>
-    <div class="err" id="login-err"></div>
-  </form>
+    <p>Paste your API key to manage your machines.<br>It stays in this tab, never in the URL.</p>
+    <form onsubmit="return doLogin(event)" autocomplete="off">
+      <div style="text-align:left"><label class="lbl" for="key">API key</label></div>
+      <div class="keywrap">
+        <svg class="ic lead"><use href="#i-key-round"/></svg>
+        <input id="key" type="password" class="inp mono" placeholder="vm_…" spellcheck="false" required>
+        <button type="button" class="show" onclick="toggleShow()" title="show/hide">
+          <span id="eye-on"><svg class="ic"><use href="#i-eye"/></svg></span>
+          <span id="eye-off" style="display:none"><svg class="ic"><use href="#i-eye-off"/></svg></span>
+        </button>
+      </div>
+      <div id="login-err" class="err"></div>
+      <button class="btn btn-default" type="submit" id="login-btn">Sign in</button>
+    </form>
+    <div class="trust"><svg class="ic"><use href="#i-shield-check"/></svg>Tab-only session · TLS · rate-limit</div>
+  </div>
 </div>
-<header>
-  <h1>🖥️ <span class="grad">VM Manager</span></h1>
-  <span class="pill"><span class="dot"></span><span id="count">…</span></span>
+
+<!-- ============ APP ============ -->
+<header><div class="wrap hbar">
+  <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
+  <span class="brand">VM Manager</span>
+  <span class="badge"><span id="env-ic" style="display:inline-flex"><svg class="ic"><use href="#i-laptop"/></svg></span><span id="env-text">…</span></span>
   <span class="sp"></span>
-  <button onclick="load()">↻ Refresh</button>
-  <button onclick="logout()">🔒 Log out</button>
-</header>
-<main>
-  <form class="create" id="create" onsubmit="return createVM(event)">
-    <h2>＋ New machine</h2>
-    <label>Name<input name="name" required pattern="[a-zA-Z0-9._-]+" placeholder="win10"></label>
-    <label>ISO (path on the hypervisor)<input name="iso" id="iso" required placeholder="/var/lib/libvirt/isos/win10.iso" list="isos"></label>
-    <datalist id="isos"></datalist>
-    <label>Disk<input name="diskSize" value="40G" placeholder="140G"></label>
-    <label>RAM<input name="memory" value="4G" placeholder="4G"></label>
-    <label>vCPU<input name="cpu" value="2" type="number" min="1" max="64"></label>
-    <label style="justify-content:end">&nbsp;<button class="primary" type="submit">Create the VM</button></label>
-  </form>
+  <div class="search"><svg class="ic"><use href="#i-search"/></svg><input id="filter" class="inp" placeholder="Filter…" oninput="render()"></div>
+  <button class="btn btn-outline btn-icon" onclick="load()" title="Refresh"><svg class="ic"><use href="#i-refresh-cw"/></svg></button>
+  <button class="btn btn-ghost btn-sm" onclick="logout()"><svg class="ic"><use href="#i-log-out"/></svg><span class="hidesm">Log out</span></button>
+</div></header>
+<style>@media(max-width:640px){.hidesm{display:none}}</style>
+
+<main class="wrap">
+  <div class="stats">
+    <div class="card stat"><svg class="ic"><use href="#i-monitor"/></svg><div><b id="st-total">–</b><span>Machines</span></div></div>
+    <div class="card stat"><svg class="ic up"><use href="#i-play"/></svg><div><b id="st-on">–</b><span>Running</span></div></div>
+    <div class="card stat"><svg class="ic"><use href="#i-power"/></svg><div><b id="st-off">–</b><span>Off</span></div></div>
+  </div>
+
+  <div class="card">
+    <form onsubmit="return createVM(event)">
+      <div class="card-h"><h2 class="card-t"><svg class="ic"><use href="#i-plus"/></svg>New machine</h2>
+        <p class="card-d">Creates the volume on the hypervisor pool then installs from the ISO.</p></div>
+      <div class="card-c"><div class="create-grid">
+        <div class="w1"><label class="lbl">Name</label><input name="name" class="inp mono" required pattern="[a-zA-Z0-9._-]+" placeholder="win10"></div>
+        <div class="w2"><label class="lbl">ISO (hypervisor)</label><input name="iso" id="iso" class="inp mono" required placeholder="/var/lib/libvirt/isos/win10.iso" list="isos"><datalist id="isos"></datalist></div>
+        <div class="w1"><label class="lbl">Disk</label><input name="diskSize" class="inp mono" value="40G"></div>
+        <div class="w1"><label class="lbl">RAM</label><input name="memory" class="inp mono" value="4G"></div>
+        <div class="w1"><label class="lbl">vCPU</label><input name="cpu" class="inp mono" value="2" type="number" min="1" max="64"></div>
+      </div></div>
+      <div class="card-f"><button class="btn btn-default" type="submit"><svg class="ic"><use href="#i-plus"/></svg>Create the VM</button></div>
+    </form>
+  </div>
+
   <div class="grid" id="vms"></div>
 </main>
-<div id="toast"></div>
+
+<dialog id="del-dialog">
+  <div class="card-h"><h2 class="card-t"><svg class="ic" style="color:var(--danger-txt)"><use href="#i-trash-2"/></svg>Delete <span id="del-name" class="mono"></span> ?</h2>
+    <p class="card-d">The machine will be forcibly stopped, its definition and its disk deleted.</p></div>
+  <div class="card-f" style="justify-content:flex-end;padding-top:18px">
+    <button class="btn btn-outline" onclick="document.getElementById('del-dialog').close()">Cancel</button>
+    <button class="btn btn-destructive" id="del-confirm"><svg class="ic"><use href="#i-trash-2"/></svg>Delete</button>
+  </div>
+</dialog>
+
+<div id="toasts"></div>
+
 <script>
+let VM_CACHE = [];
 const $ = s => document.querySelector(s);
 const getKey = () => sessionStorage.getItem('vm_key') || '';
-function toggleShow(){ const i=$('#key'); i.type = i.type==='password' ? 'text' : 'password'; }
-function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',ms); }
-function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-async function api(path, opts={}) {
-  const r = await fetch(path, { headers:{'Content-Type':'application/json','Authorization':'Bearer '+getKey()}, ...opts });
+const ic = n => '<svg class="ic"><use href="#i-' + n + '"/></svg>';
+function toggleShow(){ const i=$('#key'); const show=i.type==='password'; i.type=show?'text':'password';
+  $('#eye-on').style.display=show?'none':''; $('#eye-off').style.display=show?'':'none'; }
+function toast(title, desc, ok){
+  desc = desc || ''; ok = ok === undefined ? true : ok;
+  const box=$('#toasts'); while(box.children.length>=4) box.firstChild.remove();
+  const el=document.createElement('div'); el.className='toast '+(ok?'ok':'err');
+  el.innerHTML = ic(ok?'check':'x') + '<div style="min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">'+title+'</div>'
+    + (desc?'<small>'+desc+'</small>':'') + '</div>';
+  box.appendChild(el); setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),320);},4200);
+}
+function esc(s){ return String(s===undefined||s===null?'':s).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+async function api(path, opts){
+  opts = opts || {};
+  const r = await fetch(path, { headers:{'Content-Type':'application/json','Authorization':'Bearer '+getKey()}, method:opts.method, body:opts.body });
   if (r.status === 401) { logout(); throw new Error('invalid key; sign in again'); }
-  const j = await r.json().catch(()=>({ok:false,error:'invalid response'}));
-  if (!j.ok) throw new Error(j.error||('HTTP '+r.status));
+  let j = null;
+  try { j = await r.json(); } catch(e) { j = null; }
+  if (!j || !j.ok) throw new Error((j && j.error) || ('HTTP '+r.status));
   return j;
 }
 async function doLogin(e){
   e.preventDefault();
   const btn=$('#login-btn'); btn.disabled=true; btn.textContent='Signing in…';
   sessionStorage.setItem('vm_key',$('#key').value.trim());
-  try{ await api('/api/auth/verify'); $('#login').style.display='none'; $('#key').value=''; $('#login-err').textContent=''; load(); }
-  catch(err){
+  try{
+    await api('/api/auth/verify');
+    $('#login').style.display='none'; $('#key').value='';
+    const er=$('#login-err'); er.classList.remove('show'); er.innerHTML='';
+    load();
+  }catch(err){
     sessionStorage.removeItem('vm_key');
-    $('#login-err').textContent='🔒 '+err.message;
+    const er=$('#login-err');
+    er.innerHTML = ic('ban') + '<span>' + esc(err.message) + '</span>';
+    er.classList.add('show');
     const l=$('#login'); l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake');
   }
-  btn.disabled=false; btn.textContent='Sign in →';
+  btn.disabled=false; btn.textContent='Sign in';
   return false;
 }
 function logout(){ sessionStorage.removeItem('vm_key'); location.reload(); }
 function mib(v){ return Math.round(v/1024); }
-async function load() {
+function skel(){
+  $('#vms').innerHTML = [0,1,2].map(function(){
+    return '<div class="card"><div class="card-h"><div class="skel" style="height:20px;width:130px"></div>'
+      + '<div class="skel" style="height:14px;width:90px;margin-top:10px"></div></div>'
+      + '<div class="card-c" style="display:grid;gap:8px"><div class="skel" style="height:14px"></div><div class="skel" style="height:14px;width:65%"></div></div>'
+      + '<div class="card-f"><div class="skel" style="height:36px;width:100px"></div><div class="skel" style="height:36px;width:100px"></div></div></div>';
+  }).join('');
+}
+async function load(){
   if(!getKey()) return;
-  const box = $('#vms'); box.innerHTML = '<div class="card empty"><p class="mut">Loading…</p></div>';
-  try {
-    const [{vms}, iso] = await Promise.all([ api('/api/vms'), api('/api/isos').catch(()=>({isos:[]})) ]);
-    $('#count').textContent = vms.length + ' VM' + (vms.length>1?'s':'');
-    $('#isos').innerHTML = (iso.isos||[]).map(i=>`<option value="${esc(i)}">`).join('');
-    box.innerHTML = vms.length ? '' : '<div class="card empty"><p class="mut">No machine yet: create one above 👆</p></div>';
-    for (const v of vms) {
-      const running = /running/i.test(v.state);
-      const el = document.createElement('div'); el.className='card';
-      el.innerHTML = `
-        <h3>${running?'🟢':'⚫'} ${esc(v.name)}</h3>
-        <span class="badge ${running?'on':''}">${esc(v.state)}</span>
-        <p class="meta"><b>${v.cpu}</b> vCPU · <b>${mib(v.maxMemKiB)}</b> MiB · autostart ${v.autostart?'<b>yes</b>':'no'}</p>
-        <div class="row">
-          ${running
-            ? `<button onclick="act('${esc(v.name)}','shutdown')">⏻ Shut down</button>
-               <button onclick="act('${esc(v.name)}','reboot')">↻ Reboot</button>
-               <button class="danger" onclick="act('${esc(v.name)}','destroy')">⛔ Force stop</button>`
-            : `<button class="ok" onclick="act('${esc(v.name)}','start')">▶ Start</button>
-               <button class="danger" onclick="delVM('${esc(v.name)}')">🗑 Delete</button>`}
-        </div>
-        <div class="cfg">
-          <span class="mut">CPU</span><input type="number" min="1" max="64" value="${v.cpu}" id="cpu-${esc(v.name)}">
-          <span class="mut">RAM</span><input value="${mib(v.maxMemKiB)}M" id="mem-${esc(v.name)}">
-          <button onclick="setCfg('${esc(v.name)}')">Apply*</button>
-        </div>
-        <p class="mut">* applied at next start (machine preferably off).</p>`;
-      box.appendChild(el);
-    }
-  } catch(e){ box.innerHTML = `<div class="card empty"><p style="color:var(--bad)">Error: ${esc(e.message)}</p></div>`; }
+  skel();
+  try{
+    const res = await Promise.all([ api('/api/vms'), api('/api/isos').catch(function(){return {isos:[]};}) ]);
+    VM_CACHE = res[0].vms;
+    $('#isos').innerHTML = (res[1].isos||[]).map(function(i){return '<option value="'+esc(i)+'">';}).join('');
+    render();
+  }catch(e){ $('#vms').innerHTML='<div class="card empty">Error: '+esc(e.message)+'</div>'; }
 }
-async function act(name, action){ try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/action`,{method:'POST',body:JSON.stringify({action})}); toast('✅ '+j.message); load(); }catch(e){ toast('❌ '+e.message); } }
+function render(){
+  const q=(($('#filter') && $('#filter').value) || '').toLowerCase();
+  const vms=VM_CACHE.filter(function(v){return v.name.toLowerCase().indexOf(q) !== -1;});
+  const on=vms.filter(function(v){return /running/i.test(v.state);}).length;
+  $('#st-total').textContent=vms.length; $('#st-on').textContent=on; $('#st-off').textContent=vms.length-on;
+  const box=$('#vms');
+  if(!vms.length){ box.innerHTML='<div class="card empty">No machine: create one above.</div>'; return; }
+  box.innerHTML='';
+  vms.forEach(function(v){
+    const running=/running/i.test(v.state);
+    const el=document.createElement('div'); el.className='card'; el.style.display='flex'; el.style.flexDirection='column';
+    el.innerHTML =
+      '<div class="card-h"><h2 class="card-t">' + ic('monitor') + '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">'+esc(v.name)+'</span></h2>'
+      + '<div style="margin-top:9px"><span class="badge'+(running?' badge-ok':'')+'">'+(running?'running':'stopped')+' · '+esc(v.state)+'</span></div></div>'
+      + '<div class="card-c" style="padding-top:12px">'
+      + '<div class="spec">'+ic('cpu')+'<span><b>'+v.cpu+'</b> vCPU</span></div>'
+      + '<div class="spec">'+ic('memory-stick')+'<span><b>'+mib(v.maxMemKiB)+'</b> MiB</span></div>'
+      + '<div class="spec">'+ic('hard-drive')+'<small>autostart '+(v.autostart?'yes':'no')+'</small></div>'
+      + '</div>'
+      + '<div class="card-f" style="margin-top:auto">'
+      + (running
+        ? '<button class="btn btn-outline btn-sm" data-act="shutdown" data-vm="'+esc(v.name)+'">'+ic('power')+'Shut down</button>'
+        + '<button class="btn btn-outline btn-sm" data-act="reboot" data-vm="'+esc(v.name)+'">'+ic('rotate-ccw')+'Reboot</button>'
+        + '<button class="btn btn-destructive btn-sm" data-act="destroy" data-vm="'+esc(v.name)+'">'+ic('ban')+'Force</button>'
+        : '<button class="btn btn-default btn-sm" data-act="start" data-vm="'+esc(v.name)+'">'+ic('play')+'Start</button>'
+        + '<button class="btn btn-destructive btn-sm" data-del="'+esc(v.name)+'">'+ic('trash-2')+'Delete</button>')
+      + '</div>'
+      + '<div class="cfgrow"><span style="display:inline-flex;align-items:center;gap:5px">'+ic('cpu')
+      + '<input id="cpu-'+esc(v.name)+'" class="inp mono" type="number" min="1" max="64" value="'+v.cpu+'"></span>'
+      + '<span style="display:inline-flex;align-items:center;gap:5px">'+ic('memory-stick')
+      + '<input id="mem-'+esc(v.name)+'" class="inp mono" value="'+mib(v.maxMemKiB)+'M"></span>'
+      + '<button class="btn btn-ghost btn-sm" data-cfg="'+esc(v.name)+'" title="Apply at next start">'+ic('check')+'</button></div>';
+    box.appendChild(el);
+  });
+  box.querySelectorAll('[data-act]').forEach(function(b){ b.onclick=function(){ act(b.dataset.vm, b.dataset.act); }; });
+  box.querySelectorAll('[data-del]').forEach(function(b){ b.onclick=function(){ askDel(b.dataset.del); }; });
+  box.querySelectorAll('[data-cfg]').forEach(function(b){ b.onclick=function(){ setCfg(b.dataset.cfg); }; });
+}
+async function act(name, action){
+  try{ const j=await api('/api/vms/'+encodeURIComponent(name)+'/action',{method:'POST',body:JSON.stringify({action:action})}); toast(j.message); load(); }
+  catch(e){ toast('Action impossible', e.message, false); }
+}
 async function setCfg(name){
-  const cpu = document.getElementById('cpu-'+name).value, memory = document.getElementById('mem-'+name).value;
-  try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/config`,{method:'POST',body:JSON.stringify({cpu:Number(cpu),memory})}); toast('✅ '+j.message+(j.warnings?.length?' ⚠ '+j.warnings.join('; '):'')); load(); }catch(e){ toast('❌ '+e.message); }
+  const cpu=document.getElementById('cpu-'+name).value, memory=document.getElementById('mem-'+name).value;
+  try{
+    const j=await api('/api/vms/'+encodeURIComponent(name)+'/config',{method:'POST',body:JSON.stringify({cpu:Number(cpu),memory:memory})});
+    toast(j.message||'Config applied', (j.warnings||[]).join('; '), !(j.warnings||[]).length); load();
+  }catch(e){ toast('Config impossible', e.message, false); }
 }
-async function delVM(name){ if(!confirm(`Delete ${name} (+ its disk)?`)) return; try{ const j=await api(`/api/vms/${encodeURIComponent(name)}?deleteStorage=true`,{method:'DELETE'}); toast('✅ '+j.message); load(); }catch(e){ toast('❌ '+e.message); } }
-async function createVM(e){ e.preventDefault(); const f=new FormData(e.target); const body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu); try{ const j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast('✅ '+j.message); e.target.reset(); load(); }catch(err){ toast('❌ '+err.message,5000); } return false; }
-(async()=>{ if(!getKey()) return; try{ await api('/api/auth/verify'); $('#login').style.display='none'; load(); }catch{ sessionStorage.removeItem('vm_key'); } })();
+var DEL_TARGET=null;
+function askDel(name){ DEL_TARGET=name; $('#del-name').textContent=name; $('#del-dialog').showModal(); }
+$('#del-confirm').onclick = async function(){
+  $('#del-dialog').close();
+  try{ const j=await api('/api/vms/'+encodeURIComponent(DEL_TARGET)+'?deleteStorage=true',{method:'DELETE'}); toast(j.message); load(); }
+  catch(e){ toast('Deletion failed', e.message, false); }
+};
+async function createVM(e){
+  e.preventDefault();
+  const f=new FormData(e.target); const body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu);
+  try{ const j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast(j.message); e.target.reset(); load(); }
+  catch(err){ toast('Creation failed', err.message, false); }
+  return false;
+}
+(async function(){
+  try{
+    const h=await (await fetch('/health')).json();
+    $('#env-text').textContent = h.mode==='remote' ? ('remote · '+h.host) : 'local';
+    $('#env-ic').innerHTML = '<svg class="ic"><use href="#i-'+(h.mode==='remote'?'globe':'laptop')+'"/></svg>';
+  }catch(e){}
+  if(!getKey()) return;
+  try{ await api('/api/auth/verify'); $('#login').style.display='none'; load(); }
+  catch(e){ sessionStorage.removeItem('vm_key'); }
+})();
 </script>
 </body>
 </html>
