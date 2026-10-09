@@ -84,7 +84,7 @@ function vmHead(name: string): string {
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-default needs-owner" data-console>' +
     ic("monitor") +
     t("d_console") +
-    '</button><button class="btn btn-outline needs-admin" data-serial>' +
+    '</button><button class="btn btn-outline needs-owner" data-serial>' +
     ic("terminal") +
     t("serial_open") +
     "</button></div></div>" +
