@@ -67,6 +67,24 @@ Vars :
 In remote mode, the ISO must already exist **on the hypervisor** (remote path
 in the form). `/health` exposes `{mode, host}` to check the wiring.
 
+## Multiple hypervisors (several virsh+ssh daemons)
+
+```bash
+export HYPERVISORS='[
+  {"name":"hv1","uri":"qemu+ssh://root@192.168.50.10/system","ssh":"root@192.168.50.10","pool":"default"},
+  {"name":"hv2","uri":"qemu+ssh://root@192.168.50.11/system","ssh":"root@192.168.50.11","pool":"ssd"}
+]'
+```
+
+Each API request takes `?hv=<name>` (default: first in the list, 400 if
+unknown). Without `HYPERVISORS`, 100% compatible fallback on
+`LIBVIRT_URI`/`REMOTE_SSH`/`LIBVIRT_POOL` (`default` entry). The frontend
+shows a selector in the sidebar as soon as there are several (choice
+persisted); sqlite metrics, schedule and audit are partitioned by hv.
+On the NixOS side: option `services.vm-manager.hypervisors` (same fields),
+shared SSH key (to be placed on each host), keyscan + ssh `Match`
+generated per host.
+
 Open http://127.0.0.1:13501, paste the key. It stays in `sessionStorage`
 (tab only, never in the URL).
 
@@ -124,8 +142,13 @@ websockify, no token on disk.
 
 ## API (header `Authorization: Bearer <key>` required; `X-TOTP` if TOTP is enabled)
 
+All hypervisor-bound routes accept `?hv=<name>` (400 if
+unknown). Except: `/api/auth/*`, `/api/hypervisors`, `/api/audit`,
+`/api/jobs/*`, `/api/users*` (global).
+
 | Method | Route | Usage |
 |---|---|---|
+| GET | `/api/hypervisors` | `[{name, host, remote, pool}]` |
 | GET | `/api/vms` | list + state, CPU, RAM, OS, graphics |
 | GET | `/api/isos` | ISOs `{path, size}` on the hypervisor |
 | POST | `/api/isos/upload` | octet-stream + `X-Filename` (streamed, 409 if it exists) |

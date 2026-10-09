@@ -39,7 +39,7 @@ const ROADMAP: RmItem[] = [
   { s: "next", fr: { t: "USB passthrough", d: "Hot-attach USB devices." }, en: { t: "USB passthrough", d: "Hot-attach USB devices." } },
   { s: "next", fr: { t: "Memory balloon", d: "Hot RAM adjust." }, en: { t: "Memory balloon", d: "Hot RAM adjust." } },
   { s: "next", fr: { t: "Direct ISO download", d: "Official URL catalogue + progress." }, en: { t: "Direct ISO download", d: "Official URL catalogue + progress." } },
-  { s: "next", fr: { t: "Multi-hypervisor", d: "Several libvirt URIs, sidebar switcher." }, en: { t: "Multi-hypervisor", d: "Several libvirt URIs, sidebar switcher." } },
+  { s: "done", fr: { t: "Multi-hypervisor", d: "Several virsh+ssh daemons, sidebar switcher (?hv=), per-hv metrics and schedules." }, en: { t: "Multi-hypervisor", d: "Several virsh+ssh daemons, sidebar switcher (?hv=), per-hv metrics and schedules." } },
   { s: "next", fr: { t: "Cloud-init", d: "Hostname/users/ssh-keys form at creation." }, en: { t: "Cloud-init", d: "Hostname/users/ssh-keys form at creation." } },
   { s: "next", fr: { t: "Serial console", d: "Text virsh console over WebSocket (+ vendored xterm.js)." }, en: { t: "Serial console", d: "Text virsh console over WebSocket (+ vendored xterm.js)." } },
   { s: "later", fr: { t: "OIDC/SSO", d: "Login via external provider." }, en: { t: "OIDC/SSO", d: "Login via external provider." } },

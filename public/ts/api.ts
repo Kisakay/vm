@@ -1,4 +1,4 @@
-import { getBearer, onUnauthorized, setVmCache, setIsoCache } from "./store.js";
+import { getBearer, onUnauthorized, setVmCache, setIsoCache, HV } from "./store.js";
 import type { VM, IsoFile } from "./types.js";
 
 export interface ApiOptions {
@@ -6,13 +6,22 @@ export interface ApiOptions {
   body?: BodyInit | null;
   /** TOTP code (login only when required). */
   totp?: string;
+  /** Explicit hypervisor (default: sidebar selection). */
+  hv?: string;
 }
+
+// Global routes (no ?hv=): auth, inventory, audit, jobs, accounts.
+const HV_GLOBAL = ["/api/auth/", "/api/hypervisors", "/api/audit", "/api/jobs/", "/api/users"];
 
 /** Authenticated API call (401 → global hook, wired at boot). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function api(path: string, opts: ApiOptions = {}): Promise<any> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Authorization: "Bearer " + getBearer() };
   if (opts.totp) headers["X-TOTP"] = opts.totp;
+  const hv = opts.hv ?? HV;
+  if (hv && path.startsWith("/api/") && !HV_GLOBAL.some((pre) => path.startsWith(pre)) && !/[?&]hv=/.test(path)) {
+    path += (path.includes("?") ? "&" : "?") + "hv=" + encodeURIComponent(hv);
+  }
   const r = await fetch(path, { headers, method: opts.method, body: opts.body ?? undefined });
   if (r.status === 401) {
     onUnauthorized();

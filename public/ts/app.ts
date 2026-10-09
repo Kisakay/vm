@@ -1,5 +1,5 @@
 import { $, input } from "./utils.js";
-import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadSession, setRole, setSession, setEmail } from "./store.js";
+import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setHVs, setHv, HVS, HV } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal } from "./ui.js";
@@ -23,6 +23,10 @@ function bindStatic(): void {
   document.getElementById("theme-btn")?.addEventListener("click", toggleTheme);
   document.getElementById("lang-btn")?.addEventListener("click", toggleLang);
   document.getElementById("refresh-btn")?.addEventListener("click", () => void refresh());
+  document.getElementById("hv-sel")?.addEventListener("change", (e) => {
+    setHv((e.target as HTMLSelectElement).value);
+    location.reload();
+  });
   document.getElementById("nav-changekey")?.addEventListener("click", (e) => {
     e.preventDefault();
     changeKey();
@@ -114,6 +118,20 @@ async function bootInner(): Promise<void> {
     const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" | "user"; email?: string | null };
     setRole(v.role || "admin");
     setEmail(v.email ?? null);
+    try {
+      const hj = (await api("/api/hypervisors")) as { hypervisors: import("./types.js").Hypervisor[] };
+      loadPersistedHv();
+      setHVs(hj.hypervisors || []);
+      if (HVS.length > 1) {
+        const cur = HVS.find((h) => h.name === HV) ?? HVS[0];
+        const lang = document.documentElement.lang === "en" ? "en" : "fr";
+        const host = cur.host ? " · " + cur.host : "";
+        $("env-text").textContent = cur.name + host + (lang === "fr" ? " (remote)" : " (remote)");
+        $("env-ic").innerHTML = '<svg class="ic"><use href="#i-globe"/></svg>';
+      }
+    } catch {
+      /* backend without multi-hv: single selection */
+    }
     enterApp();
   } catch {
     sessionStorage.removeItem("vm_key");

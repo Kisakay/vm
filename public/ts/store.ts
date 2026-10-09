@@ -1,4 +1,4 @@
-import type { VM, IsoFile, EnvInfo, Role } from "./types.js";
+import type { VM, IsoFile, EnvInfo, Role, Hypervisor } from "./types.js";
 import { t } from "./i18n/index.js";
 
 /** Mutable global app state (stored here to avoid import cycles). */
@@ -16,6 +16,51 @@ export let SELECT: Record<string, boolean> = {};
 export let MACH_Q = "";
 export let MACH_VIEW: "grid" | "table" = "grid";
 export let MACH_SORT: { key: string; dir: 1 | -1 } = { key: "name", dir: 1 };
+/** Known hypervisors + current selection (persisted in localStorage). */
+export let HVS: Hypervisor[] = [];
+export let HV = "";
+
+export function setHVs(list: Hypervisor[]): void {
+  HVS = Array.isArray(list) ? list : [];
+  if (!HVS.some((h) => h.name === HV)) HV = HVS[0]?.name ?? "";
+  try {
+    if (HV) localStorage.setItem("vm_hv", HV);
+    else localStorage.removeItem("vm_hv");
+  } catch {
+    /* storage unavailable */
+  }
+  paintHvSelect();
+}
+
+export function setHv(name: string): void {
+  if (!HVS.some((h) => h.name === name)) return;
+  HV = name;
+  clearSelection();
+  try {
+    localStorage.setItem("vm_hv", HV);
+  } catch {
+    /* storage unavailable */
+  }
+  paintHvSelect();
+}
+
+export function loadPersistedHv(): void {
+  try {
+    const v = localStorage.getItem("vm_hv") || "";
+    if (v) HV = v;
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Fills the sidebar selector (hidden if there is a single hypervisor). */
+export function paintHvSelect(): void {
+  const sel = document.getElementById("hv-sel") as HTMLSelectElement | null;
+  const wrap = document.getElementById("hv-wrap");
+  if (!sel) return;
+  sel.innerHTML = HVS.map((h) => '<option value="' + h.name + '"' + (h.name === HV ? " selected" : "") + ">" + h.name + "</option>").join("");
+  if (wrap) wrap.style.display = HVS.length > 1 ? "" : "none";
+}
 
 export function setVmCache(vms: VM[]): void {
   VM_CACHE = vms;

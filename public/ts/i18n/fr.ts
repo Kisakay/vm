@@ -230,6 +230,7 @@ export const fr: Dict = {
   net_title: "Virtual networks",
   pool_alert: "Storage pool almost full",
   role_reader: "Read-only",
+  hv_label: "Hypervisor",
   sched_add: "Add",
   sched_backup: "Backup",
   sched_fail: "Schedule failed",

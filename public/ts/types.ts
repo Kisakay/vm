@@ -116,6 +116,13 @@ export interface EnvInfo {
   totpRequired: boolean;
 }
 
+export interface Hypervisor {
+  name: string;
+  host: string | null;
+  remote: boolean;
+  pool: string;
+}
+
 export type Role = "admin" | "reader" | "user";
 
 export interface UserAccount {
