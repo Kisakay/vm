@@ -126,14 +126,28 @@ export function detectOS(xml: string, name: string): OsInfo {
   return { family: "other", label: "Other" };
 }
 
-export interface Graphics { type: string; port: number; listen: string };
+export interface Graphics { type: string; port: number; listen: string; passwd: boolean };
 
 // <graphics type='vnc' port='5901' autoport='yes' listen='0.0.0.0'>
+// possible passwd='xxx' (inherited from an imported XML or set outside the panel): the panel
+// works with VNC without a password (security = ephemeral token + TLS + login).
 export function parseGraphics(xml: string): Graphics | null {
   const g = xml.match(/<graphics\s+([^>]*?)\/?>/);
   if (!g) return null;
   const attr = (n: string) => g[1].match(new RegExp(n + "='([^']*)'"))?.[1] ?? g[1].match(new RegExp(n + '="([^"]*)"'))?.[1] ?? "";
-  return { type: attr("type") || "?", port: Number(attr("port")) || 0, listen: attr("listen") || "" };
+  const pw = attr("passwd");
+  return { type: attr("type") || "?", port: Number(attr("port")) || 0, listen: attr("listen") || "", passwd: pw.length > 0 };
+}
+
+/** Removes passwd='…' from the <graphics> tags of a libvirt XML (import without a password). */
+export function stripGraphicsPasswd(xml: string): { xml: string; stripped: boolean } {
+  let stripped = false;
+  const out = xml.replace(/<graphics\b([^>]*?)>/g, (tag) => {
+    if (!/\spasswd=(["']).*?\1/.test(tag)) return tag;
+    stripped = true;
+    return tag.replace(/\s+passwd=(["']).*?\1/, "");
+  });
+  return { xml: out, stripped };
 }
 
 export interface DiskDev { type: string; device: string; target: string; source: string }

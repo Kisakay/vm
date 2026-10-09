@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -51,7 +51,7 @@ eq(detectOS("<domain><name>srv</name></domain>", "debian12").family, "linux", "o
 eq(detectOS("<domain><name>x</name><description>Ubuntu 24.04 LTS</description></domain>", "x"), { family: "linux", label: "Ubuntu" }, "os via description");
 eq(detectOS("<domain/>", "???"), { family: "other", label: "Other" }, "unknown os");
 
-eq(parseGraphics(WIN_XML), { type: "vnc", port: 5901, listen: "0.0.0.0" }, "graphics vnc");
+eq(parseGraphics(WIN_XML), { type: "vnc", port: 5901, listen: "0.0.0.0", passwd: false }, "graphics vnc");
 eq(parseGraphics("<domain/>"), null, "no graphics");
 
 eq(parseDomblklist("Type Device Target Source\n------------------------------------------------\nfile disk vda /var/lib/libvirt/images/win10.qcow2\nfile cdrom sda -\n"),
@@ -145,6 +145,14 @@ const inv = inviteMail("https://vm.example.com", "u@x.com", "TOK123");
 eq(inv.subject.length > 0 && inv.text.includes("TOK123") && inv.text.includes("u@x.com"), true, "mail invitation");
 const rst = resetMail("https://vm.example.com/", "u@x.com", "TOK456");
 eq(rst.text.includes("#/set-password?token=TOK456"), true, "reset mail (trailing base slash handled)");
+
+eq(parseGraphics("<graphics type='vnc' port='5901' listen='0.0.0.0'/>")?.passwd, false, "vnc without passwd");
+eq(parseGraphics('<graphics type="vnc" port="5901" passwd="secret"/>')?.passwd, true, "vnc with passwd (quotes)");
+eq(parseGraphics("<graphics type='spice' port='5900' passwd='x'/>")?.passwd, true, "spice with passwd");
+const stripped = stripGraphicsPasswd("<domain><graphics type='vnc' port='5901' passwd='s3cret' listen='0.0.0.0'/></domain>");
+eq(stripped.stripped, true, "strip detected");
+eq(stripped.xml.includes("passwd"), false, "passwd removed from the XML");
+eq(stripGraphicsPasswd("<graphics type='vnc' port='5901'/>").stripped, false, "strip no-op without passwd");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

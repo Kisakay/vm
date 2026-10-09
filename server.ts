@@ -19,7 +19,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
 import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
 import type { Database } from "bun:sqlite";
@@ -272,6 +272,38 @@ async function sendReset(email: string, raw: string): Promise<void> {
   } catch (e: any) {
     console.error("[smtp] reset impossible (" + email + "): " + (e?.message ?? e));
   }
+}
+
+// VNC/SPICE without password (security = ephemeral token + TLS + login): if the VM
+// XML sets a passwd (manual import, virt-manager...), we remove it. Persistent via
+// `virsh define` (takes effect at next boot) + live clear via the QEMU monitor
+// for a running VM (`change vnc password ""` disables auth). Returns the XML
+// sanitized + graphics re-parsed. Raises a clear error if the live clear fails.
+async function ensureNoVncPasswd(name: string, xml: string, req?: Request): Promise<{ xml: string; g: NonNullable<ReturnType<typeof parseGraphics>> }> {
+  const cur = parseGraphics(xml);
+  if (!cur || !cur.passwd) return { xml, g: cur as NonNullable<ReturnType<typeof parseGraphics>> };
+  const stripped = stripGraphicsPasswd(xml);
+  const tmp = tmpdir() + "/vm-nopasswd-" + randomBytes(6).toString("hex") + ".xml";
+  try {
+    writeFileSync(tmp, stripped.xml);
+    const def = await run(virshCmd(["define", tmp]));
+    if (def.code !== 0) throw new Error(def.err || "define failed");
+  } finally {
+    try { unlinkSync(tmp); } catch {}
+  }
+  const st = await run(virshCmd(["domstate", name]));
+  const running = st.code === 0 && /^running/i.test(st.out.trim());
+  if (running && cur.type === "vnc") {
+    const hmp = await run(virshCmd(["qemu-monitor-command", name, "--hmp", 'change vnc password ""']));
+    if (hmp.code !== 0) throw new Error("password removed from the XML, but restart the VM (live clear impossible: " + (hmp.err || "monitor unavailable") + ")");
+  }
+  audit("vnc-nopasswd", name, `passwd removed (XML${running ? " + live" : ""})`, req);
+  notify("vm.vnc-nopasswd", { vm: name, live: running });
+  const fresh = await run(virshCmd(["dumpxml", name]));
+  if (fresh.code !== 0) throw new Error(fresh.err || "dumpxml failed");
+  const g = parseGraphics(fresh.out);
+  if (!g) throw new Error("no graphical console left after cleanup");
+  return { xml: fresh.out, g };
 }
 
 // P3: the admin creates VMs for users -> optional owner (email or id) + backup quota
@@ -1584,7 +1616,10 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
 
         if (p === "/api/vms/define" && req.method === "POST") {
           const b = (await req.json().catch(() => ({}))) as any;
-          const xml = String(b.xml ?? "");
+          const rawXml = String(b.xml ?? "");
+          // Hardens passwordless VNC on import.
+          const clean = stripGraphicsPasswd(rawXml);
+          const xml = clean.xml;
           if (!xml.includes("<domain") || xml.length > 1_000_000) return bad("invalid libvirt XML (max 1 MB)", 400);
           const dname = extractXmlName(xml);
           if (!dname || !NAME_RE.test(dname)) return bad("invalid domain name in the XML", 400);
@@ -1601,7 +1636,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             try { unlinkSync(tmp); } catch {}
             return bad(e?.message ?? String(e), 500);
           }
-          audit("define", dname, "XML imported", req);
+          audit("define", dname, "XML imported" + (clean.stripped ? " (VNC passwd removed)" : ""), req);
           notify("vm.define", { vm: dname });
           applyOwner(dname, ownD, "defined", req);
           return Response.json({ ok: true, message: `VM '${dname}' defined from the XML` });
@@ -1774,7 +1809,13 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
             const xml = await run(virshCmd(["dumpxml", name]));
             if (xml.code !== 0) return bad(xml.err || "dumpxml failed", 500);
-            const g = parseGraphics(xml.out);
+            // Hardens passwordless VNC (noVNC token instead) before issuing the token.
+            let g;
+            try {
+              ({ g } = await ensureNoVncPasswd(name, xml.out, req));
+            } catch (e: any) {
+              return bad(e?.message ?? "VNC cleanup failed", 500);
+            }
             if (!g) return bad("no graphical console on this VM", 400);
             if (g.type !== "vnc" && g.type !== "spice") return bad(`console ${g.type} not supported`, 400);
             if (!g.port) return bad("start the VM first (port not allocated)", 400);

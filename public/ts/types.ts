@@ -11,6 +11,8 @@ export interface Graphics {
   type: string;
   port: number;
   listen: string;
+  /** true if the XML sets a VNC/SPICE password (the backend strips it at the console). */
+  passwd?: boolean;
 }
 
 export interface DiskDev {
