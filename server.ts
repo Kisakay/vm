@@ -690,6 +690,22 @@ function virshCmd(args: string[]): string[] {
   return REMOTE ? ["virsh", "-c", EFFECTIVE_URI, ...args] : ["virsh", ...args];
 }
 
+// Concurrency limiter: bursts of parallel virsh get dropped by the
+// hypervisor MaxStartups/fail2ban ("Connection reset by peer"). Used
+// by listVMs (3xN processes without it).
+async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async () => {
+    while (i < items.length) {
+      const k = i++;
+      out[k] = await fn(items[k]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
 function sshBase(): string[] {
   const a = ["ssh", "-o", "BatchMode=yes", "-o", `StrictHostKeyChecking=${SSH_STRICT}`, "-o", "ConnectTimeout=10"];
   if (SSH_KEY_FILE) a.push("-i", SSH_KEY_FILE);
@@ -902,28 +918,26 @@ async function listVMs() {
   if (v.code === 127) throw new Error("virsh binary not found (even in remote mode, the virsh client is required locally)");
   if (v.code !== 0) throw new Error(v.err || "virsh list failed");
   const names = v.out.split("\n").map((s) => s.trim()).filter(Boolean);
-  return Promise.all(
-    names.map(async (name) => {
-      const [info, blk, xml] = await Promise.all([
-        run(virshCmd(["dominfo", name])),
-        run(virshCmd(["domblklist", name, "--details"])),
-        run(virshCmd(["dumpxml", name])),
-      ]);
-      const d = parseDominfo(info.out);
-      return {
-        name,
-        state: d["State"] ?? "unknown",
-        autostart: (d["Autostart"] ?? "").toLowerCase().includes("en"),
-        cpu: Number(d["CPU(s)"] ?? 0) || 0,
-        maxMemKiB: Number(d["Max memory"]?.split(" ")[0] ?? 0) || 0,
-        usedMemKiB: Number(d["Used memory"]?.split(" ")[0] ?? 0) || 0,
-        disks: parseDomblklist(blk.out),
-        id: d["Id"] ?? "-",
-        os: detectOS(xml.out, name),
-        graphics: parseGraphics(xml.out),
-      };
-    }),
-  );
+  return pool(names, 4, async (name) => {
+    const [info, blk, xml] = await Promise.all([
+      run(virshCmd(["dominfo", name])),
+      run(virshCmd(["domblklist", name, "--details"])),
+      run(virshCmd(["dumpxml", name])),
+    ]);
+    const d = parseDominfo(info.out);
+    return {
+      name,
+      state: d["State"] ?? "unknown",
+      autostart: (d["Autostart"] ?? "").toLowerCase().includes("en"),
+      cpu: Number(d["CPU(s)"] ?? 0) || 0,
+      maxMemKiB: Number(d["Max memory"]?.split(" ")[0] ?? 0) || 0,
+      usedMemKiB: Number(d["Used memory"]?.split(" ")[0] ?? 0) || 0,
+      disks: parseDomblklist(blk.out),
+      id: d["Id"] ?? "-",
+      os: detectOS(xml.out, name),
+      graphics: parseGraphics(xml.out),
+    };
+  });
 }
 
 // ---------- console (ephemeral tokens, TTL; no more single use: noVNC reconnects) ----------
@@ -1212,6 +1226,25 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         }
 
         // ---------- user accounts: admin management ----------
+        // P5b: SMTP test (admin): sends a fixed mail, the error is returned (not best-effort).
+        if (p === "/api/smtp-test" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const to = String(b.to ?? "").trim().toLowerCase();
+          if (!isValidEmail(to)) return bad("invalid email", 400);
+          const cfg = smtpConfigFromEnv();
+          if (!cfg) return bad("SMTP not configured (SMTP_HOST empty)", 400);
+          try {
+            await sendMail(cfg, to, "vm-manager SMTP test", `Hello,\n\nThis is a test mail sent from the VM Manager panel.\nIf you can read it, invitation and reset will work.\n`);
+            audit("smtp-test", to, "ok", req);
+            return Response.json({ ok: true });
+          } catch (e: any) {
+            const msg = e?.message ?? String(e);
+            audit("smtp-test", to, "failed: " + msg, req);
+            return bad("send failed: " + msg, 500);
+          }
+        }
+
         if (p === "/api/users" && req.method === "GET") {
           if (role !== "admin") return bad("admin required", 403);
           if (!udb()) return bad("accounts disabled", 503);
