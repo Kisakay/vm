@@ -1,0 +1,10 @@
+{
+  "name": "vm",
+  "version": "1.0.0",
+  "description": "Simple libvirt/virsh VM manager: Bun backend + vanilla frontend, API key auth",
+  "type": "module",
+  "scripts": {
+    "start": "bun run server.ts",
+    "genkey": "bun run genkey.ts"
+  }
+}

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# vm: super simple CLI to manage libvirt VMs (direct virsh locally).
+# The API key (big `vm_…` token) is for the frontend / HTTP API, not for virsh.
+#
+#   vm list
+#   vm <name> start|shutdown|reboot|stop|suspend|resume|info
+#   vm <name> set cpu 2
+#   vm <name> set mem 4G
+#   vm <name> autostart on|off
+#   vm create <name> <iso> [disk=40G] [mem=4G] [cpu=2]
+#   vm delete <name>
+#   vm login <key>        # stores the API key (chmod 600) for `vm api` and the reminder
+#   vm logout             # removes the stored key
+#   vm api GET /vms       # authenticated API call (curl + Bearer)
+#   vm ui                 # prints the frontend URL
+set -euo pipefail
+
+API="${VM_API:-http://127.0.0.1:13501}"
+IMG_DIR="${VM_IMG_DIR:-/var/lib/libvirt/images}"
+KEY_FILE="${VM_KEY_FILE:-$HOME/.config/vm/key}"
+
+die() { echo "error: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null || die "command '$1' not found (libvirtd installed?)"; }
+api_key() {
+  if [[ -n "${VM_API_KEY:-}" ]]; then printf '%s' "$VM_API_KEY"; return 0; fi
+  if [[ -f "$KEY_FILE" ]]; then head -n1 "$KEY_FILE"; return 0; fi
+  return 1
+}
+
+cmd_list() { need virsh; virsh list --all; }
+cmd_info() { need virsh; virsh dominfo "$1"; }
+
+cmd_action() {
+  need virsh
+  local name="$1" act="$2"
+  case "$act" in
+    start) virsh start "$name" ;;
+    shutdown) virsh shutdown "$name" ;;
+    reboot) virsh reboot "$name" ;;
+    stop|destroy|off) virsh destroy "$name" ;;
+    suspend|pause) virsh suspend "$name" ;;
+    resume) virsh resume "$name" ;;
+    *) die "unknown action: $act (start|shutdown|reboot|stop|suspend|resume)" ;;
+  esac
+}
+
+cmd_set() {
+  need virsh
+  local name="$1" key="$2" val="$3"
+  case "$key" in
+    cpu|vcpus)
+      [[ "$val" =~ ^[0-9]+$ ]] || die "invalid cpu: $val"
+      virsh setvcpus "$name" --config --count "$val"
+      echo "CPU -> $val (effective at next boot)";;
+    mem|memory|ram)
+      local mib
+      case "${val^^}" in
+        *G) mib=$((${val%[Gg]*} * 1024)) ;;
+        *M) mib="${val%[Mm]*}" ;;
+        *K) mib=$((${val%[Kk]*} / 1024)) ;;
+        *)  mib="$val" ;;
+      esac
+      local kib=$((mib * 1024))
+      virsh setmaxmem "$name" --config "$kib"
+      virsh setmem "$name" --config "$kib"
+      echo "RAM -> ${mib} MiB (effective at next boot)";;
+    *) die "unknown key: $key (cpu|mem)" ;;
+  esac
+}
+
+cmd_create() {
+  need virsh; need qemu-img; need virt-install
+  local name="${1:?usage: vm create <name> <iso> [disk] [mem] [cpu]}"
+  local iso="${2:?usage: vm create <name> <iso> [disk] [mem] [cpu]}"
+  local disk="${3:-40G}" mem="${4:-4G}" cpu="${5:-2}"
+  [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || die "invalid name"
+  [[ -f "$iso" ]] || die "ISO not found: $iso"
+  virsh dominfo "$name" >/dev/null 2>&1 && die "VM '$name' already exists"
+  local mem_mib; case "${mem^^}" in *G) mem_mib=$((${mem%[Gg]*}*1024));; *M) mem_mib="${mem%[Mm]*}";;
+    *) die "invalid mem (e.g. 4G)";; esac
+  local disk_path="$IMG_DIR/$name.qcow2"
+  qemu-img create -f qcow2 "$disk_path" "$disk"
+  virt-install --name "$name" --memory "$mem_mib" --vcpus "$cpu" \
+    --disk "path=$disk_path,format=qcow2" --cdrom "$iso" \
+    --os-variant detect=on,require=off --graphics spice --video qxl \
+    --network network=default --boot uefi --noautoconsole
+  echo "VM '$name' created ($cpu CPU, ${mem_mib} MiB, $disk)"
+}
+
+cmd_delete() {
+  need virsh
+  local name="${1:?usage: vm delete <name>}"
+  virsh destroy "$name" 2>/dev/null || true
+  virsh undefine "$name" --remove-all-storage --delete-snapshots
+  echo "VM '$name' deleted"
+}
+
+cmd_login() {
+  local key="${1:?usage: vm login <key>}"
+  [[ ${#key} -ge 32 ]] || die "key too short, that's suspicious"
+  mkdir -p "$(dirname "$KEY_FILE")"
+  printf '%s\n' "$key" > "$KEY_FILE"
+  chmod 600 "$KEY_FILE"
+  echo "key stored in $KEY_FILE (chmod 600)"
+}
+
+cmd_api() { # vm api GET /vms [json-body]
+  need curl
+  local method="${1:?usage: vm api GET|POST|DELETE /path [json]}"
+  local path="${2:?usage: vm api GET|POST|DELETE /path [json]}"
+  local key; key="$(api_key)" || die "no key: vm login <key> or VM_API_KEY"
+  if [[ $# -ge 3 ]]; then
+    curl -sS -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+      -X "$method" --data "${3}" "$API/api${path}"
+  else
+    curl -sS -H "Authorization: Bearer $key" -X "$method" "$API/api${path}"
+  fi
+  echo
+}
+
+cmd_help() { sed -n '2,20p' "$0" | sed 's/^# //;s/^#//'; }
+
+case "${1:-help}" in
+  list|ls) cmd_list ;;
+  info) cmd_info "${2:?usage: vm <name> info}" ;;
+  autostart)
+    need virsh
+    if [[ "${3:-on}" == "off" ]]; then virsh autostart --disable "${2:?usage: vm <name> autostart on|off}"
+    else virsh autostart "${2:?usage: vm <name> autostart on|off}"; fi ;;
+  create|new) shift; cmd_create "$@" ;;
+  delete|rm|del) cmd_delete "${2:?usage: vm delete <name>}" ;;
+  login) cmd_login "${2:?usage: vm login <key>}" ;;
+  logout) rm -f "$KEY_FILE"; echo "key removed" ;;
+  api) shift; cmd_api "$@" ;;
+  ui) echo "$API" ;;
+  help|-h|--help) cmd_help ;;
+  *)
+    name="$1"; shift
+    case "${1:-}" in
+      set) cmd_set "$name" "${2:?}" "${3:?usage: vm <name> set cpu|mem <value>}" ;;
+      start|shutdown|reboot|stop|destroy|suspend|resume|off) cmd_action "$name" "$1" ;;
+      *) cmd_help; exit 1 ;;
+    esac
+    ;;
+esac

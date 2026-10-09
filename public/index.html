@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VM Manager</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1e26; --line:#2a3040; --txt:#e8eaf0; --mut:#9aa3b5; --acc:#5b8cff; --ok:#3ecf8e; --bad:#ff5c5c; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 system-ui,sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); }
+  header h1 { font-size:18px; margin:0; } header .sp { flex:1; }
+  button, input, select { background:#242a38; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font-size:13px; }
+  button { cursor:pointer; } button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  button.danger { border-color:var(--bad); color:var(--bad); }
+  button.ok { border-color:var(--ok); color:var(--ok); }
+  button:disabled { opacity:.4; cursor:wait; }
+  main { padding:20px; max-width:1100px; margin:auto; display:grid; gap:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card h3 { margin:0 0 4px; font-size:16px; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:12px; border:1px solid var(--line); color:var(--mut); }
+  .badge.on { color:var(--ok); border-color:var(--ok); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .mut { color:var(--mut); font-size:12px; }
+  .cfg { display:flex; gap:8px; margin-top:10px; align-items:center; } .cfg input { width:80px; }
+  form.create { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+  form.create label { display:grid; gap:4px; font-size:12px; color:var(--mut); }
+  #login { position:fixed; inset:0; background:var(--bg); display:flex; align-items:center; justify-content:center; z-index:10; }
+  #login .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; width:min(400px,90vw); display:grid; gap:12px; }
+  #login input { width:100%; font-family:monospace; }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#242a38; border:1px solid var(--line); padding:10px 18px; border-radius:10px; display:none; max-width:90vw; }
+</style>
+</head>
+<body>
+<div id="login">
+  <form class="box" onsubmit="return doLogin(event)">
+    <h2 style="margin:0">🔑 VM Manager</h2>
+    <p class="mut" style="margin:0">Paste your API key (<code>vm_…</code>). It stays in this tab (sessionStorage), never in the URL.</p>
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="vm_…" required>
+    <button class="primary" type="submit">Sign in</button>
+    <p class="mut" id="login-err" style="margin:0;color:var(--bad)"></p>
+  </form>
+</div>
+<header>
+  <h1>🖥️ VM Manager</h1>
+  <span class="mut" id="count"></span>
+  <span class="sp"></span>
+  <button onclick="load()">↻ Refresh</button>
+  <button onclick="logout()">🔒 Logout</button>
+</header>
+<main>
+  <form class="create" id="create" onsubmit="return createVM(event)">
+    <label>Name<input name="name" required pattern="[a-zA-Z0-9._-]+" placeholder="win10"></label>
+    <label>ISO (server path)<input name="iso" id="iso" required placeholder="/var/lib/libvirt/isos/win10.iso" list="isos"></label>
+    <datalist id="isos"></datalist>
+    <label>Disk<input name="diskSize" value="40G" placeholder="140G"></label>
+    <label>RAM<input name="memory" value="4G" placeholder="4G"></label>
+    <label>vCPU<input name="cpu" value="2" type="number" min="1" max="64"></label>
+    <label>&nbsp;<button class="primary" type="submit">+ Create</button></label>
+  </form>
+  <div class="grid" id="vms"></div>
+</main>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const getKey = () => sessionStorage.getItem('vm_key') || '';
+function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',ms); }
+function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function api(path, opts={}) {
+  const r = await fetch(path, { headers:{'Content-Type':'application/json','Authorization':'Bearer '+getKey()}, ...opts });
+  if (r.status === 401) { logout(); throw new Error('invalid key; sign in again'); }
+  const j = await r.json().catch(()=>({ok:false,error:'invalid response'}));
+  if (!j.ok) throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+async function doLogin(e){ e.preventDefault(); const k=$('#key').value.trim(); sessionStorage.setItem('vm_key',k);
+  try{ await api('/api/auth/verify'); $('#login').style.display='none'; $('#key').value=''; load(); }
+  catch(err){ sessionStorage.removeItem('vm_key'); $('#login-err').textContent=err.message; } return false; }
+function logout(){ sessionStorage.removeItem('vm_key'); location.reload(); }
+async function load() {
+  if(!getKey()) return;
+  const box = $('#vms'); box.innerHTML = '<p class="mut">Loading…</p>';
+  try {
+    const [{vms}, iso] = await Promise.all([ api('/api/vms'), api('/api/isos').catch(()=>({isos:[]})) ]);
+    $('#count').textContent = vms.length + ' VM(s)';
+    $('#isos').innerHTML = (iso.isos||[]).map(i=>`<option value="${esc(i)}">`).join('');
+    box.innerHTML = vms.length ? '' : '<p class="mut">No VM. Create one above.</p>';
+    for (const v of vms) {
+      const running = /running/i.test(v.state);
+      const el = document.createElement('div'); el.className='card';
+      el.innerHTML = `
+        <h3>${esc(v.name)}</h3>
+        <span class="badge ${running?'on':''}">${esc(v.state)}</span>
+        <span class="mut"> ${v.cpu} vCPU · ${Math.round(v.maxMemKiB/1024)} MiB · autostart:${v.autostart?'yes':'no'}</span>
+        <div class="row">
+          ${running
+            ? `<button data-act="shutdown" data-vm="${esc(v.name)}">⏻ Shutdown</button>
+               <button data-act="reboot" data-vm="${esc(v.name)}">↻ Reboot</button>
+               <button class="danger" data-act="destroy" data-vm="${esc(v.name)}">⛔ Force stop</button>`
+            : `<button class="ok" data-act="start" data-vm="${esc(v.name)}">▶ Start</button>
+               <button class="danger" data-del="${esc(v.name)}">🗑 Delete</button>`}
+        </div>
+        <div class="cfg">
+          <span class="mut">CPU</span><input type="number" min="1" max="64" value="${v.cpu}" id="cpu-${esc(v.name)}">
+          <span class="mut">RAM</span><input value="${Math.round(v.maxMemKiB/1024)}M" id="mem-${esc(v.name)}">
+          <button data-cfg="${esc(v.name)}">Apply*</button>
+        </div>
+        <p class="mut">*applied at next boot (VM preferably off).</p>`;
+      box.appendChild(el);
+    }
+    box.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>act(b.dataset.vm,b.dataset.act));
+    box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delVM(b.dataset.del));
+    box.querySelectorAll('[data-cfg]').forEach(b=>b.onclick=()=>setCfg(b.dataset.cfg));
+  } catch(e){ box.innerHTML = `<p style="color:var(--bad)">Error: ${esc(e.message)}</p>`; }
+}
+async function act(name, action){ try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/action`,{method:'POST',body:JSON.stringify({action})}); toast(j.message); load(); }catch(e){ toast('Error: '+e.message); } }
+async function setCfg(name){
+  const cpu = document.getElementById('cpu-'+name).value, memory = document.getElementById('mem-'+name).value;
+  try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/config`,{method:'POST',body:JSON.stringify({cpu:Number(cpu),memory})}); toast(j.message+(j.warnings?.length?' ⚠ '+j.warnings.join('; '):'')); load(); }catch(e){ toast('Error: '+e.message); }
+}
+async function delVM(name){ if(!confirm(`Delete ${name} (+ its disk)?`)) return; try{ const j=await api(`/api/vms/${encodeURIComponent(name)}?deleteStorage=true`,{method:'DELETE'}); toast(j.message); load(); }catch(e){ toast('Error: '+e.message); } }
+async function createVM(e){ e.preventDefault(); const f=new FormData(e.target); const body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu); try{ const j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast(j.message); e.target.reset(); load(); }catch(err){ toast('Error: '+err.message,5000); } return false; }
+(async()=>{ if(!getKey()) return; try{ await api('/api/auth/verify'); $('#login').style.display='none'; load(); }catch{ sessionStorage.removeItem('vm_key'); } })();
+</script>
+</body>
+</html>
