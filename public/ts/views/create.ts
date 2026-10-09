@@ -17,6 +17,9 @@ export interface WizardState {
   pools: PoolInfo[];
   pool: string;
   preset: string;
+  users: Array<{ id: string; email: string }>;
+  owner: string;
+  quota: string;
 }
 
 export const PRESETS: Record<string, { cpu: number; mem: number; disk: number }> = {
@@ -36,7 +39,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -52,6 +55,17 @@ export function vCreate(): void {
       WZ.pools = pools;
       const def = (j as { defaultPool?: string }).defaultPool || "";
       if (!WZ.pool) WZ.pool = pools.some((p) => p.name === def) ? def : pools[0]?.name ?? "";
+      paintWizard();
+    })
+    .catch(() => {});
+  // Assignable accounts (admin only): best-effort, section hidden otherwise.
+  api("/api/users")
+    .then((j) => {
+      const wz = WZ;
+      if (!wz) return;
+      const users = ((j as { users: Array<{ id: string; email: string }> }).users || []).filter((u) => u && u.id && u.email);
+      wz.users = users;
+      if (wz.owner && !users.some((u) => u.id === wz.owner)) wz.owner = "";
       paintWizard();
     })
     .catch(() => {});
@@ -158,6 +172,29 @@ function paintWizard(): void {
             .join("") +
           "</select></div>"
         : "") +
+      (WZ.users.length
+        ? '<div><label class="lbl">' +
+          t("w_owner") +
+          '</label><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<select id="w-owner" class="inp mono" style="flex:1;min-width:180px">' +
+          '<option value="">' +
+          t("w_owner_none") +
+          "</option>" +
+          WZ.users
+            .map((u) => '<option value="' + esc(u.id) + '"' + (WZ && WZ.owner === u.id ? " selected" : "") + ">" + esc(u.email) + "</option>")
+            .join("") +
+          "</select>" +
+          '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="' +
+          t("w_quota") +
+          '" title="' +
+          t("w_quota_hint") +
+          '" value="' +
+          esc(WZ.quota) +
+          '" style="width:110px"></div>' +
+          '<p class="card-d">' +
+          t("w_owner_hint") +
+          "</p></div>"
+        : "") +
       '<div class="recap" style="margin-top:10px">' +
       '<div><b class="mono">' +
       esc(WZ.name) +
@@ -172,6 +209,7 @@ function paintWizard(): void {
       " " +
       memU().disk +
       (WZ.pool ? " · " + esc(WZ.pool) : "") +
+      (WZ.owner ? " · → " + esc(WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "") +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
       esc(WZ.iso) +
@@ -271,6 +309,12 @@ function paintWizard(): void {
     document.getElementById("w-pool")?.addEventListener("change", (e) => {
       if (WZ) WZ.pool = (e.target as HTMLSelectElement).value;
     });
+    document.getElementById("w-owner")?.addEventListener("change", (e) => {
+      if (WZ) WZ.owner = (e.target as HTMLSelectElement).value;
+    });
+    document.getElementById("w-quota")?.addEventListener("input", (e) => {
+      if (WZ) WZ.quota = (e.target as HTMLInputElement).value;
+    });
     document.getElementById("w-go")?.addEventListener("click", doCreate);
   }
 }
@@ -323,9 +367,19 @@ async function doCreate(): Promise<void> {
     btn.textContent = t("w_creating");
   }
   try {
+    const quota = WZ.quota.trim() === "" ? undefined : Number(WZ.quota);
     const j = (await api("/api/vms", {
       method: "POST",
-      body: JSON.stringify({ name: WZ.name, iso: WZ.iso, diskSize: String(WZ.disk) + "G", memory: String(WZ.mem) + "G", cpu: WZ.cpu, pool: WZ.pool || undefined }),
+      body: JSON.stringify({
+        name: WZ.name,
+        iso: WZ.iso,
+        diskSize: String(WZ.disk) + "G",
+        memory: String(WZ.mem) + "G",
+        cpu: WZ.cpu,
+        pool: WZ.pool || undefined,
+        owner: WZ.owner || undefined,
+        backupQuota: quota,
+      }),
     })) as { message: string };
     toast(j.message);
     logA("create " + WZ.name);
