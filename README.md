@@ -1,46 +1,81 @@
 # vm: simple libvirt VM manager
 
 Backend **Bun** that wraps `virsh` + vanilla frontend (zero npm dependencies).
-Auth with a **single API key** (`vm_` + 256 random bits), compared in constant time,
-with anti brute-force rate limiting. Bash `vm` CLI for the terminal.
+Drives a **local or remote** daemon (`qemu+ssh://…`). Auth with a **single API key
+** (`vm_` + 256 random bits), compared in constant time, with
+anti brute-force rate limiting. Bash `vm` CLI for the terminal.
 
 ```
 vm/
-├── server.ts        # Bun backend (API + serves the frontend)
-├── genkey.ts        # generates the API key
-├── public/index.html# frontend (login + dashboard)
-├── vm               # CLI bash (virsh direct + helper API)
+├── server.ts         # Bun backend (API + serves the frontend)
+├── genkey.ts         # generates the API key
+├── public/index.html # frontend (login + dashboard)
+├── vm                # CLI bash (virsh direct en local + helper API)
 └── package.json      # (the NixOS module lives in nixos-config: modules/services/vm-manager.nix)
 ```
 
-## Quick start (dev)
+## Quick start (dev, local daemon)
 
 ```bash
 bun run genkey          # writes ./data/api.key (chmod 600), prints the key
 bun run server.ts       # listens on http://127.0.0.1:13501
 ```
 
+## Remote daemon (e.g. hypervisor at 192.168.50.10)
+
+The backend talks to the daemon through the libvirt URI. Everything goes through the URI:
+`dominfo`, `start/shutdown`, `setvcpus/setmem`, volume creation
+(`vol-create-as` on the pool), `virt-install --connect`, `undefine`.
+
+```bash
+export VM_API_KEY="$(cat ./data/api.key)"
+export LIBVIRT_URI="qemu+ssh://root@192.168.50.10/system"
+export REMOTE_SSH="root@192.168.50.10"   # disk/ISO host (ISO listing over SSH)
+export SSH_KEY_FILE="$HOME/.ssh/id_hv"   # key to the hypervisor (passed to libvirt via ?keyfile=)
+export SSH_KNOWN_HOSTS_FILE="$HOME/.ssh/known_hosts_hv"
+# once: ssh-keyscan -t ed25519 192.168.50.10 >> ~/.ssh/known_hosts_hv
+bun run server.ts
+```
+
+Vars :
+
+| Var | Default | Role |
+|---|---|---|
+| `LIBVIRT_URI` | (empty = local) | libvirt URI, e.g. `qemu+ssh://root@192.168.50.10/system` |
+| `REMOTE_SSH` | (empty) | `user@host` for the remote ISO listing |
+| `LIBVIRT_POOL` | `default` | storage pool on the hypervisor |
+| `SSH_KEY_FILE` | (empty) | SSH key → injected into the URI (`?keyfile=`) + `ssh -i` |
+| `SSH_KNOWN_HOSTS_FILE` | (empty) | known_hosts → injected (`?known_hosts=`) + `ssh -o` |
+| `LIBVIRT_KNOWN_HOSTS_VERIFY` | `normal` | `normal` (safe) or `ignore` (TOFU, logs a warning) |
+| `REMOTE_ISO_DIRS` | `/var/lib/libvirt/isos,…` | ISO folders **on the hypervisor** |
+| `IMAGE_DIR` / `ISO_DIR` | `/var/lib/libvirt/…` | **local** paths (local mode only) |
+
+In remote mode, the ISO must already exist **on the hypervisor** (remote path
+in the form). `/health` exposes `{mode, host}` to check the wiring.
+
 Open http://127.0.0.1:13501, paste the key. It stays in `sessionStorage`
 (tab only, never in the URL).
 
-## NixOS deployment (server)
+## NixOS deployment (100% declarative, like `download`)
+
+The `services.vm-manager` module (nixos-config) takes `src = inputs.vm-src`
+(flake input to `k/vm`), runs from the store, **no clone in /srv**.
+The API key and the SSH pair to the hypervisor are generated on the first
+deployment (activation, 600 files outside the store):
 
 ```bash
-# 1. clone into /srv/vm
-sudo git clone git@127.0.0.1:k/vm.git /srv/vm
-sudo chown -R root:root /srv/vm   # the service runs as root (virsh/disk access)
-
-# 2. generate the prod API key (chmod 600, never in git)
-sudo mkdir -p /var/lib/vm-manager
-sudo bun /srv/vm/genkey.ts --print   # prints a key, store it wherever you like
-echo '<key>' | sudo tee /var/lib/vm-manager/api.key >/dev/null
-sudo chmod 600 /var/lib/vm-manager/api.key
-
-# 3. enable the module (already wired in hosts/nixos/default.nix)
-sudo nixos-rebuild switch
+nix flake update vm-src   # follow the latest commits of k/vm
+maj                       # rebuild
+sudo cat /var/lib/vm-manager/api.key            # key for the frontend
+sudo cat /var/lib/vm-manager/ssh/id_hv.pub      # to add on the hypervisor
 ```
 
-The `vm-manager` service listens on `127.0.0.1:13501`.
+Then on the hypervisor (once): add the public key to the remote user's
+`authorized_keys`. `known_hosts` is filled by keyscan
+at activation.
+
+The `vm-manager` service listens on `127.0.0.1:13501`. The `vm` command
+is installed system-wide (direct virsh locally, `vm api …` through the API).
 
 ## Security
 
@@ -49,7 +84,9 @@ The `vm-manager` service listens on `127.0.0.1:13501`.
 - Constant-time comparison on a SHA-256 hash (no length leak),
   uniform `401` response, 10 failures/min/IP → 5 min ban (`429`).
 - Key never logged, never in a URL: `Authorization: Bearer …` header only.
-- Key files in `600`, gitignored (`data/`, `*.key`).
+- Key files in `600`, gitignored (`data/`, `*.key`), never in the Nix store.
+- Hypervisor link: `known_hosts` verification by default (`normal`);
+  `ignore` is possible but logs an explicit warning.
 - Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, …), listens
   on localhost only; public exposure only behind a reverse proxy
   with TLS + IP restrictions.
@@ -60,7 +97,7 @@ The `vm-manager` service listens on `127.0.0.1:13501`.
 | Method | Route | Usage |
 |---|---|---|
 | GET | `/api/vms` | list + state, CPU, RAM |
-| GET | `/api/isos` | ISOs detected on the server |
+| GET | `/api/isos` | detected ISOs (local or via remote SSH) |
 | GET | `/api/auth/verify` | tests your key |
 | POST | `/api/vms` | `{name, iso, diskSize:"40G", memory:"4G", cpu:2}` |
 | POST | `/api/vms/:name/action` | `{action: start\|shutdown\|reboot\|destroy\|suspend\|resume\|autostart\|noautostart}` |
@@ -81,8 +118,11 @@ The `vm-manager` service listens on `127.0.0.1:13501`.
 ./vm api POST /vms/win10/action '{"action":"start"}'
 ```
 
+> In remote mode, use the frontend or `vm api …` (the CLI's direct virsh
+> only sees the local daemon).
+
 ## VM prerequisites
 
-`virsh`, `qemu-img`, `virt-install` (the NixOS module installs them + enables
-`virtualisation.libvirtd`). The service user accesses the libvirt socket;
-`set cpu/mem` takes effect at the next boot ( `--config` ).
+- Local : `virsh`, `qemu-img`, `virt-install` + `virtualisation.libvirtd`.
+- Remote: `virsh` + `virt-install` **locally** (clients), daemon + pool on
+  the hypervisor. `set cpu/mem` takes effect at the next boot (`--config`).

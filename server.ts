@@ -17,6 +17,40 @@ const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
 const IMAGE_DIR = process.env.IMAGE_DIR ?? "/var/lib/libvirt/images";
 const ISO_DIR = process.env.ISO_DIR ?? "/var/lib/libvirt/isos";
+// Remote mode: the virsh daemon lives on another host (e.g. 192.168.50.10).
+//   LIBVIRT_URI=qemu+ssh://root@192.168.50.10/system
+//   REMOTE_SSH=root@192.168.50.10  (host where disks + ISOs live)
+// Empty = local daemon.
+const LIBVIRT_URI = process.env.LIBVIRT_URI ?? "";
+const REMOTE_SSH = process.env.REMOTE_SSH ?? "";
+const LIBVIRT_POOL = process.env.LIBVIRT_POOL ?? "default";
+const SSH_KEY_FILE = process.env.SSH_KEY_FILE ?? "";
+const SSH_KNOWN_HOSTS_FILE = process.env.SSH_KNOWN_HOSTS_FILE ?? "";
+const SSH_STRICT = process.env.SSH_STRICT_HOST_CHECK ?? "accept-new";
+const REMOTE_ISO_DIRS = (process.env.REMOTE_ISO_DIRS ?? "/var/lib/libvirt/isos,/var/lib/libvirt/images,/srv/isos").split(",").map((s) => s.trim()).filter(Boolean);
+const LOCAL_ISO_DIRS = [ISO_DIR, IMAGE_DIR, "/srv/isos"];
+const REMOTE = LIBVIRT_URI !== "";
+// Host key verification on the libvirt side: normal (default, safe) or ignore (TOFU, discouraged).
+const LIBVIRT_KNOWN_HOSTS_VERIFY = process.env.LIBVIRT_KNOWN_HOSTS_VERIFY ?? "normal";
+
+// Effective URI: the base + the SSH options (key, known_hosts) passed to libvirt.
+// Without it, virsh's internal ssh would use neither your key nor your known_hosts.
+function buildUri(): string {
+  if (!REMOTE) return "";
+  const params: string[] = [];
+  if (SSH_KEY_FILE) params.push(`keyfile=${SSH_KEY_FILE}`);
+  if (SSH_KNOWN_HOSTS_FILE) params.push(`known_hosts=${SSH_KNOWN_HOSTS_FILE}`);
+  if (LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") params.push("known_hosts_verify=ignore");
+  if (!params.length) return LIBVIRT_URI;
+  return LIBVIRT_URI + (LIBVIRT_URI.includes("?") ? "&" : "?") + params.join("&");
+}
+const EFFECTIVE_URI = buildUri();
+
+function remoteHost(): string | null {
+  if (!REMOTE) return null;
+  const m = LIBVIRT_URI.match(/@([^/:]+)/) ?? LIBVIRT_URI.match(/:\/\/([^/:]+)/);
+  return m ? m[1] : LIBVIRT_URI;
+}
 
 const NAME_RE = /^[a-zA-Z0-9._-]+$/;
 const ACTIONS = new Set(["start", "shutdown", "reboot", "destroy", "suspend", "resume", "autostart", "noautostart"]);
@@ -95,6 +129,25 @@ function bad(msg: string, status = 400) {
   return Response.json({ ok: false, error: msg }, { status });
 }
 
+// All virsh calls go through the URI (local or qemu+ssh://…).
+function virshCmd(args: string[]): string[] {
+  return REMOTE ? ["virsh", "-c", EFFECTIVE_URI, ...args] : ["virsh", ...args];
+}
+
+function sshBase(): string[] {
+  const a = ["ssh", "-o", "BatchMode=yes", "-o", `StrictHostKeyChecking=${SSH_STRICT}`, "-o", "ConnectTimeout=10"];
+  if (SSH_KEY_FILE) a.push("-i", SSH_KEY_FILE);
+  if (SSH_KNOWN_HOSTS_FILE) a.push("-o", `UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE}`);
+  return a;
+}
+
+// Command run ON the remote hypervisor (ISO listing, debug...).
+// Disk/VM operations go through libvirt (vol-create-as, virt-install --connect).
+async function sshRun(remoteCmd: string[]) {
+  if (!REMOTE_SSH) throw new Error("REMOTE_SSH not configured (required in remote mode)");
+  return run([...sshBase(), REMOTE_SSH, "--", ...remoteCmd]);
+}
+
 function parseDominfo(text: string): Record<string, string> {
   const m: Record<string, string> = {};
   for (const line of text.split("\n")) {
@@ -123,15 +176,15 @@ function parseDiskToG(s: string): string {
 }
 
 async function listVMs() {
-  const v = await run(["virsh", "list", "--all", "--name"]);
-  if (v.code === 127) throw new Error("virsh not found; enable virtualisation.libvirtd on the NixOS side");
+  const v = await run(virshCmd(["list", "--all", "--name"]));
+  if (v.code === 127) throw new Error("virsh binary not found (even in remote mode, the virsh client is required locally)");
   if (v.code !== 0) throw new Error(v.err || "virsh list failed");
   const names = v.out.split("\n").map((s) => s.trim()).filter(Boolean);
   return Promise.all(
     names.map(async (name) => {
       const [info, blk] = await Promise.all([
-        run(["virsh", "dominfo", name]),
-        run(["virsh", "domblklist", name, "--details"]),
+        run(virshCmd(["dominfo", name])),
+        run(virshCmd(["domblklist", name, "--details"])),
       ]);
       const d = parseDominfo(info.out);
       return {
@@ -157,7 +210,7 @@ const server = Bun.serve({
     const p = url.pathname;
 
     if (p === "/" || p === "/index.html") return new Response(Bun.file(import.meta.dir + "/public/index.html"));
-    if (p === "/health") return Response.json({ ok: true });
+    if (p === "/health") return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost() });
 
     if (p.startsWith("/api/")) {
       if (!isAuthorized(req)) {
@@ -174,9 +227,19 @@ const server = Bun.serve({
         }
 
         if (p === "/api/isos" && req.method === "GET") {
-          const dirs = [ISO_DIR, IMAGE_DIR, "/srv/isos"];
+          if (REMOTE) {
+            // ISOs live on the hypervisor: listing via SSH (virsh does not list files).
+            const out: string[] = [];
+            for (const d of REMOTE_ISO_DIRS) {
+              const r = await sshRun(["ls", "-1", d]);
+              if (r.code === 0 && r.out) {
+                out.push(...r.out.split("\n").filter((f) => f.toLowerCase().endsWith(".iso")).map((f) => `${d}/${f}`));
+              }
+            }
+            return Response.json({ ok: true, isos: [...new Set(out)] });
+          }
           const out: string[] = [];
-          for (const d of dirs) {
+          for (const d of LOCAL_ISO_DIRS) {
             const r = await run(["sh", "-c", `ls -1 "${d}" 2>/dev/null | grep -i '\\.iso$' | sed 's|^|${d}/|'`]);
             if (r.out) out.push(...r.out.split("\n").filter(Boolean));
           }
@@ -193,8 +256,38 @@ const server = Bun.serve({
           const vcpus = Number(cpu);
           if (!Number.isInteger(vcpus) || vcpus < 1 || vcpus > 64) return bad("invalid cpu (1-64)");
 
-          const exists = await run(["virsh", "dominfo", name]);
+          const exists = await run(virshCmd(["dominfo", name]));
           if (exists.code === 0) return bad(`VM '${name}' already exists`, 409);
+
+          if (REMOTE) {
+            // Remote mode: the volume is created via libvirt on the hypervisor's pool,
+            // then virt-install drives the creation remotely (--connect). The ISO must
+            // already exist on the hypervisor (remote path).
+            if (!REMOTE_SSH) return bad("REMOTE_SSH not configured (required in remote mode)", 500);
+            const volName = `${name}.qcow2`;
+            const mkvol = await run(virshCmd(["vol-create-as", LIBVIRT_POOL, volName, disk, "--format", "qcow2"]));
+            if (mkvol.code !== 0) return bad(`vol-create-as (${LIBVIRT_POOL}): ${mkvol.err}`, 500);
+            const inst = await run([
+              "virt-install",
+              "--connect", EFFECTIVE_URI,
+              "--name", name,
+              "--memory", String(memMiB),
+              "--vcpus", String(vcpus),
+              "--disk", `vol=${LIBVIRT_POOL}/${volName}`,
+              "--cdrom", String(iso),
+              "--os-variant", "detect=on,require=off",
+              "--graphics", "spice",
+              "--video", "qxl",
+              "--network", "network=default",
+              "--boot", "uefi",
+              "--noautoconsole",
+            ]);
+            if (inst.code !== 0) {
+              await run(virshCmd(["vol-delete", volName, "--pool", LIBVIRT_POOL]));
+              return bad(`virt-install: ${inst.err}`, 500);
+            }
+            return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${LIBVIRT_POOL})` });
+          }
 
           const diskPath = `${IMAGE_DIR}/${name}.qcow2`;
           const mkimg = await run(["qemu-img", "create", "-f", "qcow2", diskPath, disk]);
@@ -232,14 +325,14 @@ const server = Bun.serve({
             const action = String(b.action ?? "");
             if (!ACTIONS.has(action)) return bad("unknown action (start, shutdown, reboot, destroy, suspend, resume, autostart, noautostart)");
             const map: Record<string, string[]> = {
-              start: ["virsh", "start", name],
-              shutdown: ["virsh", "shutdown", name],
-              reboot: ["virsh", "reboot", name],
-              destroy: ["virsh", "destroy", name],
-              suspend: ["virsh", "suspend", name],
-              resume: ["virsh", "resume", name],
-              autostart: ["virsh", "autostart", name],
-              noautostart: ["virsh", "autostart", "--disable", name],
+              start: virshCmd(["start", name]),
+              shutdown: virshCmd(["shutdown", name]),
+              reboot: virshCmd(["reboot", name]),
+              destroy: virshCmd(["destroy", name]),
+              suspend: virshCmd(["suspend", name]),
+              resume: virshCmd(["resume", name]),
+              autostart: virshCmd(["autostart", name]),
+              noautostart: virshCmd(["autostart", "--disable", name]),
             };
             const r = await run(map[action]);
             if (r.code !== 0) return bad(r.err || `${action} failed`, 500);
@@ -253,15 +346,15 @@ const server = Bun.serve({
             if (b.cpu !== undefined) {
               const n = Number(b.cpu);
               if (!Number.isInteger(n) || n < 1 || n > 64) return bad("invalid cpu (1-64)");
-              const r = await run(["virsh", "setvcpus", name, "--config", "--count", String(n)]);
+              const r = await run(virshCmd(["setvcpus", name, "--config", "--count", String(n)]));
               if (r.code !== 0) errs.push(`cpu: ${r.err}`);
               else applied.push(`${n} CPU`);
             }
             if (b.memory !== undefined) {
               const mib = parseMemToMiB(String(b.memory));
               const kib = mib * 1024;
-              const r1 = await run(["virsh", "setmaxmem", name, "--config", String(kib)]);
-              const r2 = r1.code === 0 ? await run(["virsh", "setmem", name, "--config", String(kib)]) : r1;
+              const r1 = await run(virshCmd(["setmaxmem", name, "--config", String(kib)]));
+              const r2 = r1.code === 0 ? await run(virshCmd(["setmem", name, "--config", String(kib)])) : r1;
               if (r2.code !== 0) errs.push(`mem: ${r2.err}`);
               else applied.push(`${mib} MiB`);
             }
@@ -271,8 +364,8 @@ const server = Bun.serve({
 
           if (rest === "" && req.method === "DELETE") {
             const delStorage = url.searchParams.get("deleteStorage") !== "false";
-            await run(["virsh", "destroy", name]);
-            const args = ["virsh", "undefine", name];
+            await run(virshCmd(["destroy", name]));
+            const args = virshCmd(["undefine", name]);
             if (delStorage) args.push("--remove-all-storage", "--delete-snapshots");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
@@ -290,4 +383,7 @@ const server = Bun.serve({
   },
 });
 
-console.log(`vm-manager on http://${HOST}:${server.port}`);
+console.log(`vm-manager on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
+if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
+  console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
+}
