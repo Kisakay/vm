@@ -4,7 +4,16 @@ export function view(html: string): void {
   $("#view-inner").innerHTML = html;
 }
 
+let lastToastSig = "";
+let lastToastAt = 0;
+
 export function toast(title: string, desc = "", ok = true): void {
+  // Anti-spam: the same error repeated (auto poll down) = a single notification.
+  const now = Date.now();
+  const sig = (ok ? "ok:" : "err:") + title + "\n" + desc;
+  if (!ok && sig === lastToastSig && now - lastToastAt < 15000) return;
+  lastToastSig = sig;
+  lastToastAt = now;
   const box = $("#toasts");
   while (box.children.length >= 4) box.firstChild?.remove();
   const el = document.createElement("div");
