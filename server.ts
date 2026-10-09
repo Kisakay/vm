@@ -2087,7 +2087,10 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               }
             }
             const args = virshCmd(["undefine", name, "--nvram"]);
-            if (delStorage) args.push("--delete-snapshots");
+            // NB: `--delete-snapshots` is an ambiguous prefix resolved to
+            // `--delete-storage-volume-snapshots` (requires --remove-all-storage).
+            // `--snapshots-metadata` which deletes the metadata without the storage.
+            if (delStorage) args.push("--snapshots-metadata");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
             audit("delete", T + name, delStorage ? "+disk" : "", req);
