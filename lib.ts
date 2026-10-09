@@ -312,3 +312,25 @@ export function newTotpSecret(): string {
   if (bits > 0) out += ALPH[(acc << (5 - bits)) & 31];
   return out;
 }
+
+// ---------- user accounts: pure helpers, tested in test.ts ----------
+
+/** Plausible email (format only, no existence check). */
+export function isValidEmail(email: string): boolean {
+  if (typeof email !== "string" || email.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+}
+
+/** Password policy: returns null if OK, otherwise the reason for refusal. */
+export function passwordPolicy(pw: string): string | null {
+  if (typeof pw !== "string" || pw.length < 12) return "12 characters minimum";
+  if (pw.length > 256) return "256 characters maximum";
+  if (!/[a-z\u00e0-\u00ff]/.test(pw) || !/[A-Z\u00c0-\u00de]/.test(pw)) return "lowercase + uppercase required";
+  if (!/[0-9]/.test(pw)) return "at least one digit required";
+  return null;
+}
+
+/** Per-account TOTP enrollment URL (manual entry in the authenticator app). */
+export function totpAccountUrl(email: string, secret: string): string {
+  return `otpauth://totp/vm-manager:${encodeURIComponent(email)}?secret=${secret}&issuer=vm-manager&digits=6&period=30`;
+}

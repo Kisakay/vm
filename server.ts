@@ -6,6 +6,10 @@
 //   VM_API_KEY=<key>              : API key (recommended in prod via file)
 //   VM_API_KEY_FILE=./data/api.key : file containing the key (chmod 600)
 //   IMAGE_DIR=/var/lib/libvirt/images ISO_DIR=/var/lib/libvirt/isos
+//   USERS_DB_FILE=./data/users.db: email+password accounts + VM assignments (sqlite)
+//   SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS/SMTP_FROM/SMTP_TLS=ssl|starttls|off
+//                                 : invitation + reset mails (empty = disabled,
+//                                   the admin copies the URL from the API response)
 //
 // Auth: all /api/* routes require `Authorization: Bearer <key>`.
 // Generate a key: bun run genkey
@@ -15,8 +19,11 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, detectIsoDistro } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
+import type { Database } from "bun:sqlite";
+import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -64,6 +71,13 @@ const AUDIT_FILE = process.env.AUDIT_FILE ?? "";
 const SCHEDULE_FILE = process.env.SCHEDULE_FILE ?? "./data/schedules.json";
 // Direct download of official ISOs: allowed hosts only (anti-SSRF).
 const FETCH_ALLOW = (process.env.FETCH_ALLOW_HOSTS ?? "cdimage.debian.org,releases.ubuntu.com,cdimages.ubuntu.com,download.rockylinux.org,repo.almalinux.org,download.fedoraproject.org,geo.mirror.pkgbuild.com,mirror.pkgbuild.com").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+// User accounts (email+password, user roles): dedicated sqlite database.
+const USERS_DB = process.env.USERS_DB_FILE ?? "./data/users.db";
+// Public URL of the app (invitation/reset links in emails).
+const APP_URL = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
+// Outgoing SMTP (invitation + password reset). Empty = mails disabled (the admin copies the URL).
+const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
+const RESET_TTL_MS = 3600 * 1000;
 
 // Effective URI: the base + the SSH options (key, known_hosts) passed to libvirt.
 // Without it, virsh's internal ssh would use neither your key nor your known_hosts.
@@ -164,7 +178,7 @@ function noteFail(ip: string): void {
   fails.set(ip, s);
 }
 
-type Role = "admin" | "reader";
+type Role = "admin" | "reader" | "user";
 const extraKeys: Array<{ role: Role; hash: Buffer }> = [];
 function loadExtraKeys(): void {
   extraKeys.length = 0;
@@ -201,8 +215,128 @@ function roleOf(bearer: string | null): Role | null {
 
 // 12 h sessions: TOTP is only required at login, not on every request
 // (unpollable otherwise). Revoked at logout, purged when expired.
+// "user" sessions carry userId + email (mail+password accounts).
 const SESSION_TTL_MS = 12 * 3600 * 1000;
-const sessions = new Map<string, { role: Role; expires: number }>();
+const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number }>();
+
+function sessionOf(bearer: string | null): { role: Role; userId?: string; email?: string; expires: number } | null {
+  if (!bearer) return null;
+  const s = sessions.get(bearer);
+  if (!s) return null;
+  if (s.expires < Date.now()) {
+    sessions.delete(bearer);
+    return null;
+  }
+  return s;
+}
+
+// Accounts database: opened lazily, best-effort (if down, accounts disabled,
+// the rest (master key) keeps working).
+let usersDbWarned = false;
+function udb(): Database | null {
+  try {
+    return openUsersDb(USERS_DB);
+  } catch (e: any) {
+    if (!usersDbWarned) {
+      usersDbWarned = true;
+      console.error("[users] database unusable (" + USERS_DB + "): " + (e?.message ?? e) + "; accounts disabled");
+    }
+    return null;
+  }
+}
+
+// Best-effort send (never blocking): if SMTP is down, the admin copies the URL from the API response.
+async function sendInvite(email: string, raw: string): Promise<void> {
+  const cfg = smtpConfigFromEnv();
+  if (!cfg) {
+    console.error("[smtp] not configured; invitation to be forwarded manually for " + email);
+    return;
+  }
+  const m = inviteMail(APP_URL, email, raw);
+  try {
+    await sendMail(cfg, email, m.subject, m.text);
+  } catch (e: any) {
+    console.error("[smtp] invitation impossible (" + email + "): " + (e?.message ?? e));
+  }
+}
+
+async function sendReset(email: string, raw: string): Promise<void> {
+  const cfg = smtpConfigFromEnv();
+  if (!cfg) {
+    console.error("[smtp] not configured; reset requested for " + email + " (no mail sent)");
+    return;
+  }
+  const m = resetMail(APP_URL, email, raw);
+  try {
+    await sendMail(cfg, email, m.subject, m.text);
+  } catch (e: any) {
+    console.error("[smtp] reset impossible (" + email + "): " + (e?.message ?? e));
+  }
+}
+
+// Account routes WITHOUT prior auth (user login, invitation, reset): behind the
+// same IP anti-bruteforce (fails + ban), called before isAuthorized().
+async function publicAccountRoute(p: string, req: Request): Promise<Response | null> {
+  const d = udb();
+  if (!d) return bad("accounts disabled", 503);
+  const b = (await req.json().catch(() => ({}))) as any;
+
+  if (p === "/api/auth/user-login") {
+    const email = String(b.email ?? "").trim().toLowerCase();
+    const u = isValidEmail(email) ? getUserByEmail(email) : null;
+    let hashOk = false;
+    if (u?.pass_hash) {
+      hashOk = await Bun.password.verify(String(b.password ?? ""), u.pass_hash).catch(() => false);
+    } else {
+      await Bun.password.hash("anti-enumeration-decoy").catch(() => null); // ~constant time
+    }
+    if (!u || !u.active || !hashOk) {
+      noteFail(clientIp(req));
+      audit("user-login", email || "?", "failed", req);
+      return bad("invalid email or password", 401);
+    }
+    if (u.totp_secret) {
+      if (!(await totpVerify(u.totp_secret, String(b.totp ?? "")))) {
+        noteFail(clientIp(req));
+        audit("user-login", u.email, "invalid TOTP", req);
+        return bad("invalid TOTP code", 401);
+      }
+    }
+    const sess = randomBytes(24).toString("hex");
+    sessions.set(sess, { role: "user", userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS });
+    audit("user-login", u.email, "session 12h", req);
+    return Response.json({ ok: true, session: sess, role: "user", email: u.email, expiresIn: SESSION_TTL_MS / 1000 });
+  }
+
+  if (p === "/api/auth/set-password") {
+    const pol = passwordPolicy(String(b.password ?? ""));
+    if (pol) return bad(pol, 400);
+    const c = consumeToken(String(b.token ?? ""));
+    const u = c ? getUserById(c.userId) : null;
+    if (!u || !u.active) {
+      noteFail(clientIp(req));
+      return bad("invalid or expired link", 400);
+    }
+    setUserPassword(u.id, await Bun.password.hash(String(b.password)));
+    deleteUserTokens(u.id);
+    audit("user-password", u.email, c.kind === "invite" ? "initial password set" : "password reset", req);
+    return Response.json({ ok: true });
+  }
+
+  if (p === "/api/auth/reset-request") {
+    const email = String(b.email ?? "").trim().toLowerCase();
+    const u = isValidEmail(email) ? getUserByEmail(email) : null;
+    // Always OK (anti-enumeration): the mail is only sent if the account is active with a password.
+    if (u && u.active && u.pass_hash) {
+      const raw = createToken(u.id, "reset", RESET_TTL_MS);
+      void sendReset(u.email, raw);
+      audit("user-reset", u.email, "link sent", req);
+    }
+    return Response.json({ ok: true });
+  }
+
+  return null;
+}
 
 function isAuthorized(req: Request): boolean {
   const ip = clientIp(req);
@@ -880,6 +1014,19 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
     }
 
     if (p.startsWith("/api/")) {
+      // Accounts: login/invitation/reset without prior auth (IP anti-bruteforce kept).
+      if (
+        req.method === "POST" &&
+        (p === "/api/auth/user-login" || p === "/api/auth/set-password" || p === "/api/auth/reset-request")
+      ) {
+        const st = fails.get(clientIp(req));
+        if (st && st.banUntil > Date.now()) return bad("too many attempts, try again later", 429);
+        try {
+          return (await publicAccountRoute(p, req)) ?? bad("not found", 404);
+        } catch (e: any) {
+          return bad(e?.message ?? "error", 500);
+        }
+      }
       if (!isAuthorized(req)) {
         const st = fails.get(clientIp(req));
         if (st && st.banUntil > Date.now()) return bad("too many attempts, try again later", 429);
@@ -888,7 +1035,16 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       const role = roleOf(bearerOf(req));
       if (!role) return bad("unauthorized", 401);
       // Reader = GET only (the backend enforces, the frontend hides too).
-      if (role !== "admin" && req.method !== "GET") return bad("read-only role", 403);
+      // Exception: the own settings of a "user" session stay on POST.
+      const me = sessionOf(bearerOf(req));
+      const SELF_POST =
+        p === "/api/auth/totp-setup" ||
+        p === "/api/auth/totp-enable" ||
+        p === "/api/auth/totp-disable" ||
+        p === "/api/auth/password";
+      if (role !== "admin" && req.method !== "GET" && !(role === "user" && SELF_POST && me?.userId)) {
+        return bad("read-only role", 403);
+      }
       // TOTP required except for sessions (checked at login).
       const isSession = sessions.has(bearerOf(req) ?? "");
       if (TOTP_ON && !isSession) {
@@ -900,7 +1056,9 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       }
 
       try {
-        if (p === "/api/auth/verify" && req.method === "GET") return Response.json({ ok: true, role });
+        if (p === "/api/auth/verify" && req.method === "GET") {
+          return Response.json({ ok: true, role, email: me?.email ?? null });
+        }
 
         if (p === "/api/auth/login" && req.method === "POST") {
           const b = (await req.json().catch(() => ({}))) as any;
@@ -922,6 +1080,109 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           const b = bearerOf(req);
           const revoked = b ? sessions.delete(b) : false;
           return Response.json({ ok: true, revoked });
+        }
+
+        // ---------- user accounts: own settings ("user" session) ----------
+        if (p === "/api/auth/totp-setup" && req.method === "GET") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const secret = newTotpSecret();
+          setUserTotp(me.userId, secret);
+          audit("user-totp", me.email ?? me.userId, "secret generated (pending validation)", req);
+          return Response.json({ ok: true, secret, url: totpAccountUrl(me.email ?? "", secret) });
+        }
+
+        if (p === "/api/auth/totp-enable" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          const b = (await req.json().catch(() => ({}))) as any;
+          if (!u?.totp_secret || !(await totpVerify(u.totp_secret, String(b.code ?? "")))) {
+            if (u) setUserTotp(u.id, null);
+            noteFail(clientIp(req));
+            return bad("invalid code, secret cancelled: start over", 400);
+          }
+          audit("user-totp", u.email, "TOTP enabled", req);
+          return Response.json({ ok: true });
+        }
+
+        if (p === "/api/auth/totp-disable" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          const b = (await req.json().catch(() => ({}))) as any;
+          if (!u?.pass_hash || !(await Bun.password.verify(String(b.password ?? ""), u.pass_hash).catch(() => false))) {
+            noteFail(clientIp(req));
+            return bad("invalid password", 401);
+          }
+          setUserTotp(u.id, null);
+          audit("user-totp", u.email, "TOTP disabled", req);
+          return Response.json({ ok: true });
+        }
+
+        if (p === "/api/auth/password" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          const b = (await req.json().catch(() => ({}))) as any;
+          if (!u?.pass_hash || !(await Bun.password.verify(String(b.current ?? ""), u.pass_hash).catch(() => false))) {
+            noteFail(clientIp(req));
+            return bad("invalid current password", 401);
+          }
+          const pol = passwordPolicy(String(b.new ?? ""));
+          if (pol) return bad(pol, 400);
+          setUserPassword(u.id, await Bun.password.hash(String(b.new)));
+          deleteUserTokens(u.id);
+          audit("user-password", u.email, "password changed", req);
+          return Response.json({ ok: true });
+        }
+
+        // ---------- user accounts: admin management ----------
+        if (p === "/api/users" && req.method === "GET") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          return Response.json({ ok: true, users: listUsers().map((u) => ({ ...u, vms: ownedVms(u.id) })) });
+        }
+
+        if (p === "/api/users" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const email = String(b.email ?? "").trim().toLowerCase();
+          if (!isValidEmail(email)) return bad("invalid email", 400);
+          if (getUserByEmail(email)) return bad("account exists", 409);
+          let u;
+          try {
+            u = createUser(email);
+          } catch {
+            return bad("account exists", 409);
+          }
+          const raw = createToken(u.id, "invite", INVITE_TTL_MS);
+          void sendInvite(u.email, raw);
+          audit("user-create", email, "account created", req);
+          return Response.json({ ok: true, user: { id: u.id, email: u.email }, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
+        }
+
+        if (p.startsWith("/api/users/") && (req.method === "POST" || req.method === "DELETE")) {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const m = p.slice("/api/users/".length).match(/^([0-9a-f]+)(\/invite)?$/);
+          const u = m ? getUserById(m[1]) : null;
+          if (!u) return bad("account not found", 404);
+          if (req.method === "DELETE") {
+            setUserActive(u.id, false);
+            deleteUserTokens(u.id);
+            audit("user-disable", u.email, "account disabled", req);
+            return Response.json({ ok: true });
+          }
+          if (m && m[2] === "/invite") {
+            if (!u.active) return bad("account disabled", 400);
+            const raw = createToken(u.id, "invite", INVITE_TTL_MS);
+            void sendInvite(u.email, raw);
+            audit("user-invite", u.email, "invitation resent", req);
+            return Response.json({ ok: true, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
+          }
+          return bad("not found", 404);
         }
 
         if (p === "/api/audit" && req.method === "GET") {

@@ -1,5 +1,6 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
+import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -126,6 +127,24 @@ for (const bad of ["x.img", "a'b.iso", ".iso", "-x.iso", "a".repeat(130) + ".iso
   try { sanitizeIsoName(bad); } catch { threw++; }
 }
 eq(threw, 6, "invalid isos rejected");
+
+eq(isValidEmail("user@example.com"), true, "email ok");
+eq(isValidEmail("a.b+tag@sub.domain.com"), true, "complex email ok");
+eq(isValidEmail("not-an-email"), false, "email without @ rejected");
+eq(isValidEmail("x@y"), false, "email without TLD rejected");
+eq(isValidEmail(""), false, "empty email rejected");
+
+eq(passwordPolicy("short1A"), "12 characters minimum", "password too short");
+eq(passwordPolicy("nouppercase123"), "lowercase + uppercase required", "password without uppercase");
+eq(passwordPolicy("SansChiffresIciAA"), "at least one digit required", "password without digit");
+eq(passwordPolicy("GoodPassword123"), null, "valid password");
+
+eq(totpAccountUrl("u@x.com", "ABCDEF").startsWith("otpauth://totp/vm-manager:u%40x.com?secret=ABCDEF"), true, "totp account url");
+
+const inv = inviteMail("https://vm.example.com", "u@x.com", "TOK123");
+eq(inv.subject.length > 0 && inv.text.includes("TOK123") && inv.text.includes("u@x.com"), true, "mail invitation");
+const rst = resetMail("https://vm.example.com/", "u@x.com", "TOK456");
+eq(rst.text.includes("#/set-password?token=TOK456"), true, "reset mail (trailing base slash handled)");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

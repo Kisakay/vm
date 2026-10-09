@@ -1,0 +1,183 @@
+// User accounts + VM assignments (native bun:sqlite, zero deps).
+// Dedicated USERS_DB_FILE database (separate from metrics.db): users, vm_owners, vm_quota, acct_tokens.
+import { Database } from "bun:sqlite";
+import { createHash, randomBytes } from "node:crypto";
+import { dirname } from "node:path";
+import { mkdirSync } from "node:fs";
+
+export interface UserRow {
+  id: string;
+  email: string;
+  pass_hash: string | null;
+  role: string;
+  totp_secret: string | null;
+  active: number;
+  created_at: number;
+}
+
+export interface TokenRow {
+  token_hash: string;
+  user_id: string;
+  kind: string;
+  expires: number;
+}
+
+let db: Database | null = null;
+let dbPath = "";
+
+export function usersDbPath(): string {
+  return dbPath;
+}
+
+export function openUsersDb(path: string): Database {
+  if (db && dbPath === path) return db;
+  if (db) {
+    try { db.close(); } catch {}
+    db = null;
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  db = new Database(path, { create: true });
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec(`CREATE TABLE IF NOT EXISTS users(
+    id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'user', totp_secret TEXT,
+    active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS vm_owners(
+    vm TEXT PRIMARY KEY, user_id TEXT NOT NULL, assigned_at INTEGER NOT NULL);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS vm_quota(
+    vm TEXT PRIMARY KEY, max_backups INTEGER NOT NULL DEFAULT 3);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS acct_tokens(
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+    kind TEXT NOT NULL, expires INTEGER NOT NULL);`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_tokens_user ON acct_tokens(user_id);`);
+  dbPath = path;
+  return db;
+}
+
+function needDb(): Database {
+  if (!db) throw new Error("users.db not open (USERS_DB_FILE?)");
+  return db;
+}
+
+export function shaToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function newId(): string {
+  return randomBytes(8).toString("hex");
+}
+
+/** New plaintext token (returned only once) + stored hash. */
+export function newRawToken(): string {
+  return randomBytes(32).toString("hex");
+}
+
+// ---------- users ----------
+
+export function getUserByEmail(email: string): UserRow | null {
+  return (needDb().query("SELECT * FROM users WHERE email = ?").get(email.trim().toLowerCase()) as UserRow | null) ?? null;
+}
+
+export function getUserById(id: string): UserRow | null {
+  return (needDb().query("SELECT * FROM users WHERE id = ?").get(id) as UserRow | null) ?? null;
+}
+
+export function listUsers(): Array<Pick<UserRow, "id" | "email" | "role" | "active" | "created_at">> {
+  return needDb().query("SELECT id, email, role, active, created_at FROM users ORDER BY created_at").all() as Array<
+    Pick<UserRow, "id" | "email" | "role" | "active" | "created_at">
+  >;
+}
+
+export function createUser(email: string): UserRow {
+  const now = Date.now();
+  const row: UserRow = {
+    id: newId(),
+    email: email.trim().toLowerCase(),
+    pass_hash: null,
+    role: "user",
+    totp_secret: null,
+    active: 1,
+    created_at: now,
+  };
+  needDb().query("INSERT INTO users(id, email, pass_hash, role, totp_secret, active, created_at) VALUES(?,?,?,?,?,?,?)").run(
+    row.id, row.email, row.pass_hash, row.role, row.totp_secret, row.active, row.created_at
+  );
+  return row;
+}
+
+export function setUserPassword(id: string, hash: string): void {
+  needDb().query("UPDATE users SET pass_hash = ? WHERE id = ?").run(hash, id);
+}
+
+export function setUserActive(id: string, active: boolean): void {
+  needDb().query("UPDATE users SET active = ? WHERE id = ?").run(active ? 1 : 0, id);
+}
+
+export function setUserTotp(id: string, secret: string | null): void {
+  needDb().query("UPDATE users SET totp_secret = ? WHERE id = ?").run(secret, id);
+}
+
+// ---------- assignments + quotas ----------
+
+export function ownedVms(userId: string): string[] {
+  return (needDb().query("SELECT vm FROM vm_owners WHERE user_id = ? ORDER BY vm").all(userId) as Array<{ vm: string }>).map(
+    (r) => r.vm
+  );
+}
+
+export function vmOwner(vm: string): string | null {
+  const r = needDb().query("SELECT user_id FROM vm_owners WHERE vm = ?").get(vm) as { user_id: string } | null;
+  return r ? r.user_id : null;
+}
+
+export function assignVm(vm: string, userId: string): void {
+  needDb().query("INSERT INTO vm_owners(vm, user_id, assigned_at) VALUES(?,?,?) ON CONFLICT(vm) DO UPDATE SET user_id = excluded.user_id, assigned_at = excluded.assigned_at").run(vm, userId, Date.now());
+}
+
+export function unassignVm(vm: string): void {
+  needDb().query("DELETE FROM vm_owners WHERE vm = ?").run(vm);
+  needDb().query("DELETE FROM vm_quota WHERE vm = ?").run(vm);
+}
+
+/** Backup quota of a VM (default 3 if not configured). */
+export function vmQuota(vm: string): number {
+  const r = needDb().query("SELECT max_backups FROM vm_quota WHERE vm = ?").get(vm) as { max_backups: number } | null;
+  return r ? r.max_backups : 3;
+}
+
+export function setVmQuota(vm: string, max: number): void {
+  needDb().query("INSERT INTO vm_quota(vm, max_backups) VALUES(?,?) ON CONFLICT(vm) DO UPDATE SET max_backups = excluded.max_backups").run(vm, max);
+}
+
+// ---------- invitation / reset tokens (single use, hashed) ----------
+
+export function purgeTokens(now: number = Date.now()): void {
+  try {
+    needDb().query("DELETE FROM acct_tokens WHERE expires < ?").run(now);
+  } catch {}
+}
+
+export function createToken(userId: string, kind: "invite" | "reset", ttlMs: number): string {
+  purgeTokens();
+  const raw = newRawToken();
+  needDb().query("INSERT INTO acct_tokens(token_hash, user_id, kind, expires) VALUES(?,?,?,?)").run(
+    shaToken(raw), userId, kind, Date.now() + ttlMs
+  );
+  return raw;
+}
+
+/** Consumes a token (single use): returns {userId, kind} or null. */
+export function consumeToken(raw: string): { userId: string; kind: string } | null {
+  purgeTokens();
+  const h = shaToken((raw ?? "").trim());
+  const r = needDb().query("SELECT user_id, kind, expires FROM acct_tokens WHERE token_hash = ?").get(h) as
+    | { user_id: string; kind: string; expires: number }
+    | null;
+  if (!r || r.expires < Date.now()) return null;
+  needDb().query("DELETE FROM acct_tokens WHERE token_hash = ?").run(h);
+  return { userId: r.user_id, kind: r.kind };
+}
+
+export function deleteUserTokens(userId: string): void {
+  needDb().query("DELETE FROM acct_tokens WHERE user_id = ?").run(userId);
+}
