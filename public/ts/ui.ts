@@ -77,3 +77,28 @@ export function statCard(icon: string, val: string, lbl: string, up: boolean): s
 export function kv(k: string, v: string): string {
   return '<div class="kv"><span>' + k + "</span><b>" + v + "</b></div>";
 }
+
+/**
+ * Unrecoverable error screen (incomplete shell, cached version mix…).
+ * Replaces the whole UI with an actionable message instead of a dead page.
+ */
+export function showFatal(fr: string, en: string): void {
+  const lang = document.documentElement.lang === "en" ? "en" : "fr";
+  const msg = lang === "fr" ? fr : en;
+  document.title = "VM Manager - error";
+  document.body.innerHTML =
+    '<div style="min-height:100vh;display:grid;place-items:center;padding:20px;background:#09090b;color:#fafafa;' +
+    'font:14px/1.6 system-ui,sans-serif"><div style="max-width:460px;text-align:center;' +
+    "border:1px solid #3f3f46;border-radius:14px;padding:32px 28px;background:#0e0e11\">" +
+    '<div style="font-size:34px;margin-bottom:8px">⚠️</div>' +
+    '<div style="font-weight:650;font-size:16px;margin-bottom:8px">' +
+    (lang === "fr" ? "Incomplete frontend" : "Broken frontend") +
+    "</div>" +
+    '<div style="color:#a1a1aa;font-size:13px">' +
+    msg +
+    '</div><div class="mono" style="margin-top:14px;font-size:12px;color:#71717a">Ctrl + Maj + R</div>' +
+    '<button onclick="location.reload()" style="margin-top:14px;background:#fafafa;color:#09090b;border:0;' +
+    'border-radius:8px;padding:9px 18px;font-size:13px;font-weight:600;cursor:pointer">' +
+    (lang === "fr" ? "Reload" : "Reload") +
+    "</button></div></div>";
+}

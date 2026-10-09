@@ -2,6 +2,7 @@ import { $, input } from "./utils.js";
 import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadSession, setRole, setSession } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
+import { showFatal } from "./ui.js";
 import { initTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
@@ -45,6 +46,18 @@ function bindStatic(): void {
 }
 
 async function boot(): Promise<void> {
+  try {
+    await bootInner();
+  } catch (e) {
+    console.error(e);
+    showFatal(
+      "The page shell does not match the code (old cache?). Clear the browser cache then reload the page.",
+      "Page shell does not match the code (stale cache?). Clear the browser cache, then reload."
+    );
+  }
+}
+
+async function bootInner(): Promise<void> {
   initTheme();
   loadPersistedView();
   loadSession();
@@ -59,7 +72,17 @@ async function boot(): Promise<void> {
       host: string | null;
       console: boolean;
       totpRequired?: boolean;
+      version?: string;
     };
+    // Anti version-mix guard: the shell embeds the served version.
+    const metaV = document.querySelector('meta[name="app-version"]')?.getAttribute("content") || "";
+    if (metaV && metaV !== "dev" && h.version && h.version !== "dev" && metaV !== h.version) {
+      showFatal(
+        `Frontend ${metaV} vs backend ${h.version}: inconsistent versions, clear the cache (Ctrl+Shift+R).`,
+        `Frontend ${metaV} vs backend ${h.version}: version mismatch, clear the cache (Ctrl+Shift+R).`
+      );
+      return;
+    }
     const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired };
     setEnvInfo(env);
     const lang = document.documentElement.lang === "en" ? "en" : "fr";

@@ -4,6 +4,7 @@ import { t } from "./i18n/index.js";
 import { route } from "./router.js";
 import { getKey, setRole, setSession, ENV_INFO } from "./store.js";
 import type { Role } from "./types.js";
+import { showFatal } from "./ui.js";
 
 export function toggleShow(): void {
   const i = input("key");
@@ -30,7 +31,15 @@ function loginFail(msg: string): void {
 /** 2-step login if TOTP is required: key first, then code (same form). */
 export async function doLogin(e: SubmitEvent): Promise<boolean> {
   e.preventDefault();
-  const btn = $("login-btn") as HTMLButtonElement;
+  const btn = document.getElementById("login-btn") as HTMLButtonElement | null;
+  if (!btn || !document.getElementById("key")) {
+    // Shell too old for this JS (mixed cache): clear message rather than a console crash.
+    showFatal(
+      "The interface files are mixed (old cache). Clear the browser cache then reload.",
+      "Interface files are mismatched (stale cache). Clear the browser cache, then reload."
+    );
+    return false;
+  }
   btn.disabled = true;
   btn.textContent = t("connecting");
   const totpRow = document.getElementById("totp-row");

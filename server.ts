@@ -95,6 +95,15 @@ try {
   /* dev local */
 }
 
+// index.html template read once (the version is injected per request).
+let indexCache: string | null = null;
+async function indexHtmlTemplate(): Promise<string> {
+  if (indexCache === null) {
+    indexCache = await Bun.file(import.meta.dir + "/public/index.html").text();
+  }
+  return indexCache;
+}
+
 // ---------- API key ----------
 function loadApiKey(): string {
   const fromEnv = (process.env.VM_API_KEY ?? "").trim();
@@ -690,8 +699,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
     const p = url.pathname;
 
     if (p === "/" || p === "/index.html") {
-      const f = Bun.file(import.meta.dir + "/public/index.html");
-      return new Response(f, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
+      const html = (await indexHtmlTemplate()).replace('name="app-version" content="dev"', `name="app-version" content="${APP_VERSION}"`);
+      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
     if (p === "/health") {
       return Response.json({ ok: true, version: APP_VERSION, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
