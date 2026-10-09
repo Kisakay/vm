@@ -86,6 +86,19 @@ export function parsePoolInfo(out: string): PoolUsage | null {
 }
 
 export interface IfaceCounters { name: string; rx: number; tx: number }
+// parse `virsh pool-list --all` (header + rules ignored).
+export interface PoolEntry { name: string; state: string; autostart: string }
+export function parsePoolList(out: string): PoolEntry[] {
+  const rows: PoolEntry[] = [];
+  for (const line of out.split("\n")) {
+    const t = line.trim();
+    if (!t || /^name\b/i.test(t) || /^-+$/.test(t)) continue;
+    const f = t.split(/\s+/);
+    if (f.length < 2 || !/^[A-Za-z0-9._-]+$/.test(f[0])) continue;
+    rows.push({ name: f[0], state: f[1] ?? "", autostart: f[2] ?? "" });
+  }
+  return rows;
+}
 // parse /proc/net/dev (rx_bytes = field 1, tx_bytes = field 9 after ':')
 export function parseProcNetDev(out: string): IfaceCounters[] {
   const rows: IfaceCounters[] = [];

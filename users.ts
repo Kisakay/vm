@@ -46,6 +46,8 @@ export function openUsersDb(path: string): Database {
     vm TEXT PRIMARY KEY, user_id TEXT NOT NULL, assigned_at INTEGER NOT NULL);`);
   db.exec(`CREATE TABLE IF NOT EXISTS vm_quota(
     vm TEXT PRIMARY KEY, max_backups INTEGER NOT NULL DEFAULT 3);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS vm_meta(
+    vm TEXT PRIMARY KEY, pool TEXT NOT NULL DEFAULT 'default');`);
   db.exec(`CREATE TABLE IF NOT EXISTS acct_tokens(
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     kind TEXT NOT NULL, expires INTEGER NOT NULL);`);
@@ -137,6 +139,21 @@ export function assignVm(vm: string, userId: string): void {
 export function unassignVm(vm: string): void {
   needDb().query("DELETE FROM vm_owners WHERE vm = ?").run(vm);
   needDb().query("DELETE FROM vm_quota WHERE vm = ?").run(vm);
+  needDb().query("DELETE FROM vm_meta WHERE vm = ?").run(vm);
+}
+
+/** Storage pool of a VM (chosen at creation, default 'default'). */
+export function vmPool(vm: string): string {
+  try {
+    const r = needDb().query("SELECT pool FROM vm_meta WHERE vm = ?").get(vm) as { pool: string } | null;
+    return r?.pool || "default";
+  } catch {
+    return "default";
+  }
+}
+
+export function setVmPool(vm: string, pool: string): void {
+  needDb().query("INSERT INTO vm_meta(vm, pool) VALUES(?,?) ON CONFLICT(vm) DO UPDATE SET pool = excluded.pool").run(vm, pool);
 }
 
 /** Backup quota of a VM (default 3 if not configured). */

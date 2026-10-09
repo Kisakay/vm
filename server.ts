@@ -19,9 +19,9 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -803,8 +803,9 @@ async function runBackup(name: string, id: string): Promise<void> {
   };
   try {
     if ((await vmState(name)).includes("running")) return fail("shut the VM down first (disk is being written)");
-    const src = await volPath(LIBVIRT_POOL, `${name}.qcow2`).catch(() => null);
-    if (!src) return fail(`volume ${LIBVIRT_POOL}/${name}.qcow2 not found (VM not created by this panel?)`);
+    const srcPool = vmPool(name);
+    const src = await volPath(srcPool, `${name}.qcow2`).catch(() => null);
+    if (!src) return fail(`volume ${srcPool}/${name}.qcow2 not found (VM not created by this panel?)`);
     await ensureBackupDir();
     const file = `${name}-${tsTag()}.qcow2`;
     const dst = BACKUP_DIR + "/" + file;
@@ -834,7 +835,7 @@ async function runRestore(name: string, file: string, id: string): Promise<void>
   };
   try {
     if ((await vmState(name)).includes("running")) return fail("shut the VM down first");
-    const dst = await volPath(LIBVIRT_POOL, `${name}.qcow2`).catch(() => null);
+    const dst = await volPath(vmPool(name), `${name}.qcow2`).catch(() => null);
     if (!dst) return fail("target volume not found");
     const src = BACKUP_DIR + "/" + file;
     const args = ["qemu-img", "convert", "-O", "qcow2", src, dst];
@@ -1127,6 +1128,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       if (role === "user") {
         if (p === "/api/vms" && req.method === "POST") return bad("admin required", 403);
         if (p === "/api/vms/define") return bad("admin required", 403);
+        if (p === "/api/pools") return bad("admin required", 403);
         if (p === "/api/isos" || p.startsWith("/api/isos/")) return bad("admin required", 403);
         if (p === "/api/networks" || p.startsWith("/api/networks/")) return bad("admin required", 403);
         if (p === "/api/host/stats") return bad("admin required", 403);
@@ -1581,6 +1583,11 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           const exists = await run(virshCmd(["dominfo", name]));
           if (exists.code === 0) return bad(`VM '${name}' already exists`, 409);
 
+          // Storage pool (server default): must exist on the hypervisor
+          // (`virsh pool-list --all`), otherwise libvirt refuses to create the volume.
+          const poolName = String(b.pool ?? LIBVIRT_POOL);
+          if (!NAME_RE.test(poolName)) return bad("invalid pool (a-z, 0-9, _ - .)", 400);
+
           // P3: immediate assignment to the recipient account (the admin creates for users).
           const own: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
           const ownErr = checkOwner(b, own);
@@ -1592,15 +1599,15 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             // already exist on the hypervisor (remote path).
             if (!REMOTE_SSH) return bad("REMOTE_SSH not configured (required in remote mode)", 500);
             const volName = `${name}.qcow2`;
-            const mkvol = await run(virshCmd(["vol-create-as", LIBVIRT_POOL, volName, disk, "--format", "qcow2"]));
-            if (mkvol.code !== 0) return bad(`vol-create-as (${LIBVIRT_POOL}): ${mkvol.err}`, 500);
+            const mkvol = await run(virshCmd(["vol-create-as", poolName, volName, disk, "--format", "qcow2"]));
+            if (mkvol.code !== 0) return bad(`vol-create-as (${poolName}): ${mkvol.err}`, 500);
             const inst = await run([
               "virt-install",
               "--connect", EFFECTIVE_URI,
               "--name", name,
               "--memory", String(memMiB),
               "--vcpus", String(vcpus),
-              "--disk", `vol=${LIBVIRT_POOL}/${volName}`,
+              "--disk", `vol=${poolName}/${volName}`,
               "--cdrom", String(iso),
               "--os-variant", "detect=on,require=off",
               "--graphics", `vnc,listen=${VNC_LISTEN}`,
@@ -1612,13 +1619,16 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
               "--noautoconsole",
             ]);
             if (inst.code !== 0) {
-              await run(virshCmd(["vol-delete", volName, "--pool", LIBVIRT_POOL]));
+              await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
               return bad(`virt-install: ${inst.err}`, 500);
             }
-            audit("create", name, `${vcpus}c/${memMiB}M/${disk} pool=${LIBVIRT_POOL} @${remoteHost()}`, req);
+            audit("create", name, `${vcpus}c/${memMiB}M/${disk} pool=${poolName} @${remoteHost()}`, req);
             notify("vm.created", { vm: name, cpu: vcpus, memory: memMiB, disk });
+            try {
+              if (udb()) setVmPool(name, poolName);
+            } catch {}
             applyOwner(name, own, "created", req);
-            return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${LIBVIRT_POOL})` });
+            return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName})` });
           }
 
           const diskPath = `${IMAGE_DIR}/${name}.qcow2`;
@@ -1683,6 +1693,19 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           const r = await run(virshCmd(["net-list", "--all"]));
           if (r.code !== 0) return bad(r.err || "net-list failed", 500);
           return Response.json({ ok: true, networks: parseNetList(r.out) });
+        }
+
+        // Storage pools (creation): state + space, with the server default.
+        if (p === "/api/pools" && req.method === "GET") {
+          if (role !== "admin") return bad("admin required", 403);
+          const r = await run(virshCmd(["pool-list", "--all"]));
+          if (r.code !== 0) return bad(r.err || "pool-list failed", 500);
+          const entries = parsePoolList(r.out);
+          const pools = await pool(entries, 4, async (e) => {
+            const info = await run(virshCmd(["pool-info", e.name]));
+            return { ...e, usage: info.code === 0 ? parsePoolInfo(info.out) : null, isDefault: e.name === LIBVIRT_POOL };
+          });
+          return Response.json({ ok: true, pools, defaultPool: LIBVIRT_POOL });
         }
 
         if (p === "/api/networks" && req.method === "POST") {

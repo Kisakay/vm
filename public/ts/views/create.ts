@@ -3,7 +3,7 @@ import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
 import { t, fmtB, memU } from "../i18n/index.js";
 import { go } from "../nav.js";
-import type { IsoFile } from "../types.js";
+import type { IsoFile, PoolInfo } from "../types.js";
 
 export interface WizardState {
   step: 1 | 2 | 3;
@@ -14,6 +14,8 @@ export interface WizardState {
   mem: number;
   cpu: number;
   isos: IsoFile[];
+  pools: PoolInfo[];
+  pool: string;
   preset: string;
 }
 
@@ -34,7 +36,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], preset: "M" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -42,6 +44,17 @@ export function vCreate(): void {
     if (!WZ.iso && list.length) WZ.iso = list[0].path;
     paintWizard();
   });
+  // Storage pools (remote creation): best-effort, the backend has its default otherwise.
+  api("/api/pools")
+    .then((j) => {
+      if (!WZ) return;
+      const pools = ((j as { pools: PoolInfo[] }).pools || []).filter((p) => /active/i.test(p.state));
+      WZ.pools = pools;
+      const def = (j as { defaultPool?: string }).defaultPool || "";
+      if (!WZ.pool) WZ.pool = pools.some((p) => p.name === def) ? def : pools[0]?.name ?? "";
+      paintWizard();
+    })
+    .catch(() => {});
 }
 
 function paintWizard(): void {
@@ -136,6 +149,15 @@ function paintWizard(): void {
       sliderRow("w-cpu", t("w_cpu"), "cpu", 1, 16, 1, WZ.cpu, "") +
       sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " " + memU().g) +
       sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " " + memU().disk) +
+      (WZ.pools.length
+        ? '<div><label class="lbl">' +
+          t("w_pool") +
+          '</label><select id="w-pool" class="inp mono">' +
+          WZ.pools
+            .map((p) => '<option value="' + esc(p.name) + '"' + (WZ && WZ.pool === p.name ? " selected" : "") + ">" + esc(p.name) + "</option>")
+            .join("") +
+          "</select></div>"
+        : "") +
       '<div class="recap" style="margin-top:10px">' +
       '<div><b class="mono">' +
       esc(WZ.name) +
@@ -149,6 +171,7 @@ function paintWizard(): void {
       WZ.disk +
       " " +
       memU().disk +
+      (WZ.pool ? " · " + esc(WZ.pool) : "") +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
       esc(WZ.iso) +
@@ -245,6 +268,9 @@ function paintWizard(): void {
       WZ.step = 2;
       paintWizard();
     });
+    document.getElementById("w-pool")?.addEventListener("change", (e) => {
+      if (WZ) WZ.pool = (e.target as HTMLSelectElement).value;
+    });
     document.getElementById("w-go")?.addEventListener("click", doCreate);
   }
 }
@@ -299,7 +325,7 @@ async function doCreate(): Promise<void> {
   try {
     const j = (await api("/api/vms", {
       method: "POST",
-      body: JSON.stringify({ name: WZ.name, iso: WZ.iso, diskSize: String(WZ.disk) + "G", memory: String(WZ.mem) + "G", cpu: WZ.cpu }),
+      body: JSON.stringify({ name: WZ.name, iso: WZ.iso, diskSize: String(WZ.disk) + "G", memory: String(WZ.mem) + "G", cpu: WZ.cpu, pool: WZ.pool || undefined }),
     })) as { message: string };
     toast(j.message);
     logA("create " + WZ.name);

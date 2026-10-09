@@ -293,6 +293,7 @@ export const fr: Dict = {
   users_disable_q: "Disable this account (sessions revoked)?",
   users_disable_fail: "Disable failed",
   users_enable_fail: "Enable failed",
+  w_pool: "Storage pool",
   acct_title: "My account",
   acct_email: "Email",
   acct_chpw: "Password",

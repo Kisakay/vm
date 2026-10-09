@@ -127,6 +127,14 @@ export interface UserAccount {
   vms: string[];
 }
 
+export interface PoolInfo {
+  name: string;
+  state: string;
+  autostart: string;
+  usage: { capacity: number; allocation: number; available: number } | null;
+  isDefault: boolean;
+}
+
 export interface BackupInfo {
   name: string;
   size: number;

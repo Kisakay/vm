@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -153,6 +153,8 @@ const stripped = stripGraphicsPasswd("<domain><graphics type='vnc' port='5901' p
 eq(stripped.stripped, true, "strip detected");
 eq(stripped.xml.includes("passwd"), false, "passwd removed from the XML");
 eq(stripGraphicsPasswd("<graphics type='vnc' port='5901'/>").stripped, false, "strip no-op without passwd");
+eq(parsePoolList(" Name                 State      Autostart\n-------------------------------------------\n default              active     yes\n images               inactive   no\n"), [{ name: "default", state: "active", autostart: "yes" }, { name: "images", state: "inactive", autostart: "no" }], "pool-list");
+eq(parsePoolList(""), [], "empty pool-list");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");
