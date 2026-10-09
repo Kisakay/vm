@@ -75,8 +75,16 @@ async function bootInner(): Promise<void> {
       version?: string;
     };
     // Anti version-mix guard: the shell embeds the served version.
+    // Shell WITHOUT meta tag = older than versioning → necessarily stale.
     const metaV = document.querySelector('meta[name="app-version"]')?.getAttribute("content") || "";
-    if (metaV && metaV !== "dev" && h.version && h.version !== "dev" && metaV !== h.version) {
+    if (!metaV) {
+      showFatal(
+        "This page is an old cached version. Clear the browser cache (Ctrl+Shift+R) then reload.",
+        "This page is a stale cached copy. Clear the browser cache (Ctrl+Shift+R), then reload."
+      );
+      return;
+    }
+    if (metaV !== "dev" && h.version && h.version !== "dev" && metaV !== h.version) {
       showFatal(
         `Frontend ${metaV} vs backend ${h.version}: inconsistent versions, clear the cache (Ctrl+Shift+R).`,
         `Frontend ${metaV} vs backend ${h.version}: version mismatch, clear the cache (Ctrl+Shift+R).`

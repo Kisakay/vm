@@ -19,10 +19,18 @@ export function toggleShow(): void {
 function loginFail(msg: string): void {
   sessionStorage.removeItem("vm_key");
   setSession(null);
-  const er2 = $("login-err");
+  const er2 = document.getElementById("login-err");
+  const l = document.getElementById("login");
+  if (!er2 || !l) {
+    // Shell too old for this JS (mixed cache): clear message rather than a console crash.
+    showFatal(
+      "The interface files are mixed (old cache). Clear the browser cache (Ctrl+Shift+R) then reload.",
+      "Interface files are mismatched (stale cache). Clear the browser cache (Ctrl+Shift+R), then reload."
+    );
+    return;
+  }
   er2.innerHTML = ic("ban") + "<span>" + msg + "</span>";
   er2.classList.add("show");
-  const l = $("login");
   l.classList.remove("shake");
   void l.offsetWidth;
   l.classList.add("shake");
