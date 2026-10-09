@@ -10,8 +10,7 @@ vm/
 ├── genkey.ts        # generates the API key
 ├── public/index.html# frontend (login + dashboard)
 ├── vm               # CLI bash (virsh direct + helper API)
-├── nixos/module.nix # module NixOS (libvirtd + service systemd)
-└── package.json
+└── package.json      # (the NixOS module lives in nixos-config: modules/services/vm-manager.nix)
 ```
 
 ## Quick start (dev)
