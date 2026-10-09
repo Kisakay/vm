@@ -82,7 +82,7 @@ export function detectOS(xml: string, name: string): OsInfo {
   return { family: "other", label: "Other" };
 }
 
-export interface Graphics { type: string; port: number; listen: string }
+export interface Graphics { type: string; port: number; listen: string };
 
 // <graphics type='vnc' port='5901' autoport='yes' listen='0.0.0.0'>
 export function parseGraphics(xml: string): Graphics | null {
@@ -90,4 +90,32 @@ export function parseGraphics(xml: string): Graphics | null {
   if (!g) return null;
   const attr = (n: string) => g[1].match(new RegExp(n + "='([^']*)'"))?.[1] ?? g[1].match(new RegExp(n + '="([^"]*)"'))?.[1] ?? "";
   return { type: attr("type") || "?", port: Number(attr("port")) || 0, listen: attr("listen") || "" };
+}
+
+export interface DiskDev { type: string; device: string; target: string; source: string }
+
+// parse `virsh domblklist --details` (header + lines)
+export function parseDomblklist(out: string): DiskDev[] {
+  const rows: DiskDev[] = [];
+  for (const line of out.split("\n")) {
+    const m = line.match(/^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S.*?)\s*$/);
+    if (!m) continue;
+    if (/^type$/i.test(m[1]) || /^-+$/.test(m[1])) continue;
+    rows.push({ type: m[1], device: m[2], target: m[3], source: m[4] });
+  }
+  return rows;
+}
+
+export interface IsoFile { path: string; size: number }
+
+// parse `ls -l --block-size=1` (regular .iso files, names with spaces OK)
+export function parseLsL(out: string, dir: string): IsoFile[] {
+  const rows: IsoFile[] = [];
+  for (const line of out.split("\n")) {
+    const m = line.match(/^([bcdlsp-])[rwxst-]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+[\d:]+\s+(.+)$/);
+    if (!m || m[1] !== "-") continue;
+    if (!m[3].toLowerCase().endsWith(".iso")) continue;
+    rows.push({ path: dir + "/" + m[3], size: Number(m[2]) });
+  }
+  return rows;
 }

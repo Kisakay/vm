@@ -12,7 +12,7 @@
 
 import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL } from "./lib.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -201,7 +201,7 @@ async function listVMs() {
         cpu: Number(d["CPU(s)"] ?? 0) || 0,
         maxMemKiB: Number(d["Max memory"]?.split(" ")[0] ?? 0) || 0,
         usedMemKiB: Number(d["Used memory"]?.split(" ")[0] ?? 0) || 0,
-        disks: blk.out,
+        disks: parseDomblklist(blk.out),
         id: d["Id"] ?? "-",
         os: detectOS(xml.out, name),
       };
@@ -280,21 +280,19 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
         if (p === "/api/isos" && req.method === "GET") {
           if (REMOTE) {
             // ISOs live on the hypervisor: listing via SSH (virsh does not list files).
-            const out: string[] = [];
+            const out: Array<{ path: string; size: number }> = [];
             for (const d of REMOTE_ISO_DIRS) {
-              const r = await sshRun(["ls", "-1", d]);
-              if (r.code === 0 && r.out) {
-                out.push(...r.out.split("\n").filter((f) => f.toLowerCase().endsWith(".iso")).map((f) => `${d}/${f}`));
-              }
+              const r = await sshRun(["ls", "-l", "--block-size=1", d]);
+              if (r.code === 0 && r.out) out.push(...parseLsL(r.out, d));
             }
-            return Response.json({ ok: true, isos: [...new Set(out)] });
+            return Response.json({ ok: true, isos: out });
           }
-          const out: string[] = [];
+          const out: Array<{ path: string; size: number }> = [];
           for (const d of LOCAL_ISO_DIRS) {
-            const r = await run(["sh", "-c", `ls -1 "${d}" 2>/dev/null | grep -i '\\.iso$' | sed 's|^|${d}/|'`]);
-            if (r.out) out.push(...r.out.split("\n").filter(Boolean));
+            const r = await run(["ls", "-l", "--block-size=1", d]);
+            if (r.code === 0 && r.out) out.push(...parseLsL(r.out, d));
           }
-          return Response.json({ ok: true, isos: [...new Set(out)] });
+          return Response.json({ ok: true, isos: out });
         }
 
         if (p === "/api/vms" && req.method === "POST") {

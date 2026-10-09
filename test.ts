@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL } from "./lib.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -52,6 +52,15 @@ eq(detectOS("<domain/>", "???"), { family: "other", label: "Other" }, "unknown o
 
 eq(parseGraphics(WIN_XML), { type: "vnc", port: 5901, listen: "0.0.0.0" }, "graphics vnc");
 eq(parseGraphics("<domain/>"), null, "no graphics");
+
+eq(parseDomblklist("Type Device Target Source\n------------------------------------------------\nfile disk vda /var/lib/libvirt/images/win10.qcow2\nfile cdrom sda -\n"),
+  [{ type: "file", device: "disk", target: "vda", source: "/var/lib/libvirt/images/win10.qcow2" },
+   { type: "file", device: "cdrom", target: "sda", source: "-" }], "domblklist");
+eq(parseDomblklist(""), [], "empty domblklist");
+
+const LS = "total 8\n-rw-r--r-- 1 root root 4831838208 oct.  9 2025 win10.iso\n-rw-r--r-- 1 root root  2341234 oct.  9 12:00 debian netinst.iso\ndrwxr-xr-x 2 root root 4096 oct. 9 12:00 subdir\n-rw-r--r-- 1 root root 123 oct. 9 12:00 notes.txt\n";
+eq(parseLsL(LS, "/iso"),
+  [{ path: "/iso/win10.iso", size: 4831838208 }, { path: "/iso/debian netinst.iso", size: 2341234 }], "ls -l iso");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");
