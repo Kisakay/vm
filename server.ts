@@ -2077,8 +2077,17 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (rest === "" && req.method === "DELETE") {
             const delStorage = url.searchParams.get("deleteStorage") !== "false";
             await run(virshCmd(["destroy", name]));
+            const warnings: string[] = [];
+            if (delStorage) {
+              // No --remove-all-storage: the local backend rejects these flags
+              // ("unsupported flags (0x2)"). The volume is deleted explicitly.
+              const vd = await run(virshCmd(["vol-delete", `${name}.qcow2`, "--pool", curHV().pool]));
+              if (vd.code !== 0 && !/no storage vol/i.test(vd.err)) {
+                warnings.push("disk: " + (vd.err || "vol-delete failed"));
+              }
+            }
             const args = virshCmd(["undefine", name, "--nvram"]);
-            if (delStorage) args.push("--remove-all-storage", "--delete-snapshots");
+            if (delStorage) args.push("--delete-snapshots");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
             audit("delete", T + name, delStorage ? "+disk" : "", req);
@@ -2086,7 +2095,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             try {
               unassignVm(name);
             } catch {}
-            return Response.json({ ok: true, message: `VM '${name}' deleted` });
+            return Response.json({ ok: warnings.length === 0, message: `VM '${name}' deleted`, warnings });
           }
         }
 
