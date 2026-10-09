@@ -12,7 +12,7 @@
 
 import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev } from "./lib.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -161,6 +161,32 @@ async function sshRaw(shell: string) {
   return run([...sshBase(), REMOTE_SSH, shell]);
 }
 
+// Hypervisor network counters (local: direct /proc, remote: SSH).
+async function readNet(): Promise<Array<{ name: string; rx: number; tx: number }>> {
+  if (REMOTE) {
+    const r = await sshRun(["cat", "/proc/net/dev"]);
+    return r.code === 0 ? parseProcNetDev(r.out) : [];
+  }
+  try {
+    return parseProcNetDev(readFileSync("/proc/net/dev", "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+async function readUptime(): Promise<{ sec: number; kernel: string }> {
+  if (REMOTE) {
+    const [u, k] = await Promise.all([sshRun(["cat", "/proc/uptime"]), sshRun(["uname", "-r"])]);
+    return { sec: Math.floor(Number(u.out.split(/\s+/)[0]) || 0), kernel: (k.out.split("\n")[0] || "").trim() };
+  }
+  let sec = 0;
+  try {
+    sec = Math.floor(Number(readFileSync("/proc/uptime", "utf8").split(/\s+/)[0]));
+  } catch {}
+  const kr = await run(["uname", "-r"]);
+  return { sec, kernel: kr.code === 0 ? kr.out.split("\n")[0].trim() : "" };
+}
+
 function parseDominfo(text: string): Record<string, string> {
   const m: Record<string, string> = {};
   for (const line of text.split("\n")) {
@@ -233,6 +259,21 @@ const MIME: Record<string, string> = {
   ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
 };
 
+// Static file under public/<dir> (shared anti-traversal guard).
+async function servePublicFile(rel: string, dir: string) {
+  if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\") || rel.includes("\0")) {
+    return bad("invalid path", 400);
+  }
+  const ext = rel.slice(rel.lastIndexOf("."));
+  const f = Bun.file(import.meta.dir + "/public/" + dir + "/" + rel);
+  if (!(await f.exists())) return bad("not found", 404);
+  return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+}
+
+// TypeScript → browser JS transpiler (no typecheck here: `bun run typecheck`).
+const tsTranspiler = new Bun.Transpiler({ loader: "ts" });
+const tsCache = new Map<string, string>();
+
 // ---------- server ----------
 const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; statName?: string; stopStat?: () => void }>({
   port: PORT,
@@ -270,6 +311,29 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       const f = Bun.file(import.meta.dir + "/public/spice/" + rel);
       if (!(await f.exists())) return bad("not found", 404);
       return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+    }
+
+    // Front-end assets: CSS as is + TypeScript transpiled on the fly
+    // (zero build step, 100% local). /js/x.js <- public/ts/x.ts
+    if (p === "/css/" || p.startsWith("/css/")) {
+      return servePublicFile(p.slice("/css/".length), "css");
+    }
+    if (p.startsWith("/js/") && p.endsWith(".js")) {
+      const rel = decodeURIComponent(p.slice("/js/".length, -".js".length));
+      if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\") || rel.includes("\0")) {
+        return bad("invalid path", 400);
+      }
+      try {
+        const src = readFileSync(import.meta.dir + "/public/ts/" + rel + ".ts", "utf8");
+        let js = tsCache.get(rel);
+        if (js === undefined) {
+          js = tsTranspiler.transformSync(src);
+          tsCache.set(rel, js);
+        }
+        return new Response(js, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+      } catch {
+        return bad("not found", 404);
+      }
     }
 
     // WebSocket → TCP bridge (VNC or SPICE, pure byte relay). Auth = token
@@ -336,14 +400,18 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         }
 
         if (p === "/api/host/stats" && req.method === "GET") {
-          const [info, mem, c1] = await Promise.all([
+          const [info, mem, c1, pool] = await Promise.all([
             run(virshCmd(["nodeinfo"])),
             run(virshCmd(["nodememstats"])),
             run(virshCmd(["nodecpustats"])),
+            run(virshCmd(["pool-info", LIBVIRT_POOL])),
           ]);
           if (info.code !== 0) return bad(info.err || "nodeinfo failed", 500);
+          const t1 = Date.now();
+          const [net1, up] = await Promise.all([readNet(), readUptime()]);
           await new Promise((r) => setTimeout(r, 600));
-          const c2 = await run(virshCmd(["nodecpustats"]));
+          const [c2, net2] = await Promise.all([run(virshCmd(["nodecpustats"])), readNet()]);
+          const dt = Math.max(0.2, (Date.now() - t1) / 1000);
           const kv = (t: string) => {
             const m: Record<string, string> = {};
             for (const l of t.split("\n")) {
@@ -354,9 +422,27 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           };
           const a = kv(c1.out), b = kv(c2.out);
           const tot = (o: Record<string, string>) => ["user", "system", "idle", "iowait"].reduce((s, k) => s + (Number(o[k]) || 0), 0);
-          const dt = tot(b) - tot(a), di = (Number(b.idle) || 0) - (Number(a.idle) || 0);
-          const cpuPct = dt > 0 ? Math.max(0, Math.min(100, (1 - di / dt) * 100)) : 0;
-          return Response.json({ ok: true, info: parseDominfo(info.out), mem: parseDommemstat(mem.out), cpuPct: Math.round(cpuPct * 10) / 10 });
+          const dtot = tot(b) - tot(a), didle = (Number(b.idle) || 0) - (Number(a.idle) || 0);
+          const cpuPct = dtot > 0 ? Math.max(0, Math.min(100, (1 - didle / dtot) * 100)) : 0;
+          const m2: Record<string, { rx: number; tx: number }> = {};
+          for (const n of net2) m2[n.name] = { rx: n.rx, tx: n.tx };
+          const ifaces = net1.filter((n) => m2[n.name]).map((n) => ({
+            name: n.name,
+            rxRate: Math.max(0, (m2[n.name].rx - n.rx) / dt),
+            txRate: Math.max(0, (m2[n.name].tx - n.tx) / dt),
+          }));
+          const virt = /^(lo|vnet\d*|virbr\d*|docker\d*|br-[0-9a-f]+|veth[0-9a-f]+|tap\d*)$/;
+          const primary = ifaces.find((i) => !virt.test(i.name) && i.rxRate + i.txRate > 0)
+            ?? ifaces.find((i) => !virt.test(i.name)) ?? ifaces[0] ?? null;
+          const rxRate = ifaces.reduce((s, i) => s + i.rxRate, 0);
+          const txRate = ifaces.reduce((s, i) => s + i.txRate, 0);
+          return Response.json({
+            ok: true, info: parseDominfo(info.out), mem: parseDommemstat(mem.out),
+            cpuPct: Math.round(cpuPct * 10) / 10,
+            pool: pool.code === 0 ? parsePoolInfo(pool.out) : null,
+            net: { primary: primary?.name ?? null, rxRate, txRate, ifaces },
+            uptime: up,
+          });
         }
 
         if (p === "/api/isos/upload" && req.method === "POST") {

@@ -1,0 +1,318 @@
+import { ic, esc, mib, osIcon } from "../utils.js";
+import { VM_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQuery, setMachView, setMachSort } from "../store.js";
+import { fetchVMs } from "../api.js";
+import { view } from "../ui.js";
+import { t } from "../i18n/index.js";
+import { startListTimer } from "../timers.js";
+import { go } from "../nav.js";
+import { act, openConsole } from "../actions.js";
+import type { VM } from "../types.js";
+
+export async function vMachines(): Promise<void> {
+  view(
+    '<div class="toolbar"><div class="search">' +
+      ic("search") +
+      '<input id="q" class="inp" placeholder="' +
+      t("filter") +
+      '" value="' +
+      esc(MACH_Q) +
+      '"></div>' +
+      '<div class="seg"><button id="v-grid" title="grid">' +
+      ic("layout-grid") +
+      '</button><button id="v-table" title="table">' +
+      ic("list") +
+      "</button></div>" +
+      '<span style="flex:1"></span><button class="btn btn-default btn-sm" data-go="#/create">' +
+      ic("plus") +
+      t("create") +
+      "</button></div>" +
+      '<div id="cards"></div>'
+  );
+  const q = document.getElementById("q");
+  q?.addEventListener("input", () => {
+    setMachQuery((q as HTMLInputElement).value);
+    paintMachines();
+  });
+  document.getElementById("v-grid")?.addEventListener("click", () => {
+    setMachView("grid");
+    paintMachines();
+  });
+  document.getElementById("v-table")?.addEventListener("click", () => {
+    setMachView("table");
+    paintMachines();
+  });
+  paintViewSeg();
+  try {
+    await fetchVMs();
+    paintMachines();
+    startListTimer(() => {
+      fetchVMs()
+        .then(() => paintMachines())
+        .catch(() => {});
+    });
+  } catch (e) {
+    const box = document.getElementById("cards");
+    if (box) box.innerHTML = '<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>";
+  }
+}
+
+function paintViewSeg(): void {
+  const g = document.getElementById("v-grid");
+  const tb = document.getElementById("v-table");
+  if (!g || !tb) return;
+  g.classList.toggle("on", MACH_VIEW === "grid");
+  tb.classList.toggle("on", MACH_VIEW === "table");
+}
+
+export function paintMachines(): void {
+  if (MACH_VIEW === "table") paintTable();
+  else paintCards();
+  paintViewSeg();
+  paintBulk();
+}
+
+function sortVal(v: VM, k: string): string | number {
+  if (k === "cpu") return v.cpu || 0;
+  if (k === "mem") return v.maxMemKiB || 0;
+  if (k === "state") return /running/i.test(v.state) ? 0 : 1;
+  if (k === "os") return ((v.os || { label: "" }).label || "").toLowerCase();
+  return v.name.toLowerCase();
+}
+
+export function filteredVMs(): VM[] {
+  const q = (MACH_Q || "").toLowerCase();
+  const vms = VM_CACHE.filter((v) => v.name.toLowerCase().indexOf(q) !== -1);
+  const k = MACH_SORT.key;
+  const d = MACH_SORT.dir;
+  vms.sort((a, b) => {
+    const x = sortVal(a, k);
+    const y = sortVal(b, k);
+    return (x < y ? -1 : x > y ? 1 : 0) * d;
+  });
+  return vms;
+}
+
+export function paintCards(): void {
+  const box = document.getElementById("cards");
+  if (!box) return;
+  box.className = "grid";
+  const vms = filteredVMs();
+  if (!vms.length) {
+    box.innerHTML = '<div class="card empty">' + t("none_vm") + "</div>";
+    return;
+  }
+  box.innerHTML = "";
+  vms.forEach((v) => {
+    const running = /running/i.test(v.state);
+    const os = v.os || { family: "other", label: "?" };
+    const el = document.createElement("div");
+    el.className = "card vmcard" + (SELECT[v.name] ? " sel" : "");
+    el.style.display = "flex";
+    el.style.flexDirection = "column";
+    el.innerHTML =
+      '<div class="card-h" style="display:flex;gap:10px;align-items:flex-start">' +
+      '<input type="checkbox" class="chk" data-sel="' +
+      esc(v.name) +
+      '"' +
+      (SELECT[v.name] ? " checked" : "") +
+      ' style="margin-top:4px">' +
+      '<div style="flex:1;min-width:0"><h2 class="card-t">' +
+      ic(osIcon(os.family)) +
+      '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">' +
+      esc(v.name) +
+      "</span></h2>" +
+      '<div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge' +
+      (running ? " badge-ok" : "") +
+      '">' +
+      (running ? t("st_running") : t("st_stopped")) +
+      '</span><span class="badge">' +
+      esc(os.label) +
+      "</span></div></div></div>" +
+      '<div class="card-c" style="padding-top:12px">' +
+      '<div class="spec">' +
+      ic("cpu") +
+      "<span><b>" +
+      v.cpu +
+      "</b> vCPU</span></div>" +
+      '<div class="spec">' +
+      ic("memory-stick") +
+      "<span><b>" +
+      mib(v.maxMemKiB) +
+      "</b> MiB</span></div></div>" +
+      '<div class="card-f" style="margin-top:auto"><button class="btn btn-secondary btn-sm" data-open="' +
+      esc(v.name) +
+      '">' +
+      ic("activity") +
+      t("details") +
+      "</button>" +
+      (running
+        ? '<button class="btn btn-outline btn-sm" data-act="shutdown" data-vm="' +
+          esc(v.name) +
+          '">' +
+          ic("power") +
+          t("stop") +
+          "</button>"
+        : '<button class="btn btn-default btn-sm" data-act="start" data-vm="' +
+          esc(v.name) +
+          '">' +
+          ic("play") +
+          t("start") +
+          "</button>") +
+      "</div>";
+    el.querySelector("[data-open]")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      go("#/vm/" + encodeURIComponent(v.name));
+    });
+    el.addEventListener("click", (ev) => {
+      const tgt = ev.target as HTMLElement;
+      if (tgt.closest("button") || tgt.closest("input")) return;
+      go("#/vm/" + encodeURIComponent(v.name));
+    });
+    box.appendChild(el);
+  });
+  bindCards(box);
+}
+
+export function paintTable(): void {
+  const box = document.getElementById("cards");
+  if (!box) return;
+  box.className = "card";
+  (box as HTMLElement).style.overflow = "hidden";
+  const vms = filteredVMs();
+  const th = (k: string, l: string): string => {
+    const a = MACH_SORT.key === k ? (MACH_SORT.dir === 1 ? " ▲" : " ▼") : "";
+    return '<th class="sortable" data-sort="' + k + '">' + l + a + "</th>";
+  };
+  const rows = vms
+    .map((v) => {
+      const running = /running/i.test(v.state);
+      const os = v.os || { family: "other", label: "?" };
+      const g =
+        v.graphics && v.graphics.type !== "?"
+          ? '<span class="badge">' + esc(v.graphics.type) + " :" + (v.graphics.port - 5900) + "</span>"
+          : "";
+      return (
+        "<tr><td>" +
+        '<input type="checkbox" class="chk" data-sel="' +
+        esc(v.name) +
+        '"' +
+        (SELECT[v.name] ? " checked" : "") +
+        "></td>" +
+        '<td><span style="display:flex;align-items:center;gap:9px">' +
+        ic(osIcon(os.family)) +
+        '<b class="mono">' +
+        esc(v.name) +
+        "</b></span></td>" +
+        '<td><span class="badge' +
+        (running ? " badge-ok" : "") +
+        '">' +
+        (running ? t("st_running") : t("st_stopped")) +
+        '</span> <span class="badge">' +
+        esc(os.label) +
+        "</span></td>" +
+        '<td class="mono">' +
+        v.cpu +
+        '</td><td class="mono">' +
+        mib(v.maxMemKiB) +
+        " M</td><td>" +
+        g +
+        '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-open="' +
+        esc(v.name) +
+        '">' +
+        t("details") +
+        "</button> " +
+        (running
+          ? '<button class="btn btn-ghost btn-sm" data-act="shutdown" data-vm="' +
+            esc(v.name) +
+            '" title="' +
+            t("stop") +
+            '">' +
+            ic("power") +
+            "</button>"
+          : '<button class="btn btn-ghost btn-sm" data-act="start" data-vm="' +
+            esc(v.name) +
+            '" title="' +
+            t("start") +
+            '">' +
+            ic("play") +
+            "</button>") +
+        ' <button class="btn btn-ghost btn-sm" data-console="' +
+        esc(v.name) +
+        '" title="Console">' +
+        ic("monitor") +
+        "</button></td></tr>"
+      );
+    })
+    .join("");
+  box.innerHTML =
+    '<table class="tbl"><tr><th><input type="checkbox" class="chk" id="sel-all"></th>' +
+    th("name", t("col_vm")) +
+    th("state", t("col_state")) +
+    th("cpu", t("col_cpu")) +
+    th("mem", t("col_ram")) +
+    "<th>" +
+    t("col_display") +
+    "</th><th></th></tr>" +
+    (rows || '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:26px">' + t("none_vm") + "</td></tr>") +
+    "</table>";
+  box.querySelectorAll("[data-sort]").forEach((h) => {
+    h.addEventListener("click", () => {
+      setMachSort(h.getAttribute("data-sort") || "name");
+      paintMachines();
+    });
+  });
+  const all = document.getElementById("sel-all") as HTMLInputElement | null;
+  if (all) {
+    all.addEventListener("click", () => {
+      const on = all.checked;
+      filteredVMs().forEach((v) => {
+        if (on) SELECT[v.name] = true;
+        else delete SELECT[v.name];
+      });
+      paintMachines();
+    });
+  }
+  bindCards(box);
+}
+
+function bindCards(box: HTMLElement): void {
+  box.querySelectorAll("[data-sel]").forEach((c) => {
+    c.addEventListener("change", () => {
+      const key = c.getAttribute("data-sel") || "";
+      const checked = (c as HTMLInputElement).checked;
+      if (checked) SELECT[key] = true;
+      else delete SELECT[key];
+      paintBulk();
+      const card = c.closest(".vmcard");
+      if (card) card.classList.toggle("sel", checked);
+    });
+  });
+  box.querySelectorAll("[data-open]").forEach((b) => {
+    if (b.tagName !== "BUTTON") return;
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      go("#/vm/" + encodeURIComponent(b.getAttribute("data-open") || ""));
+    });
+  });
+  box.querySelectorAll("[data-act]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      act(b.getAttribute("data-vm") || "", b.getAttribute("data-act") || "");
+    });
+  });
+  box.querySelectorAll("[data-console]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openConsole(b.getAttribute("data-console") || "");
+    });
+  });
+}
+
+export function paintBulk(): void {
+  const n = Object.keys(SELECT).length;
+  const bar = document.getElementById("bulkbar");
+  if (!bar) return;
+  bar.classList.toggle("show", n > 0);
+  const lbl = document.getElementById("bulk-n");
+  if (lbl) lbl.textContent = String(n);
+}

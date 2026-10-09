@@ -48,14 +48,53 @@ export function parseDomstats(out: string): DomStats {
   };
 }
 
-// parse `virsh dommemstat` ("key value" lines)
+// parse `virsh dommemstat` / `virsh nodememstats` ("key value" or "key : value")
 export function parseDommemstat(out: string): Record<string, number> {
   const m: Record<string, number> = {};
   for (const line of out.split("\n")) {
-    const mm = line.match(/^\s*([a-z_]+)\s+(\d+)/);
+    const mm = line.match(/^\s*([a-z_]+)\s*:?\s*(\d+)/);
     if (mm) m[mm[1]] = Number(mm[2]);
   }
   return m;
+}
+
+const UNIT_B: Record<string, number> = {
+  B: 1, KB: 1000, MB: 1000 ** 2, GB: 1000 ** 3, TB: 1000 ** 4,
+  KIB: 1024, MIB: 1024 ** 2, GIB: 1024 ** 3, TIB: 1024 ** 4,
+  K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4,
+};
+export function sizeToBytes(n: number, unit: string): number {
+  return Math.round(n * (UNIT_B[unit.toUpperCase()] ?? 1));
+}
+
+export interface PoolUsage { capacity: number; allocation: number; available: number }
+// parse `virsh pool-info` (Capacity: 456.23 GiB …)
+export function parsePoolInfo(out: string): PoolUsage | null {
+  const kv: Record<string, string> = {};
+  for (const line of out.split("\n")) {
+    const m = line.match(/^\s*([A-Za-z]+)\s*:\s*([\d.]+)\s*([A-Za-z]+)?\s*$/);
+    if (m) kv[m[1].toLowerCase()] = m[2] + " " + (m[3] ?? "B");
+  }
+  if (!kv.capacity) return null;
+  const b = (s: string) => { const [n, u] = s.split(" "); return sizeToBytes(Number(n), u); };
+  return { capacity: b(kv.capacity), allocation: b(kv.allocation ?? "0 B"), available: b(kv.available ?? "0 B") };
+}
+
+export interface IfaceCounters { name: string; rx: number; tx: number }
+// parse /proc/net/dev (rx_bytes = field 1, tx_bytes = field 9 after ':')
+export function parseProcNetDev(out: string): IfaceCounters[] {
+  const rows: IfaceCounters[] = [];
+  for (const line of out.split("\n")) {
+    const ci = line.indexOf(":");
+    if (ci === -1) continue;
+    const name = line.slice(0, ci).trim();
+    const f = line.slice(ci + 1).trim().split(/\s+/);
+    if (!/^[a-zA-Z0-9_.-]+$/.test(name) || f.length < 9) continue;
+    const rx = Number(f[0]), tx = Number(f[8]);
+    if (!Number.isFinite(rx) || !Number.isFinite(tx)) continue;
+    rows.push({ name, rx, tx });
+  }
+  return rows;
 }
 
 export interface OsInfo { family: "windows" | "linux" | "other"; label: string }

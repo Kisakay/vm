@@ -7,12 +7,26 @@ anti brute-force rate limiting. Bash `vm` CLI for the terminal.
 
 ```
 vm/
-├── server.ts         # Bun backend (API + serves the frontend)
+├── server.ts         # Bun backend (API + static files + WS→VNC bridge)
+├── lib.ts / test.ts  # pure virsh parsers + fixtures (bun run test)
 ├── genkey.ts         # generates the API key
-├── public/index.html # frontend (login + dashboard)
-├── vm                # CLI bash (virsh direct en local + helper API)
+├── public/
+│   ├── index.html    # shell + inlined Lucide sprite + <script type=module>
+│   ├── css/          # tokens, base, components, layout, views
+│   ├── ts/           # modular TypeScript frontend (ESM, transpiled on the fly)
+│   │   ├── app.ts, router.ts, nav.ts, store.ts, api.ts, ui.ts, charts.ts, stats.ts, actions.ts, auth.ts, palette.ts
+│   │   ├── i18n/     # fr.ts, en.ts + index (language, formatting)
+│   │   └── views/    # dashboard, machines, create, detail, isos, roadmap, settings
+│   ├── spice/        # vendored SPICE client (spice-html5 + in-house console.html)
+├── vm                # CLI bash (virsh direct + helper API)
+├── scripts/sprite.ts # regenerates the Lucide sprite (bun run sprite)
+├── tsconfig.json     # `bun run typecheck` (strict, zero errors required)
 └── package.json      # (the NixOS module lives in nixos-config: modules/services/vm-manager.nix)
 ```
+
+Zero bundler, zero CDN: the TS modules are transpiled on the fly by Bun
+(`/js/*.js` ← `public/ts/*.ts`), the CSS is served as is, the icons are
+inlined. `bun run typecheck` must stay green.
 
 ## Quick start (dev, local daemon)
 

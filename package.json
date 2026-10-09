@@ -1,11 +1,16 @@
 {
   "name": "vm",
   "version": "1.0.0",
-  "description": "Simple libvirt/virsh VM manager: Bun backend + vanilla frontend, API key auth",
+  "description": "libvirt VM manager, Bun backend + modular TypeScript frontend, 100% local",
   "type": "module",
   "scripts": {
     "start": "bun run server.ts",
     "genkey": "bun run genkey.ts",
-    "test": "bun run test.ts"
+    "test": "bun run test.ts",
+    "typecheck": "bunx tsc --noEmit -p tsconfig.json",
+    "sprite": "bun run scripts/sprite.ts"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }

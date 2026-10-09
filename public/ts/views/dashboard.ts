@@ -1,0 +1,174 @@
+import { ic, esc } from "../utils.js";
+import { VM_CACHE, ISO_CACHE, ENV_INFO } from "../store.js";
+import { api, fetchVMs, fetchISOs } from "../api.js";
+import { view, skelCards, statCard, kv, toast } from "../ui.js";
+import { t, fmtAgo, fmtDur } from "../i18n/index.js";
+import { getActs } from "../ui.js";
+import { startListTimer, startHostTimer } from "../timers.js";
+import type { HostStats } from "../types.js";
+
+export async function vDashboard(): Promise<void> {
+  view(
+    '<div class="stats" id="d-stats">' +
+      skelCards(4) +
+      "</div>" +
+      '<div class="card"><div class="card-h"><h2 class="card-t">' +
+      ic("gauge") +
+      t("hv_title") +
+      ' <span style="color:var(--faint);font-weight:400;font-size:12px">· ' +
+      t("hv_live") +
+      "</span></h2></div>" +
+      '<div class="card-c" id="d-host"><p class="card-d">' +
+      t("msg_load") +
+      "</p></div></div>" +
+      '<div class="cols2"><div class="card"><div class="card-h"><h2 class="card-t">' +
+      ic("activity") +
+      t("act_title") +
+      "</h2></div>" +
+      '<div class="card-c" id="d-acts"></div></div>' +
+      '<div class="card"><div class="card-h"><h2 class="card-t">' +
+      ic("server") +
+      "Infos</h2></div>" +
+      '<div class="card-c" id="d-hv"></div>' +
+      '<div class="card-f"><button class="btn btn-outline btn-sm" data-go="#/create">' +
+      ic("plus") +
+      t("quick_create") +
+      '</button><button class="btn btn-outline btn-sm" data-go="#/isos">' +
+      ic("disc-3") +
+      t("quick_isos") +
+      "</button></div></div></div>"
+  );
+  try {
+    await Promise.all([fetchVMs(), fetchISOs()]);
+    paintDashStats();
+    const acts = getActs();
+    const box = document.getElementById("d-acts");
+    if (box) {
+      box.innerHTML = acts.length
+        ? acts
+            .slice(0, 8)
+            .map(
+              (a) =>
+                '<div class="actrow ' +
+                (a.ok ? "ok" : "ko") +
+                '">' +
+                ic(a.ok ? "check" : "x") +
+                "<span>" +
+                esc(a.text) +
+                "</span><time>" +
+                fmtAgo(a.t) +
+                "</time></div>"
+            )
+            .join("")
+        : '<p class="card-d">' + t("act_none") + "</p>";
+    }
+    const hv = document.getElementById("d-hv");
+    if (hv) {
+      hv.innerHTML =
+        kv(t("hv_mode"), ENV_INFO.mode === "remote" ? t("hv_remote") : t("hv_local")) +
+        kv(t("hv_host"), ENV_INFO.host ? '<span class="mono">' + esc(ENV_INFO.host) + "</span>" : "—") +
+        kv(t("set_console"), ENV_INFO.console ? t("console_on") : t("console_off")) +
+        kv(t("iso_count"), String(ISO_CACHE.length));
+    }
+    startListTimer(async () => {
+      try {
+        await fetchVMs();
+        paintDashStats();
+      } catch {
+        /* retry on next tick */
+      }
+    });
+    startHostTimer(paintHost);
+  } catch (e) {
+    view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
+  }
+}
+
+export function paintDashStats(): void {
+  const box = document.getElementById("d-stats");
+  if (!box) return;
+  const on = VM_CACHE.filter((v) => /running/i.test(v.state));
+  const cpu = VM_CACHE.reduce((a, v) => a + (v.cpu || 0), 0);
+  const ram = VM_CACHE.reduce((a, v) => a + (v.maxMemKiB || 0), 0);
+  box.innerHTML =
+    statCard("monitor", String(VM_CACHE.length), t("st_vms"), false) +
+    statCard("play", String(on.length), t("st_on"), true) +
+    statCard("cpu", String(cpu), t("st_cpu"), false) +
+    statCard(
+      "memory-stick",
+      (ram / 1024 / 1024).toFixed(1) + ' <small style="font-size:12px;color:var(--faint)">GiB</small>',
+      t("st_ram"),
+      false
+    );
+}
+
+function bar(label: string, value: string, pct: number): string {
+  const cls = pct > 85 ? "crit" : pct > 60 ? "warn" : "";
+  return (
+    '<div><div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--mut)">' +
+    label +
+    "</span><b>" +
+    value +
+    "</b></div>" +
+    '<div class="bar ' +
+    cls +
+    '"><i style="width:' +
+    Math.min(100, Math.round(pct)) +
+    '%"></i></div></div>'
+  );
+}
+
+export async function paintHost(): Promise<void> {
+  const box = document.getElementById("d-host");
+  if (!box) return;
+  try {
+    const j = (await api("/api/host/stats")) as HostStats;
+    const totalMiB = Math.round((j.mem.total || 0) / 1024);
+    const freeMiB = Math.round((j.mem.free || 0) / 1024);
+    const usedMiB = Math.max(0, totalMiB - freeMiB);
+    const pct = totalMiB ? (usedMiB / totalMiB) * 100 : 0;
+    const cpu = j.cpuPct || 0;
+    const cores = String((j.info && (j.info.CPU || j.info["CPU(s)"])) || "?");
+    let html =
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 22px">' +
+      bar(t("hv_cpu") + " · " + esc(cores) + " " + t("hv_cores"), cpu.toFixed(1) + " %", cpu) +
+      bar(
+        t("hv_mem"),
+        (usedMiB / 1024).toFixed(1) + " / " + (totalMiB / 1024).toFixed(1) + " GiB",
+        pct
+      );
+    if (j.pool) {
+      const pc = Math.round((j.pool.capacity / 1073741824) * 10) / 10;
+      const pu = Math.round((j.pool.allocation / 1073741824) * 10) / 10;
+      const pp = j.pool.capacity ? (j.pool.allocation / j.pool.capacity) * 100 : 0;
+      html += bar(t("hv_pool"), pu + " / " + pc + " GiB", pp);
+    }
+    const rxK = j.net ? j.net.rxRate * 8 / 1000 : 0;
+    const txK = j.net ? j.net.txRate * 8 / 1000 : 0;
+    const fmtR = (v: number): string => (v >= 1000 ? (v / 1000).toFixed(1) + " Mbit/s" : v.toFixed(0) + " kbit/s");
+    html +=
+      '<div><div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--mut)">' +
+      t("hv_net") +
+      (j.net && j.net.primary ? " · " + esc(j.net.primary) : "") +
+      "</span><b>↓" +
+      fmtR(rxK) +
+      " ↑" +
+      fmtR(txK) +
+      "</b></div></div>";
+    html += "</div>";
+    if (j.uptime) {
+      html +=
+        '<p class="card-d" style="margin-top:10px">uptime ' +
+        fmtDur(j.uptime.sec || 0) +
+        (j.uptime.kernel ? ' · <span class="mono">' + esc(j.uptime.kernel) + "</span>" : "") +
+        "</p>";
+    }
+    box.innerHTML = html;
+  } catch (e) {
+    box.innerHTML = '<p class="card-d">' + t("hv_unreach") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+  }
+}
+
+export function toastRefreshed(n: number): void {
+  toast(t("msg_refreshed"), n + " " + t("msg_of"));
+}

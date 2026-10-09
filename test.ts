@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev } from "./lib.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -67,6 +67,16 @@ eq(parseSnapshotList(SNAPS),
   [{ name: "snap1", created: "2026-10-09 12:00:00 +0200", state: "shutoff" },
    { name: "snap2", created: "2026-10-10 08:30:11 +0200", state: "running" }], "snapshot-list");
 eq(parseSnapshotList(" Name Creation Time State\n------------------------------------------------------------\n"), [], "empty snapshot-list");
+
+eq(parseDommemstat("total  :  15229132 KiB\nfree   :   8234567 KiB\n"), { total: 15229132, free: 8234567 }, "nodememstats colon");
+
+eq(parsePoolInfo("Name:           default\nState:          running\nCapacity:       500 GiB\nAllocation:     100 GiB\nAvailable:      400 GiB\n"),
+  { capacity: 536870912000, allocation: 107374182400, available: 429496729600 }, "pool-info");
+eq(parsePoolInfo(""), null, "empty pool-info");
+
+const NETDEV = "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n  eth0: 104857600    80000    0    0    0     0          0         0  52428800    60000    0    0    0     0       0          0\n    lo: 1000 10 0 0 0 0 0 0 1000 10 0 0 0 0 0 0\n";
+eq(parseProcNetDev(NETDEV),
+  [{ name: "eth0", rx: 104857600, tx: 52428800 }, { name: "lo", rx: 1000, tx: 1000 }], "/proc/net/dev");
 
 eq(sanitizeIsoName("win10.iso"), "win10.iso", "iso ok");
 eq(sanitizeIsoName("debian netinst (1).ISO"), "debian netinst (1).ISO", "iso spaces/parens/uppercase");

@@ -1,0 +1,79 @@
+import { $ } from "./utils.js";
+import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView } from "./store.js";
+import { api } from "./api.js";
+import { t, paintStatic, toggleLang } from "./i18n/index.js";
+import { initTheme, toggleTheme } from "./ui-theme.js";
+import { initRouter } from "./router.js";
+import { initPalette, openPalette } from "./palette.js";
+import { doLogin, toggleShow, logout, changeKey, enterApp } from "./auth.js";
+import { refresh, confirmDelete, bulkAct, askDel } from "./actions.js";
+import { SELECT } from "./store.js";
+import { paintMachines } from "./views/machines.js";
+import type { EnvInfo } from "./types.js";
+
+function bindStatic(): void {
+  const form = document.getElementById("login-form");
+  form?.addEventListener("submit", (e) => void doLogin(e as unknown as SubmitEvent));
+  document.getElementById("show-btn")?.addEventListener("click", toggleShow);
+  document.getElementById("palbtn")?.addEventListener("click", openPalette);
+  document.getElementById("theme-btn")?.addEventListener("click", toggleTheme);
+  document.getElementById("lang-btn")?.addEventListener("click", toggleLang);
+  document.getElementById("refresh-btn")?.addEventListener("click", () => void refresh());
+  document.getElementById("nav-changekey")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    changeKey();
+  });
+  document.getElementById("nav-logout")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    logout();
+  });
+  window.addEventListener("vm:changekey", () => changeKey());
+  document.getElementById("del-cancel")?.addEventListener("click", () => {
+    (document.getElementById("del-dialog") as HTMLDialogElement | null)?.close();
+  });
+  document.getElementById("del-confirm")?.addEventListener("click", () => void confirmDelete());
+  document.getElementById("bulk-start")?.addEventListener("click", () => void bulkAct("start", t("bulk_start")));
+  document.getElementById("bulk-stop")?.addEventListener("click", () => void bulkAct("shutdown", t("bulk_stop")));
+  document.getElementById("bulk-del")?.addEventListener("click", () => {
+    const n = Object.keys(SELECT);
+    if (n.length) askDel(n);
+  });
+  document.getElementById("bulk-clear")?.addEventListener("click", () => {
+    for (const k of Object.keys(SELECT)) delete SELECT[k];
+    paintMachines();
+  });
+}
+
+async function boot(): Promise<void> {
+  initTheme();
+  loadPersistedView();
+  paintStatic();
+  bindStatic();
+  initRouter();
+  initPalette(getKey);
+  setOnUnauthorized(() => logout());
+  try {
+    const h = (await (await fetch("/health")).json()) as {
+      mode: string;
+      host: string | null;
+      console: boolean;
+    };
+    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console };
+    setEnvInfo(env);
+    const lang = document.documentElement.lang === "en" ? "en" : "fr";
+    $("env-text").textContent = h.mode === "remote" ? (lang === "fr" ? "remote · " + h.host : "remote · " + h.host) : "local";
+    $("env-ic").innerHTML = '<svg class="ic"><use href="#i-' + (h.mode === "remote" ? "globe" : "laptop") + '"/></svg>';
+  } catch {
+    /* backend unreachable: the login will show the error */
+  }
+  if (!getKey()) return;
+  try {
+    await api("/api/auth/verify");
+    enterApp();
+  } catch {
+    sessionStorage.removeItem("vm_key");
+  }
+}
+
+// "Log in" button et al.: the auth module exposes doLogin via the form (bound here).
+void boot();

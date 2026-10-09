@@ -1,0 +1,310 @@
+import { ic, esc, input } from "../utils.js";
+import { api, fetchISOs } from "../api.js";
+import { view, toast, logA } from "../ui.js";
+import { t, fmtB } from "../i18n/index.js";
+import { go } from "../nav.js";
+import type { IsoFile } from "../types.js";
+
+export interface WizardState {
+  step: 1 | 2 | 3;
+  name: string;
+  iso: string;
+  isoManual: string;
+  disk: number;
+  mem: number;
+  cpu: number;
+  isos: IsoFile[];
+  preset: string;
+}
+
+export const PRESETS: Record<string, { cpu: number; mem: number; disk: number }> = {
+  S: { cpu: 1, mem: 2, disk: 20 },
+  M: { cpu: 2, mem: 4, disk: 40 },
+  L: { cpu: 4, mem: 8, disk: 80 },
+  XL: { cpu: 8, mem: 16, disk: 140 },
+};
+
+let WZ: WizardState | null = null;
+
+export function vCreate(): void {
+  let pre: string | null = null;
+  try {
+    pre = sessionStorage.getItem("vm_iso_preset");
+    sessionStorage.removeItem("vm_iso_preset");
+  } catch {
+    /* storage unavailable */
+  }
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], preset: "M" };
+  paintWizard();
+  fetchISOs().then((list) => {
+    if (!WZ) return;
+    WZ.isos = list;
+    if (!WZ.iso && list.length) WZ.iso = list[0].path;
+    paintWizard();
+  });
+}
+
+function paintWizard(): void {
+  if (!WZ) return;
+  const s = WZ.step;
+  const titles = [t("w_s1"), t("w_s2"), t("w_s3")];
+  const steps = titles
+    .map((tt, i) => {
+      const n = i + 1;
+      const cls = n < s ? "done" : n === s ? "cur" : "";
+      return '<div class="step ' + cls + '"><span class="n">' + (n < s ? "✓" : n) + "</span>" + tt + "</div>";
+    })
+    .join("");
+  let body = "";
+  if (s === 1) {
+    body =
+      '<div class="card-c" style="display:grid;gap:14px">' +
+      '<div><label class="lbl">' +
+      t("w_name") +
+      '</label><input id="w-name" class="inp mono" pattern="[a-zA-Z0-9._-]+" placeholder="win10" value="' +
+      esc(WZ.name) +
+      '">' +
+      '<p class="card-d">' +
+      t("w_name_hint") +
+      "</p></div>" +
+      '<div><label class="lbl">' +
+      t("w_preset") +
+      '</label><div class="presets">' +
+      Object.keys(PRESETS)
+        .map(
+          (k) =>
+            '<button type="button" class="preset' +
+            (WZ && WZ.preset === k ? " on" : "") +
+            '" data-p="' +
+            k +
+            '">' +
+            k +
+            ' <span class="mono" style="opacity:.7">' +
+            PRESETS[k].cpu +
+            "c · " +
+            PRESETS[k].mem +
+            "G · " +
+            PRESETS[k].disk +
+            "G</span></button>"
+        )
+        .join("") +
+      "</div></div></div>";
+  }
+  if (s === 2 && WZ) {
+    const opts = WZ.isos.length
+      ? WZ.isos
+          .map(
+            (f) =>
+              '<option value="' +
+              esc(f.path) +
+              '"' +
+              (WZ && WZ.iso === f.path ? " selected" : "") +
+              ">" +
+              esc(shortIsoName(f.path)) +
+              " - " +
+              esc(f.path) +
+              " (" +
+              fmtB(f.size) +
+              ")</option>"
+          )
+          .join("")
+      : '<option value="">—</option>';
+    body =
+      '<div class="card-c" style="display:grid;gap:14px">' +
+      "<div><label class=\"lbl\">" +
+      t("w_iso") +
+      '</label><div style="display:flex;gap:8px">' +
+      '<select id="w-iso" class="inp mono" style="flex:1">' +
+      opts +
+      "</select>" +
+      '<button type="button" class="btn btn-outline btn-icon" id="w-rescan" title="' +
+      t("w_rescan") +
+      '">' +
+      ic("refresh-cw") +
+      "</button></div></div>" +
+      '<div><label class="lbl">' +
+      t("w_manual") +
+      '</label><input id="w-iso-man" class="inp mono" placeholder="' +
+      t("w_manual_ph") +
+      '" value="' +
+      esc(WZ.isoManual || "") +
+      '"></div></div>';
+  }
+  if (s === 3 && WZ) {
+    body =
+      '<div class="card-c" style="display:grid;gap:6px">' +
+      sliderRow("w-cpu", t("w_cpu"), "cpu", 1, 16, 1, WZ.cpu, "") +
+      sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " GiB") +
+      sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " Go") +
+      '<div class="recap" style="margin-top:10px">' +
+      '<div><b class="mono">' +
+      esc(WZ.name) +
+      '</b> <span style="color:var(--faint)">· ' +
+      WZ.cpu +
+      " vCPU · " +
+      WZ.mem +
+      " GiB · " +
+      WZ.disk +
+      " Go</span></div>" +
+      '<div class="mono" style="font-size:12px;color:var(--mut)">' +
+      esc(WZ.iso) +
+      "</div>" +
+      "</div></div>";
+  }
+  view(
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+      ic("plus") +
+      t("w_new") +
+      "</h2></div>" +
+      '<div class="card-c"><div class="steps">' +
+      steps +
+      "</div></div>" +
+      body +
+      '<div class="card-f" style="justify-content:space-between">' +
+      '<button class="btn btn-ghost" id="w-back"' +
+      (s === 1 ? " disabled" : "") +
+      ">" +
+      ic("arrow-left") +
+      t("w_back") +
+      "</button>" +
+      (s < 3
+        ? '<button class="btn btn-default" id="w-next">' + t("w_next") + ic("chevron-right") + "</button>"
+        : '<button class="btn btn-default" id="w-go">' + ic("check") + t("w_go") + "</button>") +
+      "</div></div>"
+  );
+  if (s === 1) {
+    document.querySelectorAll(".preset").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (!WZ) return;
+        const p = PRESETS[b.getAttribute("data-p") || "M"];
+        WZ.preset = b.getAttribute("data-p") || "M";
+        WZ.cpu = p.cpu;
+        WZ.mem = p.mem;
+        WZ.disk = p.disk;
+        paintWizard();
+      });
+    });
+    document.getElementById("w-next")?.addEventListener("click", () => {
+      if (!WZ) return;
+      const n = input("w-name").value.trim();
+      if (!/^[a-zA-Z0-9._-]+$/.test(n)) {
+        toast(t("w_bad_name"), t("msg_invalid_name"), false);
+        return;
+      }
+      WZ.name = n;
+      WZ.step = 2;
+      paintWizard();
+    });
+  }
+  if (s === 2) {
+    document.getElementById("w-rescan")?.addEventListener("click", () => {
+      fetchISOs().then((l) => {
+        if (!WZ) return;
+        WZ.isos = l;
+        if (l.length && !WZ.iso) WZ.iso = l[0].path;
+        paintWizard();
+        toast(l.length + " " + t("w_iso_found"));
+      });
+    });
+    document.getElementById("w-back")?.addEventListener("click", () => {
+      if (!WZ) return;
+      WZ.iso = input("w-iso").value || WZ.iso;
+      WZ.isoManual = input("w-iso-man").value;
+      WZ.step = 1;
+      paintWizard();
+    });
+    document.getElementById("w-next")?.addEventListener("click", () => {
+      if (!WZ) return;
+      const man = input("w-iso-man").value.trim();
+      WZ.iso = man || input("w-iso").value;
+      WZ.isoManual = man;
+      if (!WZ.iso) {
+        toast(t("w_need_iso"), t("w_need_iso_d"), false);
+        return;
+      }
+      WZ.step = 3;
+      paintWizard();
+    });
+  }
+  if (s === 3) {
+    bindSlider("w-cpu", (v) => {
+      if (WZ) WZ.cpu = v;
+    });
+    bindSlider("w-mem", (v) => {
+      if (WZ) WZ.mem = v;
+    });
+    bindSlider("w-disk", (v) => {
+      if (WZ) WZ.disk = v;
+    });
+    document.getElementById("w-back")?.addEventListener("click", () => {
+      if (!WZ) return;
+      WZ.step = 2;
+      paintWizard();
+    });
+    document.getElementById("w-go")?.addEventListener("click", doCreate);
+  }
+}
+
+function shortIsoName(p: string): string {
+  const i = p.lastIndexOf("/");
+  return i === -1 ? p : p.slice(i + 1);
+}
+
+function sliderRow(id: string, lbl: string, icon: string, min: number, max: number, step: number, val: number, unit: string): string {
+  return (
+    '<div class="sliderow"><span style="display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px">' +
+    ic(icon) +
+    lbl +
+    '</span><input type="range" id="' +
+    id +
+    '" min="' +
+    min +
+    '" max="' +
+    max +
+    '" step="' +
+    step +
+    '" value="' +
+    val +
+    '"><output id="' +
+    id +
+    '-o">' +
+    val +
+    unit +
+    "</output></div>"
+  );
+}
+
+function bindSlider(id: string, set: (v: number) => void): void {
+  const el = document.getElementById(id) as HTMLInputElement | null;
+  if (!el) return;
+  const unit = id === "w-cpu" ? "" : id === "w-mem" ? " GiB" : " GB";
+  el.addEventListener("input", () => {
+    const o = document.getElementById(id + "-o");
+    if (o) o.textContent = el.value + unit;
+    set(Number(el.value));
+  });
+}
+
+async function doCreate(): Promise<void> {
+  if (!WZ) return;
+  const btn = document.getElementById("w-go") as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t("w_creating");
+  }
+  try {
+    const j = (await api("/api/vms", {
+      method: "POST",
+      body: JSON.stringify({ name: WZ.name, iso: WZ.iso, diskSize: String(WZ.disk) + "G", memory: String(WZ.mem) + "G", cpu: WZ.cpu }),
+    })) as { message: string };
+    toast(j.message);
+    logA("create " + WZ.name);
+    go("#/vm/" + encodeURIComponent(WZ.name));
+  } catch (e) {
+    toast(t("msg_create_fail"), e instanceof Error ? e.message : String(e), false);
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = ic("check") + t("w_go");
+    }
+  }
+}
