@@ -71,8 +71,11 @@ table.tbl tr:hover td{background:var(--hover)}
 .snaprow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border-soft);font-size:13px}
 .snaprow:first-of-type{border-top:0}
 .isorow-card{display:flex;align-items:center;gap:14px;padding:15px 18px}
-.isorow-card .tile{width:40px;height:40px;flex:none;border-radius:11px;background:var(--hover2);display:grid;place-items:center}
-.isorow-card .tile .ic{width:20px;height:20px;color:var(--mut)}
+/* Icon/logo tile: global centering (gallery AND catalog). */
+.tile{display:grid;place-items:center;flex:none;border-radius:11px;overflow:hidden}
+.tile .ic{width:50%;height:50%}
+.isorow-card .tile{width:40px;height:40px;border-radius:11px;background:var(--hover2)}
+.isorow-card .tile .ic{color:var(--mut)}
 .isorow-card .grow{flex:1;min-width:0}
 .isorow-card b{display:block;font-size:14px}
 .isorow-card code{display:block;font-size:11.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
