@@ -24,6 +24,11 @@ export function vSettings(): void {
       t("set_lang_d") +
       '</p></div><div class="seg"><button id="lg-fr">FR</button><button id="lg-en">EN</button></div></div>' +
       '<div class="setrow"><div class="grow"><b>' +
+      t("set_version") +
+      "</b><p>" +
+      t("set_version_d") +
+      '</p></div><span class="badge mono" id="set-version">…</span></div>' +
+      '<div class="setrow"><div class="grow"><b>' +
       t("set_endpoint") +
       '</b><p class="mono">' +
       esc(location.origin) +
@@ -85,4 +90,15 @@ export function vSettings(): void {
     en.classList.toggle("on", l === "en");
     en.addEventListener("click", () => setLang("en"));
   }
+  fetch("/health")
+    .then((r) => r.json())
+    .then((h: unknown) => {
+      const el = document.getElementById("set-version");
+      const v = (h as { version?: string })?.version;
+      if (el) el.textContent = typeof v === "string" && v ? v : "?";
+    })
+    .catch(() => {
+      const el = document.getElementById("set-version");
+      if (el) el.textContent = "?";
+    });
 }

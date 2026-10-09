@@ -87,6 +87,14 @@ function remoteHost(): string | null {
 const NAME_RE = /^[a-zA-Z0-9._-]+$/;
 const ACTIONS = new Set(["start", "shutdown", "reboot", "destroy", "suspend", "resume", "autostart", "noautostart"]);
 
+// Displayed version (settings) to check what is really running.
+let APP_VERSION = "dev";
+try {
+  APP_VERSION = (JSON.parse(readFileSync(import.meta.dir + "/package.json", "utf8")) as { version?: string }).version ?? "dev";
+} catch {
+  /* dev local */
+}
+
 // ---------- API key ----------
 function loadApiKey(): string {
   const fromEnv = (process.env.VM_API_KEY ?? "").trim();
@@ -686,7 +694,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       return new Response(f, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
     if (p === "/health") {
-      return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
+      return Response.json({ ok: true, version: APP_VERSION, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
     }
 
     // Static noVNC files (vnc.html + core/vendor/app): public, no secret.

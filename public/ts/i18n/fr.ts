@@ -143,6 +143,8 @@ export const fr: Dict = {
   set_console: "Console",
   set_console_off: "Disabled (empty NOVNC_DIR)",
   set_console_on: "VNC + SPICE enabled",
+  set_version: "Version",
+  set_version_d: "Deployed version (backend). If stuck after maj: rebuild + hard refresh.",
   set_endpoint: "Endpoint",
   set_lang: "Language",
   set_lang_d: "French or English, applied instantly.",
