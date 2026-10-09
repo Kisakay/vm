@@ -106,16 +106,41 @@ export function parseDomblklist(out: string): DiskDev[] {
   return rows;
 }
 
-export interface IsoFile { path: string; size: number }
+export interface IsoFile { path: string; size: number };
 
-// parse `ls -l --block-size=1` (regular .iso files, names with spaces OK)
+// parse `ls -l --block-size=1` (regular .iso files, names with spaces OK,
+// day/month order varies with the locale).
 export function parseLsL(out: string, dir: string): IsoFile[] {
   const rows: IsoFile[] = [];
   for (const line of out.split("\n")) {
-    const m = line.match(/^([bcdlsp-])[rwxst-]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+[\d:]+\s+(.+)$/);
+    const m = line.match(/^([bcdlsp-])[rwxst-]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+[\d:]+\s+(.+)$/);
     if (!m || m[1] !== "-") continue;
     if (!m[3].toLowerCase().endsWith(".iso")) continue;
     rows.push({ path: dir + "/" + m[3], size: Number(m[2]) });
   }
   return rows;
+}
+
+export interface Snapshot { name: string; created: string; state: string }
+
+// parse `virsh snapshot-list` (table Name / Creation Time / State)
+export function parseSnapshotList(out: string): Snapshot[] {
+  const rows: Snapshot[] = [];
+  for (const line of out.split("\n")) {
+    const m = line.match(/^\s*(\S+)\s+(.+?)\s+(\S+)\s*$/);
+    if (!m) continue;
+    if (/^name$/i.test(m[1]) || /^-+$/.test(m[1])) continue;
+    rows.push({ name: m[1], created: m[2], state: m[3] });
+  }
+  return rows;
+}
+
+// Safe ISO file name (basename, .iso, no shell characters).
+export function sanitizeIsoName(input: string): string {
+  const name = (input.split(/[\\/]/).pop() ?? "").trim();
+  if (!name.toLowerCase().endsWith(".iso")) throw new Error("the file must have the .iso extension");
+  if (name.length > 128 || name.length <= 4) throw new Error("invalid file name");
+  if (name.startsWith("-") || name.startsWith(".")) throw new Error("invalid file name");
+  if (!/^[A-Za-z0-9._+() @-]+$/.test(name)) throw new Error("invalid name (a-z, 0-9, spaces, . _ + ( ) @ -)");
+  return name;
 }

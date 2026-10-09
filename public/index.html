@@ -1,17 +1,29 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VM Manager</title>
 <style>
-:root{
-  --bg:#09090b; --card:#0e0e11; --border:#27272a; --border-soft:#1c1c1f;
+:root, [data-theme="dark"]{
+  --bg:#09090b; --bg2:#0b0b0e; --card:#0e0e11; --border:#27272a; --border-soft:#1c1c1f;
   --txt:#fafafa; --mut:#a1a1aa; --faint:#63636b;
   --primary:#fafafa; --primary-txt:#09090b;
   --danger:#dc2626; --danger-bg:#1c0d0d; --danger-bd:#4c1d1d; --danger-txt:#fca5a5;
   --ok-bg:#0a1f16; --ok-bd:#14532d; --ok-txt:#6ee7b7;
-  --sky:#7dd3fc;
+  --sky:#7dd3fc; --amber:#fcd34d;
+  --grid:#222227; --hover:#141417; --hover2:#1b1b1f;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+[data-theme="light"]{
+  --bg:#f4f4f5; --bg2:#fafafa; --card:#ffffff; --border:#e4e4e7; --border-soft:#ececee;
+  --txt:#09090b; --mut:#52525b; --faint:#a1a1aa;
+  --primary:#09090b; --primary-txt:#fafafa;
+  --danger:#dc2626; --danger-bg:#fef2f2; --danger-bd:#fecaca; --danger-txt:#b91c1c;
+  --ok-bg:#ecfdf5; --ok-bd:#a7f3d0; --ok-txt:#047857;
+  --sky:#0284c7;
+  --grid:#e9e9ec; --hover:#f4f4f5; --hover2:#e9e9ec;
+  --shadow:0 10px 30px rgba(0,0,0,.08);
 }
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:var(--txt);background:var(--bg);
@@ -19,20 +31,23 @@ body{margin:0;min-height:100vh;color:var(--txt);background:var(--bg);
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .ic{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .btn .ic{width:15px;height:15px}
-/* ---------- buttons ---------- */
+h1 .ic,h2 .ic{width:18px;height:18px}
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:var(--border);border-radius:5px;border:2px solid var(--bg)}
+/* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;
   height:36px;padding:0 16px;border-radius:8px;font-size:13.5px;font-weight:500;cursor:pointer;user-select:none;
   border:1px solid transparent;background:transparent;color:var(--txt);transition:background .15s,border-color .15s}
-.btn:focus-visible{outline:2px solid #d4d4d8;outline-offset:2px}
+.btn:focus-visible{outline:2px solid var(--mut);outline-offset:2px}
 .btn:disabled{opacity:.5;pointer-events:none}
-.btn-default{background:var(--primary);color:var(--primary-txt)} .btn-default:hover{background:#e4e4e7}
-.btn-destructive{background:var(--danger);color:#fff} .btn-destructive:hover{background:#b91c1c}
-.btn-outline{border-color:var(--border)} .btn-outline:hover{background:#18181b}
-.btn-ghost{color:var(--mut)} .btn-ghost:hover{background:#18181b;color:var(--txt)}
+.btn-default{background:var(--primary);color:var(--primary-txt)} .btn-default:hover{filter:brightness(.92)}
+.btn-destructive{background:var(--danger);color:#fff} .btn-destructive:hover{filter:brightness(.9)}
+.btn-outline{border-color:var(--border);color:var(--txt)} .btn-outline:hover{background:var(--hover)}
+.btn-secondary{background:var(--hover2);color:var(--txt)} .btn-secondary:hover{filter:brightness(1.15)}
+.btn-ghost{color:var(--mut)} .btn-ghost:hover{background:var(--hover);color:var(--txt)}
 .btn-sm{height:32px;padding:0 12px;font-size:12.5px}
 .btn-icon{width:36px;padding:0}
-/* ---------- cards / fields ---------- */
-.card{background:var(--card);border:1px solid var(--border-soft);border-radius:14px}
+/* cards / fields */
+.card{background:var(--card);border:1px solid var(--border-soft);border-radius:14px;box-shadow:var(--shadow)}
 .card-h{padding:22px 22px 0} .card-c{padding:14px 22px} .card-f{padding:0 22px 20px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .card-t{margin:0;font-size:15.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
 .card-t .ic{color:var(--mut)}
@@ -42,21 +57,22 @@ body{margin:0;min-height:100vh;color:var(--txt);background:var(--bg);
   padding:0 12px;font-size:13.5px;color:var(--txt)}
 select.inp{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 10px center;padding-right:32px}
-select.inp option{background:#131316}
-.inp::placeholder{color:var(--faint)} .inp:focus{outline:2px solid #d4d4d8;outline-offset:1px}
+select.inp option{background:var(--card);color:var(--txt)}
+.inp::placeholder{color:var(--faint)} .inp:focus{outline:2px solid var(--mut);outline-offset:1px}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#27272a}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--border)}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--primary);margin-top:-6px;border:none}
-input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#27272a}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--border)}
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--primary);border:none}
+input[type=checkbox].chk{width:16px;height:16px;accent-color:var(--primary);cursor:pointer}
 .badge{display:inline-flex;align-items:center;gap:6px;border-radius:6px;border:1px solid var(--border);
-  padding:2px 10px;font-size:12px;font-weight:600;color:var(--mut)}
+  padding:2px 10px;font-size:12px;font-weight:600;color:var(--mut);background:transparent}
 .badge-ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-txt)}
-.kbd{font-family:ui-monospace,monospace;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--mut);background:#131316}
-/* ---------- layout panel ---------- */
+.kbd{font-family:ui-monospace,monospace;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--mut);background:var(--hover)}
+/* layout */
 #app{display:none;height:100vh;overflow:hidden}
 .layout{display:flex;height:100vh}
-aside{width:236px;flex:none;border-right:1px solid var(--border-soft);display:flex;flex-direction:column;padding:16px 12px;gap:2px;background:#0b0b0e}
+aside{width:238px;flex:none;border-right:1px solid var(--border-soft);display:flex;flex-direction:column;padding:16px 12px;gap:2px;background:var(--bg2)}
 .brandrow{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
 .logo{width:32px;height:32px;border-radius:9px;background:var(--primary);color:var(--primary-txt);display:grid;place-items:center;flex:none}
 .logo .ic{width:17px;height:17px}
@@ -64,23 +80,24 @@ aside{width:236px;flex:none;border-right:1px solid var(--border-soft);display:fl
 .navlbl{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:10px 10px 4px}
 .navitem{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:var(--mut);text-decoration:none;font-size:13.5px;font-weight:500}
 .navitem .ic{width:16px;height:16px}
-.navitem:hover{background:#141417;color:var(--txt)}
-.navitem.active{background:#1b1b1f;color:var(--txt)}
+.navitem:hover{background:var(--hover);color:var(--txt)}
+.navitem.active{background:var(--hover2);color:var(--txt)}
 .sidefoot{margin-top:auto;display:grid;gap:8px}
 .main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
-.topbar{height:57px;flex:none;border-bottom:1px solid var(--border-soft);display:flex;align-items:center;gap:10px;padding:0 22px;background:rgba(9,9,11,.85);backdrop-filter:blur(10px)}
+.topbar{height:57px;flex:none;border-bottom:1px solid var(--border-soft);display:flex;align-items:center;gap:10px;padding:0 22px;background:var(--bg);opacity:.92}
 .topbar h1{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em}
 .palbtn{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border);
   background:transparent;color:var(--faint);font-size:13px;cursor:pointer;min-width:200px}
-.palbtn:hover{border-color:#3f3f46;color:var(--mut)}
-#view{flex:1;overflow-y:auto;padding:24px 22px 70px}
+.palbtn:hover{border-color:var(--mut);color:var(--mut)}
+#view{flex:1;overflow-y:auto;padding:24px 22px 90px;animation:vin .18s ease-out}
+@keyframes vin{from{opacity:0;transform:translateY(5px)}}
 .viewwrap{max-width:1080px;margin:auto;display:grid;gap:18px}
 @media(max-width:820px){
   .layout{flex-direction:column}
   aside{width:auto;flex-direction:row;align-items:center;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border-soft);padding:8px 10px}
   .brandrow{padding:0 8px 0 0}.navlbl,.sidefoot{display:none}.navitem{white-space:nowrap}
 }
-/* ---------- dashboard ---------- */
+/* dashboard */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
 .stat{display:flex;align-items:center;gap:13px;padding:15px 17px}
@@ -95,58 +112,93 @@ aside{width:236px;flex:none;border-right:1px solid var(--border-soft);display:fl
 .actrow time{margin-left:auto;font-size:11.5px;color:var(--faint);flex:none}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border-soft);font-size:13px}
 .kv:first-of-type{border-top:0} .kv span{color:var(--mut)}
-/* ---------- machines ---------- */
+.bar{height:8px;border-radius:4px;background:var(--hover2);overflow:hidden;margin-top:6px}
+.bar>i{display:block;height:100%;border-radius:4px;background:var(--ok-txt);transition:width .5s}
+.bar.warn>i{background:var(--amber)} .bar.crit>i{background:var(--danger)}
+/* machines */
 .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.toolbar .search{position:relative;flex:1;min-width:180px}
+.toolbar .search{position:relative;flex:1;min-width:170px}
 .toolbar .search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
 .toolbar .search .inp{padding-left:32px}
+.seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--faint);padding:7px 11px;cursor:pointer;display:grid;place-items:center}
+.seg button.on{background:var(--hover2);color:var(--txt)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
-.vmcard{cursor:pointer;transition:border-color .15s} .vmcard:hover{border-color:#3f3f46}
-.spec{display:flex;align-items:center;gap:9px;font-size:13.5px;color:#d4d4d8;padding:3px 0}
+.vmcard{cursor:pointer;transition:border-color .15s} .vmcard:hover{border-color:var(--mut)}
+.vmcard.sel{border-color:var(--primary)}
+.spec{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--txt);opacity:.85;padding:3px 0}
 .spec .ic{color:var(--faint)} .spec b{font-weight:600} .spec small{color:var(--mut);font-size:12px}
+table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+table.tbl th{text-align:left;color:var(--faint);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;
+  padding:10px;border-bottom:1px solid var(--border-soft);white-space:nowrap}
+table.tbl th.sortable{cursor:pointer;user-select:none} table.tbl th.sortable:hover{color:var(--txt)}
+table.tbl td{padding:11px 10px;border-bottom:1px solid var(--border-soft);vertical-align:middle}
+table.tbl tr:last-child td{border-bottom:0}
+table.tbl tr:hover td{background:var(--hover)}
+#bulkbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:55;display:none;align-items:center;gap:10px;
+  background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow)}
+#bulkbar.show{display:flex}
 .empty{grid-column:1/-1;text-align:center;padding:42px 20px;color:var(--mut);font-size:13.5px}
-/* ---------- wizard ---------- */
+/* wizard */
 .steps{display:flex;gap:0;margin-bottom:4px}
 .step{flex:1;display:flex;align-items:center;gap:9px;padding:10px 4px;font-size:13px;color:var(--faint);font-weight:600;border-bottom:2px solid var(--border-soft)}
 .step .n{width:22px;height:22px;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;font-size:11.5px;flex:none}
-.step.done{color:var(--mut)} .step.done .n{background:#1b1b1f;border-color:#3f3f46}
+.step.done{color:var(--mut)} .step.done .n{background:var(--hover2)}
 .step.cur{color:var(--txt);border-color:var(--primary)} .step.cur .n{background:var(--primary);color:var(--primary-txt);border-color:var(--primary)}
 .presets{display:flex;gap:8px;flex-wrap:wrap}
 .preset{border:1px solid var(--border);border-radius:9px;padding:8px 14px;font-size:12.5px;cursor:pointer;color:var(--mut);background:none}
-.preset:hover{border-color:#52525b;color:var(--txt)} .preset.on{border-color:var(--primary);color:var(--txt);background:#18181b}
+.preset:hover{color:var(--txt)} .preset.on{border-color:var(--primary);color:var(--txt);background:var(--hover)}
 .sliderow{display:grid;grid-template-columns:130px 1fr 90px;gap:12px;align-items:center;padding:8px 0}
 .sliderow output{font-family:ui-monospace,monospace;font-size:13px;text-align:right}
-.recap{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px;display:grid;gap:6px;background:#0b0b0e}
-/* ---------- detail ---------- */
+.recap{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px;display:grid;gap:6px;background:var(--bg2)}
+/* detail */
 .backlink{display:inline-flex;align-items:center;gap:7px;color:var(--mut);background:none;border:0;cursor:pointer;font-size:13px;padding:4px 0}
 .backlink:hover{color:var(--txt)}
 .dhead{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .dhead .grow{flex:1;min-width:200px}
 .dhead h2{margin:0;font-size:21px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
 .dhead h2 .ic{color:var(--mut);width:22px;height:22px}
-table.tbl{width:100%;border-collapse:collapse;font-size:13px}
-table.tbl th{text-align:left;color:var(--faint);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--border-soft)}
-table.tbl td{padding:8px 10px;border-bottom:1px solid var(--border-soft);overflow-wrap:anywhere}
-table.tbl tr:last-child td{border-bottom:0}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:640px){.charts{grid-template-columns:1fr}}
-.chart{border:1px solid var(--border-soft);border-radius:10px;padding:12px 14px 8px;background:#0b0b0e}
-.chart .chead{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);margin-bottom:2px}
-.chart .cval{font-size:19px;font-weight:650;letter-spacing:-.01em}
+.chart{border:1px solid var(--border-soft);border-radius:10px;padding:13px 15px 9px;background:var(--bg2)}
+.chart .chead{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}
+.chart .cval{font-size:21px;font-weight:650;letter-spacing:-.01em;margin:1px 0 4px}
 .chart .cval small{font-size:11.5px;color:var(--faint);font-weight:500}
-.chart svg{display:block;width:100%;height:86px}
-.legend{display:flex;gap:12px;font-size:11.5px;color:var(--mut);margin-top:2px}
+.chart svg{display:block;width:100%;height:118px}
+.chart .xlab{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:1px}
+.legend{display:flex;gap:12px;font-size:11.5px;color:var(--mut);margin-top:3px}
 .dotk{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
 .cfgrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);flex-wrap:wrap}
 .cfgrow .inp{height:30px;width:76px;padding:0 8px;font-size:12.5px}
-/* ---------- ISO ---------- */
+.snaprow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border-soft);font-size:13px}
+.snaprow:first-of-type{border-top:0}
+/* ISO + upload */
 .isorow-card{display:flex;align-items:center;gap:14px;padding:15px 18px}
-.isorow-card .tile{width:40px;height:40px;flex:none;border-radius:11px;background:#18181b;display:grid;place-items:center}
+.isorow-card .tile{width:40px;height:40px;flex:none;border-radius:11px;background:var(--hover2);display:grid;place-items:center}
 .isorow-card .tile .ic{width:20px;height:20px;color:var(--mut)}
 .isorow-card .grow{flex:1;min-width:0}
 .isorow-card b{display:block;font-size:14px}
 .isorow-card code{display:block;font-size:11.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* ---------- login ---------- */
+.drop{border:1.5px dashed var(--border);border-radius:12px;padding:26px;text-align:center;cursor:pointer;transition:.15s;color:var(--mut)}
+.drop:hover,.drop.over{border-color:var(--primary);color:var(--txt);background:var(--hover)}
+.drop .ic{width:26px;height:26px;margin-bottom:6px}
+.prog{height:8px;border-radius:4px;background:var(--hover2);overflow:hidden;margin-top:12px;display:none}
+.prog>i{display:block;height:100%;background:var(--primary);width:0%}
+.hint{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;color:var(--mut);background:var(--bg2);
+  border:1px solid var(--border-soft);border-radius:10px;padding:11px 13px;margin-top:12px}
+.hint .ic{width:15px;height:15px;margin-top:2px;flex:none}
+/* roadmap / settings */
+.rmsec{margin-bottom:6px}
+.rmitem{display:flex;gap:12px;padding:12px 2px;border-top:1px solid var(--border-soft)}
+.rmitem:first-of-type{border-top:0}
+.rmitem .ric{width:30px;height:30px;flex:none;border-radius:9px;display:grid;place-items:center;border:1px solid var(--border)}
+.rmitem.done .ric{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-txt)}
+.rmitem.next .ric{background:var(--hover2);color:var(--sky)}
+.rmitem.later .ric{color:var(--faint)}
+.rmitem b{display:block;font-size:13.5px} .rmitem p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
+.setrow{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--border-soft)}
+.setrow:first-of-type{border-top:0} .setrow .grow{flex:1} .setrow b{display:block;font-size:13.5px} .setrow p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
+/* login */
 #login{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:var(--bg)}
 .login-card{width:400px;max-width:100%;padding:34px 32px 26px;text-align:center}
 .login-card .logo{width:48px;height:48px;border-radius:14px;margin:0 auto 2px;font-size:24px} .login-card .logo .ic{width:24px;height:24px}
@@ -155,7 +207,7 @@ table.tbl tr:last-child td{border-bottom:0}
 .keywrap{position:relative;text-align:left} .keywrap .ic.lead{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
 .keywrap .inp{padding-left:34px;padding-right:42px}
 .show{position:absolute;right:5px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--faint);
-  cursor:pointer;padding:6px;border-radius:7px;display:grid;place-items:center} .show:hover{color:var(--txt);background:#1c1c1f}
+  cursor:pointer;padding:6px;border-radius:7px;display:grid;place-items:center} .show:hover{color:var(--txt);background:var(--hover)}
 .err{display:none;align-items:center;gap:8px;margin-top:12px;border:1px solid var(--danger-bd);background:var(--danger-bg);
   color:var(--danger-txt);font-size:13px;border-radius:8px;padding:10px 12px;text-align:left}
 .err.show{display:flex}
@@ -164,24 +216,27 @@ table.tbl tr:last-child td{border-bottom:0}
   border-top:1px solid var(--border-soft);font-size:12px;color:var(--faint)}
 #login.shake .login-card{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
-/* ---------- divers ---------- */
 dialog{border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--txt);padding:0;width:400px;max-width:92vw}
-dialog::backdrop{background:rgba(0,0,0,.75)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+[data-theme="light"] dialog::backdrop{background:rgba(0,0,0,.35)}
 #toasts{position:fixed;bottom:16px;right:16px;z-index:60;display:grid;gap:8px;justify-items:end}
 .toast{pointer-events:auto;width:360px;max-width:92vw;border-radius:12px;border:1px solid var(--border);
-  background:#131316;padding:13px 15px;font-size:13.5px;display:flex;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.5);
+  background:var(--card);padding:13px 15px;font-size:13.5px;display:flex;gap:10px;box-shadow:var(--shadow);
   animation:tin .22s ease-out}
 .toast.ok{border-color:var(--ok-bd)} .toast.err{border-color:var(--danger-bd)}
 .toast .ic{width:16px;height:16px;margin-top:2px;flex:none} .toast.ok .ic{color:var(--ok-txt)} .toast.err .ic{color:var(--danger-txt)}
 .toast small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-word}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
-.skel{border-radius:8px;background:#1b1b1f;animation:pulse 1.4s ease-in-out infinite}
+.skel{border-radius:8px;background:var(--hover2);animation:pulse 1.4s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.45}}
+#bulkbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:55;display:none;align-items:center;gap:10px;
+  background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:13px}
+#bulkbar.show{display:flex}
 #palette{position:fixed;inset:0;z-index:70;display:none}
 #palette.open{display:block}
 #palette .scrim{position:absolute;inset:0;background:rgba(0,0,0,.6)}
-#palette .box{position:relative;max-width:560px;margin:12vh auto 0;background:#101013;border:1px solid var(--border);
-  border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+#palette .box{position:relative;max-width:560px;margin:12vh auto 0;background:var(--card);border:1px solid var(--border);
+  border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
 #palette input{width:100%;background:none;border:0;border-bottom:1px solid var(--border-soft);padding:15px 18px 15px 44px;
   font-size:14.5px;color:var(--txt)} #palette input:focus{outline:none}
 #palette .pic{position:absolute;left:16px;top:17px;color:var(--faint)}
@@ -189,7 +244,7 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
 .palitem{display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:9px;cursor:pointer;font-size:13.5px;color:var(--mut)}
 .palitem .ic{width:16px;height:16px}
 .palitem small{margin-left:auto;color:var(--faint);font-size:11.5px}
-.palitem.sel{background:#1c1c20;color:var(--txt)}
+.palitem.sel{background:var(--hover2);color:var(--txt)}
 </style>
 </head>
 <body>
@@ -203,6 +258,8 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <path d="M19 12H5" /></symbol>
 <symbol id="i-ban" viewBox="0 0 24 24"><path d="M4.929 4.929 19.07 19.071" />
   <circle cx="12" cy="12" r="10" /></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" />
+  <circle cx="12" cy="13" r="3" /></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
 <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 6v6l4 2" />
@@ -231,6 +288,9 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <path d="m2 2 20 20" /></symbol>
 <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
   <circle cx="12" cy="12" r="3" /></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" /></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4" />
+  <path d="M3.34 19a10 10 0 1 1 17.32 0" /></symbol>
 <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" />
   <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
   <path d="M2 12h20" /></symbol>
@@ -246,6 +306,16 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <rect width="7" height="5" x="14" y="3" rx="1" />
   <rect width="7" height="9" x="14" y="12" rx="1" />
   <rect width="7" height="5" x="3" y="16" rx="1" /></symbol>
+<symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" />
+  <rect width="7" height="7" x="14" y="3" rx="1" />
+  <rect width="7" height="7" x="14" y="14" rx="1" />
+  <rect width="7" height="7" x="3" y="14" rx="1" /></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h.01" />
+  <path d="M3 12h.01" />
+  <path d="M3 19h.01" />
+  <path d="M8 5h13" />
+  <path d="M8 12h13" />
+  <path d="M8 19h13" /></symbol>
 <symbol id="i-log-out" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5" />
   <path d="M21 12H9" />
   <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
@@ -258,9 +328,13 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <path d="M12 11V9" />
   <path d="M2 15h20" />
   <path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.837V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.837Z" /></symbol>
+<symbol id="i-milestone" viewBox="0 0 24 24"><path d="M12 13v8" />
+  <path d="M12 3v3" />
+  <path d="M4 6a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h13a2 2 0 0 0 1.152-.365l3.424-2.317a1 1 0 0 0 0-1.635l-3.424-2.318A2 2 0 0 0 17 6z" /></symbol>
 <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2" />
   <line x1="8" x2="16" y1="21" y2="21" />
   <line x1="12" x2="12" y1="17" y2="21" /></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" />
   <path d="M12 5v14" /></symbol>
@@ -270,6 +344,10 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <path d="M21 3v5h-5" />
   <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
   <path d="M8 16H3v5" /></symbol>
+<symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
+  <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" />
+  <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
+  <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" /></symbol>
 <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
   <path d="M3 3v5h5" /></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" />
@@ -282,6 +360,15 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <circle cx="12" cy="12" r="3" /></symbol>
 <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
   <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" />
+  <path d="M12 2v2" />
+  <path d="M12 20v2" />
+  <path d="m4.93 4.93 1.41 1.41" />
+  <path d="m17.66 17.66 1.41 1.41" />
+  <path d="M2 12h2" />
+  <path d="M20 12h2" />
+  <path d="m6.34 17.66-1.41 1.41" />
+  <path d="m19.07 4.93-1.41 1.41" /></symbol>
 <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8" />
   <path d="m4 17 6-6-6-6" /></symbol>
 <symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" />
@@ -289,6 +376,9 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
   <path d="M3 6h18" />
   <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12" />
+  <path d="m17 8-5-5-5 5" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" />
   <path d="m6 6 12 12" /></symbol>
 <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
@@ -324,6 +414,9 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
     <a class="navitem" href="#/machines" data-nav="machines"><svg class="ic"><use href="#i-monitor"/></svg>Machines</a>
     <a class="navitem" href="#/create" data-nav="create"><svg class="ic"><use href="#i-plus"/></svg>Create</a>
     <a class="navitem" href="#/isos" data-nav="isos"><svg class="ic"><use href="#i-disc-3"/></svg>Images ISO</a>
+    <div class="navlbl">Tracking</div>
+    <a class="navitem" href="#/roadmap" data-nav="roadmap"><svg class="ic"><use href="#i-milestone"/></svg>Roadmap</a>
+    <a class="navitem" href="#/settings" data-nav="settings"><svg class="ic"><use href="#i-settings"/></svg>Settings</a>
     <div class="sidefoot">
       <span class="badge" style="justify-content:flex-start"><span id="env-ic" style="display:inline-flex"><svg class="ic"><use href="#i-laptop"/></svg></span><span id="env-text">…</span></span>
       <a class="navitem" href="#" onclick="changeKey();return false;"><svg class="ic"><use href="#i-key-round"/></svg>Change key</a>
@@ -335,15 +428,23 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
       <h1 id="view-title">Dashboard</h1>
       <span style="flex:1"></span>
       <button class="palbtn" onclick="openPalette()"><svg class="ic"><use href="#i-search"/></svg><span style="flex:1;text-align:left">Search…</span><span class="kbd">⌘K</span></button>
+      <button class="btn btn-outline btn-icon" onclick="toggleTheme()" title="Light/dark theme" id="theme-btn"><svg class="ic"><use href="#i-sun"/></svg></button>
       <button class="btn btn-outline btn-icon" onclick="refresh()" title="Refresh"><svg class="ic"><use href="#i-refresh-cw"/></svg></button>
     </div>
     <div id="view"><div class="viewwrap" id="view-inner"></div></div>
   </div>
 </div></div>
 
+<div id="bulkbar"><b id="bulk-n">0</b><span style="color:var(--mut)">selected</span>
+  <button class="btn btn-default btn-sm" id="bulk-start">Start</button>
+  <button class="btn btn-outline btn-sm" id="bulk-stop">Shut down</button>
+  <button class="btn btn-destructive btn-sm" id="bulk-del">Delete</button>
+  <button class="btn btn-ghost btn-sm" id="bulk-clear">✕</button>
+</div>
+
 <dialog id="del-dialog">
   <div class="card-h"><h2 class="card-t"><svg class="ic" style="color:var(--danger-txt)"><use href="#i-trash-2"/></svg>Delete <span id="del-name" class="mono"></span> ?</h2>
-    <p class="card-d">The machine will be forcibly stopped, its definition and its disk deleted.</p></div>
+    <p class="card-d" id="del-desc">The machine will be forcibly stopped, its definition and its disk deleted.</p></div>
   <div class="card-f" style="justify-content:flex-end;padding-top:18px">
     <button class="btn btn-outline" onclick="document.getElementById('del-dialog').close()">Cancel</button>
     <button class="btn btn-destructive" id="del-confirm"><svg class="ic"><use href="#i-trash-2"/></svg>Delete</button>
@@ -366,16 +467,32 @@ var ISO_CACHE = [];
 var DETAIL = null;
 var HIST_N = 90;
 var LIST_TIMER = null;
+var HOST_TIMER = null;
 var ENV_INFO = { mode: "?", host: null, console: false };
+var SELECT = {};
+var MACH_Q = "";
+var MACH_VIEW = "grid";
+var MACH_SORT = { key: "name", dir: 1 };
+try{
+  MACH_VIEW = localStorage.getItem('vm_view') || 'grid';
+  if (MACH_VIEW !== 'grid' && MACH_VIEW !== 'table') MACH_VIEW = 'grid';
+}catch(e){}
 function $(s){ return document.querySelector(s); }
 function $all(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); }
 function getKey(){ return sessionStorage.getItem('vm_key') || ''; }
 function ic(n){ return '<svg class="ic"><use href="#i-' + n + '"/></svg>'; }
 function esc(s){ return String(s===undefined||s===null?'':s).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function mib(v){ return Math.round(v/1024); }
-function fmtSize(b){ if(!b&&b!==0) return '–'; if(b<1024) return b+' o'; var u=['o','Ko','Mo','Go','To'],i=0; while(b>=1024&&i<4){b/=1024;i++;} return (Math.round(b*10)/10)+' '+u[i]; }
+function fmtSize(b){ if(b===undefined||b===null) return '–'; if(b<1024) return b+' o'; var u=['o','Ko','Mo','Go','To'],i=0; while(b>=1024&&i<4){b/=1024;i++;} return (Math.round(b*10)/10)+' '+u[i]; }
 function fmtAgo(t){ var s=Math.max(1,Math.round((Date.now()-t)/1000)); if(s<60) return 'il y a '+s+'s'; var m=Math.round(s/60); if(m<60) return 'il y a '+m+' min'; return 'il y a '+Math.round(m/60)+' h'; }
+function fmtDur(s){ s=Math.round(s); if(s<90) return s+'s'; var m=Math.round(s/60); if(m<90) return m+' min'; return Math.round(m/60)+' h'; }
 function osIcon(f){ return f==='windows' ? 'app-window' : (f==='linux' ? 'terminal' : 'monitor'); }
+/* ---------- theme ---------- */
+function theme(){ try{ return localStorage.getItem('vm_theme') || 'dark'; }catch(e){ return 'dark'; } }
+function setTheme(t){ document.documentElement.dataset.theme=t; try{ localStorage.setItem('vm_theme',t); }catch(e){}
+  var b=$('#theme-btn'); if(b) b.innerHTML=ic(t==='dark'?'sun':'moon'); }
+function toggleTheme(){ setTheme(theme()==='dark'?'light':'dark'); }
+setTheme(theme());
 /* ---------- api ---------- */
 async function api(path, opts){
   opts = opts || {};
@@ -425,27 +542,28 @@ async function doLogin(e){
   return false;
 }
 function logout(){ sessionStorage.removeItem('vm_key'); location.reload(); }
-function changeKey(){ sessionStorage.removeItem('vm_key'); $('#app').style.display='none'; $('#login').style.display='grid'; $('#key').value=''; $('#key').focus(); }
+function changeKey(){ sessionStorage.removeItem('vm_key'); stopAll(); $('#app').style.display='none'; $('#login').style.display='grid'; $('#key').value=''; $('#key').focus(); }
 function enterApp(){
   $('#login').style.display='none'; $('#app').style.display='block';
-  document.title='VM Manager';
+  setTheme(theme()); document.title='VM Manager';
   if(!location.hash) location.hash='#/dashboard';
   route();
 }
 /* ---------- router ---------- */
-var TITLES={dashboard:'Dashboard',machines:'Machines',create:'Create a machine',isos:'ISO images',vm:'Machine'};
+var TITLES={dashboard:'Dashboard',machines:'Machines',create:'Create a machine',isos:'ISO images',roadmap:'Roadmap',settings:'Settings',vm:'Machine'};
 function parseHash(){
   var h=(location.hash||'#/dashboard').replace(/^#\/?/,'');
   var parts=h.split('/');
   return { name:parts[0]||'dashboard', param:parts[1] ? decodeURIComponent(parts.slice(1).join('/')) : null };
 }
+function stopAll(){ stopDetail(); stopListTimer(); stopHostTimer(); }
 function route(){
-  stopDetail(); stopListTimer();
+  stopAll();
   var r=parseHash();
   if(!TITLES[r.name]){ location.hash='#/dashboard'; return; }
   $all('.navitem[data-nav]').forEach(function(a){ a.classList.toggle('active', a.getAttribute('data-nav')===r.name || (r.name==='vm'&&a.getAttribute('data-nav')==='machines')); });
   if(r.name==='vm'){ $('#view-title').textContent= r.param||'Machine'; vDetail(r.param); }
-  else { $('#view-title').textContent=TITLES[r.name]; ({dashboard:vDashboard,machines:vMachines,create:vCreate,isos:vIsos})[r.name](); }
+  else { $('#view-title').textContent=TITLES[r.name]; ({dashboard:vDashboard,machines:vMachines,create:vCreate,isos:vIsos,roadmap:vRoadmap,settings:vSettings})[r.name](); }
   document.title=(r.name==='vm'?(r.param||'VM'):TITLES[r.name])+' · VM Manager';
 }
 window.addEventListener('hashchange', route);
@@ -455,57 +573,132 @@ async function fetchVMs(){ VM_CACHE=(await api('/api/vms')).vms; }
 async function fetchISOs(){ try{ ISO_CACHE=(await api('/api/isos')).isos||[]; }catch(e){ ISO_CACHE=[]; } return ISO_CACHE; }
 async function refresh(){ try{ await fetchVMs(); await fetchISOs(); toast('Refreshed', VM_CACHE.length+' machine(s)'); }catch(e){ toast('Refresh failed', e.message, false); } route(); }
 function startListTimer(){ stopListTimer(); LIST_TIMER=setInterval(async function(){ if(document.hidden) return;
-  try{ await fetchVMs(); var r=parseHash(); if(r.name==='dashboard'||r.name==='machines') route(); }catch(e){} }, 15000); }
+  try{ await fetchVMs(); var r=parseHash(); if(r.name==='dashboard') route(); else if(r.name==='machines') paintMachines(); }catch(e){} }, 15000); }
 function stopListTimer(){ if(LIST_TIMER){ clearInterval(LIST_TIMER); LIST_TIMER=null; } }
+function startHostTimer(){ stopHostTimer(); paintHost(); HOST_TIMER=setInterval(function(){ if(!document.hidden) paintHost(); }, 5000); }
+function stopHostTimer(){ if(HOST_TIMER){ clearInterval(HOST_TIMER); HOST_TIMER=null; } }
 function vmByName(n){ return VM_CACHE.find(function(v){return v.name===n;}); }
 /* ---------- actions ---------- */
-async function act(name, action){
+async function act(name, action, silent){
   try{ var j=await api('/api/vms/'+encodeURIComponent(name)+'/action',{method:'POST',body:JSON.stringify({action:action})});
-    toast(j.message); logA(action+' → '+name); await fetchVMs(); route(); }
-  catch(e){ toast('Action impossible', e.message, false); logA(action+' → '+name+' : '+e.message, false); }
+    if(!silent){ toast(j.message); } logA(action+' → '+name); await fetchVMs();
+    var r=parseHash();
+    if(r.name==='vm'&&r.param===name) paintDetailHead(); else route();
+    return true; }
+  catch(e){ if(!silent) toast('Action impossible', e.message, false); logA(action+' → '+name+' : '+e.message, false); return false; }
+}
+async function bulkAct(action, label){
+  var names=Object.keys(SELECT).filter(function(n){return SELECT[n];});
+  if(!names.length) return;
+  var ok=0, ko=0;
+  for(var i=0;i<names.length;i++){ if(await act(names[i], action, true)) ok++; else ko++; }
+  SELECT={}; paintBulk();
+  toast(label+': '+ok+' ok'+(ko?' / '+ko+' failure(s)':''), names.join(', '), !ko);
+  await fetchVMs(); route();
 }
 async function setCfg(name, cpu, memory){
   try{ var j=await api('/api/vms/'+encodeURIComponent(name)+'/config',{method:'POST',body:JSON.stringify({cpu:cpu,memory:memory})});
     toast(j.message||'Config applied', (j.warnings||[]).join('; '), !(j.warnings||[]).length);
-    logA('config '+name+' → '+(j.message||'ok')); await fetchVMs(); route(); }
+    logA('config '+name+' → '+(j.message||'ok')); await fetchVMs();
+    var r=parseHash(); if(r.name==='vm'&&r.param===name) paintDetailHead(); else route(); }
   catch(e){ toast('Config impossible', e.message, false); logA('config '+name+' : '+e.message, false); }
 }
 async function openConsole(name){
   try{ var j=await api('/api/vms/'+encodeURIComponent(name)+'/console',{method:'POST'});
-    toast('Console ready', 'token valid for '+j.expiresIn+'s; opening…'); logA('console → '+name);
+    toast('Console ready ('+j.client+')', 'token valid for '+j.expiresIn+'s; opening…'); logA('console → '+name);
     window.open(j.url, '_blank', 'noopener'); }
   catch(e){ toast('Console impossible', e.message, false); }
 }
-var DEL_TARGET=null;
-function askDel(name){ DEL_TARGET=name; $('#del-name').textContent=name; $('#del-dialog').showModal(); }
+var DEL_TARGETS=[];
+function askDel(names){ DEL_TARGETS=names.slice();
+  $('#del-name').textContent = names.length===1 ? names[0] : names.length+' machines';
+  $('#del-desc').textContent = names.length===1
+    ? 'The machine will be forcibly stopped, its definition and its disk deleted.'
+    : 'These machines will be forcibly stopped, definitions + disks deleted.';
+  $('#del-dialog').showModal(); }
 $('#del-confirm').onclick = async function(){
   $('#del-dialog').close();
-  try{ var j=await api('/api/vms/'+encodeURIComponent(DEL_TARGET)+'?deleteStorage=true',{method:'DELETE'});
-    toast(j.message); logA('deletion '+DEL_TARGET); await fetchVMs(); go('#/machines'); }
-  catch(e){ toast('Deletion failed', e.message, false); }
+  var ok=0, ko=0;
+  for(var i=0;i<DEL_TARGETS.length;i++){
+    try{ await api('/api/vms/'+encodeURIComponent(DEL_TARGETS[i])+'?deleteStorage=true',{method:'DELETE'}); ok++; }
+    catch(e){ ko++; toast('Failed '+DEL_TARGETS[i], e.message, false); }
+  }
+  if(ok) toast(ok+' machine(s) deleted', DEL_TARGETS.join(', '), !ko);
+  logA('deletion '+DEL_TARGETS.join(', ')+(ko?' ('+ko+' failure(s))':''), !ko);
+  SELECT={}; paintBulk(); await fetchVMs(); go('#/machines');
 };
-/* ---------- graphs ---------- */
-function chartSVG(series, maxV){
-  var W=340, H=88, P=6, HN=89;
-  var max = maxV || 0;
+/* ---------- graphs refaits ---------- */
+function smoothPath(pts){
+  if(pts.length<2) return '';
+  if(pts.length===2) return 'M'+pts[0][0].toFixed(1)+' '+pts[0][1].toFixed(1)+'L'+pts[1][0].toFixed(1)+' '+pts[1][1].toFixed(1);
+  var d='M'+pts[0][0].toFixed(1)+' '+pts[0][1].toFixed(1);
+  for(var i=0;i<pts.length-1;i++){
+    var p0=pts[Math.max(0,i-1)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(pts.length-1,i+2)];
+    var c1x=p1[0]+(p2[0]-p0[0])/6, c1y=p1[1]+(p2[1]-p0[1])/6;
+    var c2x=p2[0]-(p3[0]-p1[0])/6, c2y=p2[1]-(p3[1]-p1[1])/6;
+    d+='C'+c1x.toFixed(1)+' '+c1y.toFixed(1)+' '+c2x.toFixed(1)+' '+c2y.toFixed(1)+' '+p2[0].toFixed(1)+' '+p2[1].toFixed(1);
+  }
+  return d;
+}
+function chartSVG(id, series, o){
+  o=o||{};
+  var W=380, H=132, L=40, R=10, T=8, B=20, HN=(o.window||HIST_N)-1;
+  var max=o.max||0;
   series.forEach(function(s){ s.values.forEach(function(v){ if(v>max) max=v; }); });
   if(max<=0) max=1;
-  function xy(i,v){ return [P+i*(W-2*P)/HN, H-P-(v/max)*(H-2*P)]; }
-  var out='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">';
-  [0.25,0.5,0.75].forEach(function(f){ var y=(P+(H-2*P)*f).toFixed(1);
-    out+='<line x1="'+P+'" x2="'+(W-P)+'" y1="'+y+'" y2="'+y+'" stroke="#1f1f23" stroke-width="1"/>'; });
-  series.forEach(function(s){
-    if(s.values.length<2) return;
-    var d='', i, p;
-    for(i=0;i<s.values.length;i++){ p=xy(i,s.values[i]); d+=(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)+' '; }
-    out+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="1.8" stroke-linejoin="round"/>';
-    var last=xy(s.values.length-1,s.values[s.values.length-1]);
-    out+='<path d="'+d+'L'+last[0].toFixed(1)+' '+(H-P)+' L'+P+' '+(H-P)+' Z" fill="'+s.color+'" opacity="0.12" stroke="none"/>';
-    out+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="2.6" fill="'+s.color+'"/>';
+  var iw=W-L-R, ih=H-T-B;
+  function X(i){ return L + (HN<=0?iw: iw - ((series[0].values.length-1-i)/HN)*iw); }
+  function Y(v){ return T + ih - (Math.max(0,v)/max)*ih; }
+  var fmt=o.fmt||function(v){return Math.round(v*10)/10;};
+  var out='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img">';
+  out+='<defs>';
+  series.forEach(function(s,k){ out+='<linearGradient id="gg-'+id+'-'+k+'" x1="0" y1="0" x2="0" y2="1">'
+    +'<stop offset="0" stop-color="'+s.color+'" stop-opacity="0.35"/><stop offset="1" stop-color="'+s.color+'" stop-opacity="0.02"/></linearGradient>'; });
+  out+='</defs>';
+  [1,0.5,0].forEach(function(f){
+    var y=(T+ih*f).toFixed(1);
+    out+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" style="stroke:var(--grid)" stroke-width="1"/>';
+    out+='<text x="'+(L-5)+'" y="'+(+y+3).toFixed(1)+'" text-anchor="end" font-size="9" style="fill:var(--faint)">'+esc(fmt(max*(1-f)))+'</text>';
   });
+  var n=series[0].values.length;
+  if(n>=2){
+    var t1=o.secsPerPt?fmtDur((n-1)*o.secsPerPt):'';
+    out+='<text x="'+L+'" y="'+(H-5)+'" font-size="9" style="fill:var(--faint)">-'+t1+'</text>';
+    out+='<text x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end" font-size="9" style="fill:var(--faint)">now</text>';
+  }
+  series.forEach(function(s,k){
+    if(s.values.length<2) return;
+    var pts=s.values.map(function(v,i){return [X(i),Y(v)];});
+    var d=smoothPath(pts);
+    var last=pts[pts.length-1];
+    out+='<path d="'+d+'L'+last[0].toFixed(1)+' '+(T+ih)+' L'+pts[0][0].toFixed(1)+' '+(T+ih)+' Z" fill="url(#gg-'+id+'-'+k+')" stroke="none"/>';
+    out+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    out+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="3" fill="'+s.color+'"><title>'+esc(s.label+': '+fmt(s.values[s.values.length-1]))+'</title></circle>';
+  });
+  if(n<2) out+='<text x="'+((W+L-R)/2)+'" y="'+(T+ih/2)+'" text-anchor="middle" font-size="11" style="fill:var(--faint)">waiting for data…</text>';
   return out+'</svg>';
 }
 function pushHist(a,v){ a.push(v); if(a.length>HIST_N) a.shift(); }
+/* ---------- stats: real-time socket + HTTP fallback ---------- */
+function statsConnect(name, onData){
+  var stop=false, timer=null, ws=null, useHttp=false, fails=0;
+  function httpOnce(){ api('/api/vms/'+encodeURIComponent(name)+'/stats').then(onData).catch(function(){}); }
+  function toHttp(){ if(useHttp) return; useHttp=true; httpOnce(); timer=setInterval(function(){ if(!stop&&!document.hidden) httpOnce(); }, 2000); }
+  async function wsOnce(){
+    if(stop||useHttp) return;
+    try{
+      var t=await api('/api/vms/'+encodeURIComponent(name)+'/stats-ticket',{method:'POST'});
+      var proto=location.protocol==='https:'?'wss://':'ws://';
+      ws=new WebSocket(proto+location.host+t.path);
+      ws.onmessage=function(ev){ try{ var d=JSON.parse(ev.data); if(d&&d.ok) onData(d); }catch(e){} fails=0; };
+      ws.onclose=function(){ ws=null; if(stop) return; fails++;
+        if(fails>=2) toHttp(); else setTimeout(wsOnce, 1500); };
+      ws.onerror=function(){ try{ ws.close(); }catch(e){} };
+    }catch(e){ toHttp(); }
+  }
+  wsOnce();
+  return function(){ stop=true; if(timer) clearInterval(timer); try{ ws&&ws.close(); }catch(e){} };
+}
 /* ---------- views ---------- */
 function view(html){ $('#view-inner').innerHTML=html; }
 function skelCards(n){
@@ -515,23 +708,25 @@ function skelCards(n){
     + '<div class="card-c" style="display:grid;gap:8px"><div class="skel" style="height:14px"></div><div class="skel" style="height:14px;width:65%"></div></div></div>';
   return s;
 }
+function statCard(icon, val, lbl, up){
+  return '<div class="card stat"><svg class="ic'+(up?' up':'')+'"><use href="#i-'+icon+'"/></svg><div><b>'+val+'</b><span>'+lbl+'</span></div></div>';
+}
+function kv(k,v){ return '<div class="kv"><span>'+k+'</span><b>'+v+'</b></div>'; }
+function shortIso(p){ var i=p.lastIndexOf('/'); return i===-1?p:p.slice(i+1); }
+/* ----- dashboard ----- */
 async function vDashboard(){
   view('<div class="stats" id="d-stats">'+skelCards(4)+'</div>'
+    + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('gauge')+'Hypervisor <span style="color:var(--faint);font-weight:400;font-size:12px">· live</span></h2></div>'
+    + '<div class="card-c" id="d-host"><p class="card-d">loading…</p></div></div>'
     + '<div class="cols2"><div class="card"><div class="card-h"><h2 class="card-t">'+ic('activity')+'Recent activity</h2></div>'
     + '<div class="card-c" id="d-acts"></div></div>'
-    + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('server')+'Hypervisor</h2></div>'
+    + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('server')+'Infos</h2></div>'
     + '<div class="card-c" id="d-hv"></div>'
-    + '<div class="card-f"><button class="btn btn-outline btn-sm" onclick="go(\'#/create\')">'+ic('plus')+'Create a machine</button></div></div></div>');
+    + '<div class="card-f"><button class="btn btn-outline btn-sm" onclick="go(\'#/create\')">'+ic('plus')+'Create a machine</button>'
+    + '<button class="btn btn-outline btn-sm" onclick="go(\'#/isos\')">'+ic('disc-3')+'ISOs</button></div></div></div>');
   try{
     await Promise.all([fetchVMs(), fetchISOs()]);
-    var on=VM_CACHE.filter(function(v){return /running/i.test(v.state);});
-    var cpu=VM_CACHE.reduce(function(a,v){return a+(v.cpu||0);},0);
-    var ram=VM_CACHE.reduce(function(a,v){return a+(v.maxMemKiB||0);},0);
-    $('#d-stats').innerHTML =
-      statCard('monitor', VM_CACHE.length, 'Machines', false)
-      + statCard('play', on.length, 'Running', true)
-      + statCard('cpu', cpu, 'vCPU allocated', false)
-      + statCard('memory-stick', (ram/1024/1024).toFixed(1)+' <small style="font-size:12px;color:var(--faint)">GiB</small>', 'RAM allocated', false);
+    paintDashStats();
     var acts=getActs();
     $('#d-acts').innerHTML = acts.length ? acts.slice(0,8).map(function(a){
       return '<div class="actrow '+(a.ok?'ok':'ko')+'">'+ic(a.ok?'check':'x')+'<span>'+esc(a.text)+'</span><time>'+fmtAgo(a.t)+'</time></div>';
@@ -539,67 +734,162 @@ async function vDashboard(){
     $('#d-hv').innerHTML =
       kv('Mode', ENV_INFO.mode==='remote' ? 'remote' : 'local')
       + kv('Host', ENV_INFO.host ? '<span class="mono">'+esc(ENV_INFO.host)+'</span>' : '—')
-      + kv('noVNC console', ENV_INFO.console ? 'enabled' : 'disabled')
+      + kv('Console', ENV_INFO.console ? 'VNC + SPICE' : 'disabled')
       + kv('Images ISO', String(ISO_CACHE.length));
-    startListTimer();
+    startListTimer(); startHostTimer();
   }catch(e){ view('<div class="card empty">Error: '+esc(e.message)+'</div>'); }
 }
-function statCard(icon, val, lbl, up){
-  return '<div class="card stat"><svg class="ic'+(up?' up':'')+'"><use href="#i-'+icon+'"/></svg><div><b>'+val+'</b><span>'+lbl+'</span></div></div>';
+function paintDashStats(){
+  var box=$('#d-stats'); if(!box) return;
+  var on=VM_CACHE.filter(function(v){return /running/i.test(v.state);});
+  var cpu=VM_CACHE.reduce(function(a,v){return a+(v.cpu||0);},0);
+  var ram=VM_CACHE.reduce(function(a,v){return a+(v.maxMemKiB||0);},0);
+  box.innerHTML =
+    statCard('monitor', VM_CACHE.length, 'Machines', false)
+    + statCard('play', on.length, 'Running', true)
+    + statCard('cpu', cpu, 'vCPU allocated', false)
+    + statCard('memory-stick', (ram/1024/1024).toFixed(1)+' <small style="font-size:12px;color:var(--faint)">GiB</small>', 'RAM allocated', false);
 }
-function kv(k,v){ return '<div class="kv"><span>'+k+'</span><b>'+v+'</b></div>'; }
-async function vMachines(q){
-  var query = q===undefined ? (($('#q')&&$('#q').value)||'') : q;
-  view('<div class="toolbar"><div class="search">'+ic('search')
-    + '<input id="q" class="inp" placeholder="Filter…" value="'+esc(query)+'"></div>'
-    + '<span style="flex:1"></span><button class="btn btn-default btn-sm" onclick="go(\'#/create\')">'+ic('plus')+'Create</button></div>'
-    + '<div class="grid" id="cards">'+skelCards(3)+'</div>');
-  $('#q').addEventListener('input', function(){ paintCards($('#q').value); });
+async function paintHost(){
+  var box=$('#d-host'); if(!box) return;
   try{
-    await fetchVMs(); paintCards(query); startListTimer();
-  }catch(e){ $('#cards').innerHTML='<div class="card empty">Error: '+esc(e.message)+'</div>'; }
+    var j=await api('/api/host/stats');
+    var totalMiB=Math.round((j.mem.total||0)/1024), freeMiB=Math.round((j.mem.free||0)/1024);
+    var usedMiB=Math.max(0,totalMiB-freeMiB), pct=totalMiB?Math.round(usedMiB/totalMiB*100):0;
+    var cpu=j.cpuPct||0, cpuCls=cpu>85?'crit':(cpu>60?'warn':'');
+    box.innerHTML='<div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">'
+    + '<div><div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--mut)">CPU · '+esc(String((j.info&&(j.info.CPU||j.info['CPU(s)']))||'?'))+' cores</span><b>'+cpu.toFixed(1)+' %</b></div>'
+    + '<div class="bar '+cpuCls+'"><i style="width:'+Math.min(100,cpu)+'%"></i></div></div>'
+    + '<div><div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--mut)">RAM</span><b>'+(usedMiB/1024).toFixed(1)+' / '+(totalMiB/1024).toFixed(1)+' GiB</b></div>'
+    + '<div class="bar '+(pct>85?'crit':(pct>60?'warn':''))+'"><i style="width:'+pct+'%"></i></div></div></div>';
+  }catch(e){ box.innerHTML='<p class="card-d">Host unreachable: '+esc(e.message)+'</p>'; }
 }
-function paintCards(query){
-  query=(query||'').toLowerCase();
-  var vms=VM_CACHE.filter(function(v){return v.name.toLowerCase().indexOf(query)!==-1;});
+/* ----- machines: grid / table / bulk ----- */
+async function vMachines(){
+  view('<div class="toolbar"><div class="search">'+ic('search')
+    + '<input id="q" class="inp" placeholder="Filter…" value="'+esc(MACH_Q)+'"></div>'
+    + '<div class="seg"><button id="v-grid" title="Grid">'+ic('layout-grid')+'</button><button id="v-table" title="Table">'+ic('list')+'</button></div>'
+    + '<span style="flex:1"></span><button class="btn btn-default btn-sm" onclick="go(\'#/create\')">'+ic('plus')+'Create</button></div>'
+    + '<div id="cards"></div>');
+  $('#q').addEventListener('input', function(){ MACH_Q=$('#q').value; paintMachines(); });
+  $('#v-grid').onclick=function(){ MACH_VIEW='grid'; try{localStorage.setItem('vm_view','grid');}catch(e){} paintMachines(); };
+  $('#v-table').onclick=function(){ MACH_VIEW='table'; try{localStorage.setItem('vm_view','table');}catch(e){} paintMachines(); };
+  paintViewSeg();
+  try{ await fetchVMs(); paintMachines(); startListTimer(); }
+  catch(e){ $('#cards').innerHTML='<div class="card empty">Error: '+esc(e.message)+'</div>'; }
+}
+function paintViewSeg(){ var g=$('#v-grid'),t=$('#v-table'); if(!g) return;
+  g.classList.toggle('on',MACH_VIEW==='grid'); t.classList.toggle('on',MACH_VIEW==='table'); }
+function paintMachines(){
+  if(MACH_VIEW==='table') paintTable(); else paintCards();
+  paintViewSeg(); paintBulk();
+}
+function filteredVMs(){
+  var q=(MACH_Q||'').toLowerCase();
+  var vms=VM_CACHE.filter(function(v){return v.name.toLowerCase().indexOf(q)!==-1;});
+  var k=MACH_SORT.key, d=MACH_SORT.dir;
+  var val=function(v){
+    if(k==='cpu') return v.cpu||0; if(k==='mem') return v.maxMemKiB||0;
+    if(k==='state') return /running/i.test(v.state)?0:1;
+    if(k==='os') return ((v.os||{}).label||'').toLowerCase();
+    return v.name.toLowerCase();
+  };
+  vms.sort(function(a,b){ var x=val(a),y=val(b); return (x<y?-1:x>y?1:0)*d; });
+  return vms;
+}
+function paintCards(){
   var box=$('#cards'); if(!box) return;
+  box.className='grid';
+  var vms=filteredVMs();
   if(!vms.length){ box.innerHTML='<div class="card empty">No machine.</div>'; return; }
   box.innerHTML='';
   vms.forEach(function(v){
     var running=/running/i.test(v.state);
     var os=v.os||{family:'other',label:'?'};
-    var el=document.createElement('div'); el.className='card vmcard'; el.style.display='flex'; el.style.flexDirection='column';
-    el.innerHTML='<div class="card-h"><h2 class="card-t">'+ic(osIcon(os.family))
+    var el=document.createElement('div'); el.className='card vmcard'+(SELECT[v.name]?' sel':''); el.style.display='flex'; el.style.flexDirection='column';
+    el.innerHTML='<div class="card-h" style="display:flex;gap:10px;align-items:flex-start">'
+      + '<input type="checkbox" class="chk" data-sel="'+esc(v.name)+'"'+(SELECT[v.name]?' checked':'')+' style="margin-top:4px">'
+      + '<div style="flex:1;min-width:0"><h2 class="card-t">'+ic(osIcon(os.family))
       + '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">'+esc(v.name)+'</span></h2>'
       + '<div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge'+(running?' badge-ok':'')+'">'+(running?'running':'stopped')+'</span>'
-      + '<span class="badge">'+esc(os.label)+'</span></div></div>'
+      + '<span class="badge">'+esc(os.label)+'</span></div></div></div>'
       + '<div class="card-c" style="padding-top:12px">'
       + '<div class="spec">'+ic('cpu')+'<span><b>'+v.cpu+'</b> vCPU</span></div>'
       + '<div class="spec">'+ic('memory-stick')+'<span><b>'+mib(v.maxMemKiB)+'</b> MiB</span></div>'
       + '</div>'
-      + '<div class="card-f" style="margin-top:auto"><button class="btn btn-secondary btn-sm">'+ic('activity')+'Details</button>'
+      + '<div class="card-f" style="margin-top:auto"><button class="btn btn-secondary btn-sm" data-open="'+esc(v.name)+'">'+ic('activity')+'Details</button>'
       + (running
         ? '<button class="btn btn-outline btn-sm" data-act="shutdown" data-vm="'+esc(v.name)+'">'+ic('power')+'Shut down</button>'
         : '<button class="btn btn-default btn-sm" data-act="start" data-vm="'+esc(v.name)+'">'+ic('play')+'Start</button>')
       + '</div>';
-    el.onclick=function(){ go('#/vm/'+encodeURIComponent(v.name)); };
+    el.querySelector('[data-open]').onclick=function(ev){ ev.stopPropagation(); go('#/vm/'+encodeURIComponent(v.name)); };
+    el.onclick=function(ev){ if(ev.target.closest('button')||ev.target.closest('input')) return; go('#/vm/'+encodeURIComponent(v.name)); };
     box.appendChild(el);
   });
-  box.querySelectorAll('[data-act]').forEach(function(b){
-    b.onclick=function(ev){ ev.stopPropagation(); act(b.dataset.vm, b.dataset.act); };
-  });
+  bindCards(box);
 }
+function paintTable(){
+  var box=$('#cards'); if(!box) return;
+  box.className='card'; box.style.overflow='hidden';
+  var vms=filteredVMs();
+  function th(k,l){ var a=MACH_SORT.key===k?(MACH_SORT.dir===1?' ▲':' ▼'):''; return '<th class="sortable" data-sort="'+k+'">'+l+a+'</th>'; }
+  var rows=vms.map(function(v){
+    var running=/running/i.test(v.state);
+    var os=v.os||{family:'other',label:'?'};
+    var g=(v.graphics&&v.graphics.type!=='?')?('<span class="badge">'+esc(v.graphics.type)+' :'+(v.graphics.port-5900)+'</span>'):'';
+    return '<tr><td><input type="checkbox" class="chk" data-sel="'+esc(v.name)+'"'+(SELECT[v.name]?' checked':'')+'></td>'
+    + '<td><span style="display:flex;align-items:center;gap:9px">'+ic(osIcon(os.family))+'<b class="mono">'+esc(v.name)+'</b></span></td>'
+    + '<td><span class="badge'+(running?' badge-ok':'')+'">'+(running?'running':'stopped')+'</span> <span class="badge">'+esc(os.label)+'</span></td>'
+    + '<td class="mono">'+v.cpu+'</td><td class="mono">'+mib(v.maxMemKiB)+' M</td><td>'+g+'</td>'
+    + '<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-open="'+esc(v.name)+'">Details</button> '
+    + (running
+      ? '<button class="btn btn-ghost btn-sm" data-act="shutdown" data-vm="'+esc(v.name)+'" title="Shut down">'+ic('power')+'</button>'
+      : '<button class="btn btn-ghost btn-sm" data-act="start" data-vm="'+esc(v.name)+'" title="Start">'+ic('play')+'</button>')
+    + ' <button class="btn btn-ghost btn-sm" data-console="'+esc(v.name)+'" title="Console">'+ic('monitor')+'</button></td></tr>';
+  }).join('');
+  box.innerHTML='<table class="tbl"><tr><th><input type="checkbox" class="chk" id="sel-all"></th>'+th('name','Machine')+th('state','State')+th('cpu','CPU')+th('mem','RAM')+'<th>Display</th><th></th></tr>'
+    + (rows||'<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:26px">No machine.</td></tr>')+'</table>';
+  box.querySelectorAll('[data-sort]').forEach(function(h){ h.onclick=function(){
+    var k=h.dataset.sort;
+    if(MACH_SORT.key===k) MACH_SORT.dir*=-1; else MACH_SORT={key:k,dir:1};
+    paintMachines(); }; });
+  var all=$('#sel-all'); if(all) all.onclick=function(){ var on=all.checked;
+    filteredVMs().forEach(function(v){ SELECT[v.name]=on; if(!on) delete SELECT[v.name]; }); paintMachines(); };
+  bindCards(box);
+}
+function bindCards(box){
+  box.querySelectorAll('[data-sel]').forEach(function(c){ c.onchange=function(){
+    if(c.checked) SELECT[c.dataset.sel]=true; else delete SELECT[c.dataset.sel]; paintBulk();
+    var card=c.closest('.vmcard'); if(card) card.classList.toggle('sel',c.checked); }; });
+  box.querySelectorAll('[data-open]').forEach(function(b){ if(b.tagName!=='BUTTON') return;
+    b.onclick=function(ev){ ev.stopPropagation(); go('#/vm/'+encodeURIComponent(b.dataset.open)); }; });
+  box.querySelectorAll('[data-act]').forEach(function(b){
+    b.onclick=function(ev){ ev.stopPropagation(); act(b.dataset.vm, b.dataset.act); }; });
+  box.querySelectorAll('[data-console]').forEach(function(b){
+    b.onclick=function(ev){ ev.stopPropagation(); openConsole(b.dataset.console); }; });
+}
+function paintBulk(){
+  var n=Object.keys(SELECT).length, bar=$('#bulkbar');
+  if(!bar) return;
+  bar.classList.toggle('show', n>0);
+  $('#bulk-n').textContent=n;
+}
+$('#bulk-start').onclick=function(){ bulkAct('start','Bulk start'); };
+$('#bulk-stop').onclick=function(){ bulkAct('shutdown','Bulk shutdown'); };
+$('#bulk-del').onclick=function(){ var n=Object.keys(SELECT); if(n.length) askDel(n); };
+$('#bulk-clear').onclick=function(){ SELECT={}; paintMachines(); };
 /* ----- creation wizard ----- */
 var WZ=null;
-var PRESETS={ S:{cpu:1,mem:'2G',disk:'20G'}, M:{cpu:2,mem:'4G',disk:'40G'}, L:{cpu:4,mem:'8G',disk:'80G'}, XL:{cpu:8,mem:'16G',disk:'140G'} };
+var PRESETS={ S:{cpu:1,mem:2,disk:20}, M:{cpu:2,mem:4,disk:40}, L:{cpu:4,mem:8,disk:80}, XL:{cpu:8,mem:16,disk:140} };
 function vCreate(){
   var pre=null;
   try{ pre=sessionStorage.getItem('vm_iso_preset'); sessionStorage.removeItem('vm_iso_preset'); }catch(e){}
-  WZ={ step:1, name:'', iso:pre||'', disk:40, mem:4, cpu:2, isos:[], preset:'M' };
+  WZ={ step:1, name:'', iso:pre||'', isoManual:'', disk:40, mem:4, cpu:2, isos:[], preset:'M' };
   paintWizard();
-  fetchISOs().then(function(list){ WZ.isos=list; if(!WZ.iso&&list.length) WZ.iso=list[0].path; paintWizard(); });
+  fetchISOs().then(function(list){ if(!WZ) return; WZ.isos=list; if(!WZ.iso&&list.length) WZ.iso=list[0].path; paintWizard(); });
 }
 function paintWizard(){
+  if(!WZ) return;
   var s=WZ.step;
   var steps=['General','Image','Resources'].map(function(t,i){
     var n=i+1, cls=n<s?'done':(n===s?'cur':'');
@@ -607,10 +897,10 @@ function paintWizard(){
   }).join('');
   var body='';
   if(s===1) body='<div class="card-c" style="display:grid;gap:14px">'
-    + '<div><label class="lbl">Machine name</label><input id="w-name" class="inp mono" required pattern="[a-zA-Z0-9._-]+" placeholder="win10" value="'+esc(WZ.name)+'">'
+    + '<div><label class="lbl">Machine name</label><input id="w-name" class="inp mono" pattern="[a-zA-Z0-9._-]+" placeholder="win10" value="'+esc(WZ.name)+'">'
     + '<p class="card-d">Letters, digits, <span class="mono">_ - .</span></p></div>'
     + '<div><label class="lbl">Preset size</label><div class="presets">'
-    + Object.keys(PRESETS).map(function(k){return '<button type="button" class="preset'+(WZ.preset===k?' on':'')+'" data-p="'+k+'">'+k+' <span class="mono" style="opacity:.7">'+PRESETS[k].cpu+'c · '+PRESETS[k].mem+' · '+PRESETS[k].disk+'</span></button>';}).join('')
+    + Object.keys(PRESETS).map(function(k){return '<button type="button" class="preset'+(WZ.preset===k?' on':'')+'" data-p="'+k+'">'+k+' <span class="mono" style="opacity:.7">'+PRESETS[k].cpu+'c · '+PRESETS[k].mem+'G · '+PRESETS[k].disk+'G</span></button>';}).join('')
     + '</div></div></div>';
   if(s===2){
     var opts=WZ.isos.length
@@ -640,13 +930,13 @@ function paintWizard(){
     + '</div></div>');
   if(s===1){
     $all('.preset').forEach(function(b){ b.onclick=function(){ var p=PRESETS[b.dataset.p]; WZ.preset=b.dataset.p;
-      WZ.cpu=p.cpu; WZ.mem=parseInt(p.mem); WZ.disk=parseInt(p.disk); paintWizard(); }; });
+      WZ.cpu=p.cpu; WZ.mem=p.mem; WZ.disk=p.disk; paintWizard(); }; });
     $('#w-next').onclick=function(){ var n=$('#w-name').value.trim();
       if(!/^[a-zA-Z0-9._-]+$/.test(n)){ toast('Invalid name','a-z, 0-9, _ - .',false); return; }
       WZ.name=n; WZ.step=2; paintWizard(); };
   }
   if(s===2){
-    $('#w-rescan').onclick=function(){ fetchISOs().then(function(l){ WZ.isos=l; if(l.length&&!WZ.iso) WZ.iso=l[0].path; paintWizard(); toast(l.length+' ISO found'); }); };
+    $('#w-rescan').onclick=function(){ fetchISOs().then(function(l){ if(!WZ) return; WZ.isos=l; if(l.length&&!WZ.iso) WZ.iso=l[0].path; paintWizard(); toast(l.length+' ISO found'); }); };
     $('#w-back').onclick=function(){ WZ.iso=$('#w-iso').value||WZ.iso; WZ.isoManual=$('#w-iso-man').value; WZ.step=1; paintWizard(); };
     $('#w-next').onclick=function(){ var man=$('#w-iso-man').value.trim();
       WZ.iso = man || $('#w-iso').value; WZ.isoManual=man;
@@ -660,7 +950,6 @@ function paintWizard(){
     $('#w-back').onclick=function(){ WZ.step=2; paintWizard(); };
     $('#w-go').onclick=doCreate;
   }
-  if(s>1&&s!==2&&s!==3){ var bb=$('#w-back'); if(bb) bb.onclick=function(){ WZ.step--; paintWizard(); }; }
 }
 function sliderRow(id, lbl, icon, min, max, step, val, unit){
   return '<div class="sliderow"><span style="display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px">'+ic(icon)+lbl+'</span>'
@@ -679,12 +968,55 @@ async function doCreate(){
     toast(j.message); logA('creation '+WZ.name); go('#/vm/'+encodeURIComponent(WZ.name));
   }catch(e){ toast('Creation failed', e.message, false); btn.disabled=false; btn.innerHTML=ic('check')+'Create the VM'; }
 }
-/* ----- ISOs ----- */
+/* ----- ISOs + upload ----- */
+var UPL_XHR=null;
 async function vIsos(){
-  view('<div class="toolbar"><h2 class="card-t" style="font-size:16px">'+ic('disc-3')+'Images ISO</h2><span style="flex:1"></span>'
+  view('<div class="card"><div class="card-h"><h2 class="card-t">'+ic('upload')+'Add an ISO</h2>'
+    + '<p class="card-d">Streamed upload to the hypervisor (no memory limit). Size shown live.</p></div>'
+    + '<div class="card-c"><div class="drop" id="drop">'+ic('upload')
+    + '<div><b>Click or drop an .iso file</b></div><div style="font-size:12px">immediate upload, without going through the server RAM</div></div>'
+    + '<input type="file" id="up-file" accept=".iso" style="display:none">'
+    + '<div class="prog" id="up-prog"><i id="up-bar"></i></div>'
+    + '<div id="up-stat" style="font-size:12.5px;color:var(--mut);margin-top:8px"></div>'
+    + '<div class="hint">'+ic('shield-check')+'<span>Files &gt; 100 MB: Cloudflare cuts uploads beyond that; go direct with an SSH tunnel:<br><span class="mono">ssh -L 13501:localhost:13501 user@server</span> then open <span class="mono">http://localhost:13501</span></span></div>'
+    + '</div></div>'
+    + '<div class="toolbar"><h2 class="card-t" style="font-size:15px">'+ic('disc-3')+'Library</h2><span style="flex:1"></span>'
     + '<button class="btn btn-outline btn-sm" onclick="refreshIsosView()">'+ic('refresh-cw')+'Rescan</button></div>'
     + '<div class="card"><div class="card-c" id="iso-list" style="display:grid;gap:4px;padding-top:18px">loading…</div></div>');
+  var dz=$('#drop'), fi=$('#up-file');
+  dz.onclick=function(){ fi.click(); };
+  fi.onchange=function(){ if(fi.files[0]) uploadIso(fi.files[0]); fi.value=''; };
+  ['dragover','dragenter'].forEach(function(ev){ dz.addEventListener(ev,function(e){e.preventDefault();dz.classList.add('over');}); });
+  ['dragleave','drop'].forEach(function(ev){ dz.addEventListener(ev,function(e){e.preventDefault();dz.classList.remove('over');}); });
+  dz.addEventListener('drop',function(e){ var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) uploadIso(f); });
   await refreshIsosView();
+}
+function uploadIso(file){
+  if(!/\.iso$/i.test(file.name)){ toast('File rejected','.iso extension required',false); return; }
+  if(UPL_XHR){ try{UPL_XHR.abort();}catch(e){} }
+  var prog=$('#up-prog'), bar=$('#up-bar'), stat=$('#up-stat');
+  if(!prog) return;
+  prog.style.display='block'; bar.style.width='0%';
+  stat.innerHTML='Uploading <b class="mono">'+esc(file.name)+'</b> ('+fmtSize(file.size)+')… <button class="btn btn-ghost btn-sm" id="up-cancel">Cancel</button>';
+  var xhr=new XMLHttpRequest(); UPL_XHR=xhr;
+  xhr.open('POST','/api/isos/upload');
+  xhr.setRequestHeader('Authorization','Bearer '+getKey());
+  xhr.setRequestHeader('X-Filename',encodeURIComponent(file.name));
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.upload.onprogress=function(e){ if(!e.lengthComputable) return;
+    var pc=Math.round(e.loaded/e.total*100);
+    bar.style.width=pc+'%'; stat.firstChild.textContent=''; };
+  xhr.onload=function(){ UPL_XHR=null;
+    var j=null; try{ j=JSON.parse(xhr.responseText); }catch(e){}
+    if(xhr.status>=200&&xhr.status<300&&j&&j.ok){ bar.style.width='100%';
+      stat.textContent='Done: '+j.path+' ('+fmtSize(j.size)+')';
+      toast('ISO added',j.path); logA('upload ISO '+file.name); refreshIsosView(); }
+    else{ stat.textContent='Failed: '+((j&&j.error)||('HTTP '+xhr.status)); toast('Upload failed',(j&&j.error)||('HTTP '+xhr.status),false); }
+    setTimeout(function(){ prog.style.display='none'; },4000); };
+  xhr.onerror=function(){ UPL_XHR=null; stat.textContent='Network error.'; toast('Upload failed','network error',false); };
+  xhr.onabort=function(){ UPL_XHR=null; stat.textContent='Cancelled.'; };
+  var cb=$('#up-cancel'); if(cb) cb.onclick=function(){ try{xhr.abort();}catch(e){} };
+  xhr.send(file);
 }
 async function refreshIsosView(){
   try{
@@ -704,28 +1036,27 @@ async function refreshIsosView(){
   }catch(e){ var b2=$('#iso-list'); if(b2) b2.innerHTML='<p class="card-d">Error: '+esc(e.message)+'</p>'; }
 }
 /* ----- VM detail ----- */
-function stopDetail(){ if(DETAIL&&DETAIL.timer){ clearInterval(DETAIL.timer); } DETAIL=null; }
+function stopDetail(){ if(DETAIL&&DETAIL.stop){ try{DETAIL.stop();}catch(e){} } DETAIL=null; }
 function vmHead(v){
   var running=/running/i.test(v.state);
   var os=v.os||{family:'other',label:'?'};
+  var g=(v.graphics&&v.graphics.type!=='?')?'<span class="badge">'+esc(v.graphics.type)+' :'+(v.graphics.port-5900)+'</span>':'';
   return '<button class="backlink" onclick="go(\'#/machines\')">'+ic('arrow-left')+'Machines</button>'
   + '<div class="dhead"><div class="grow"><h2>'+ic(osIcon(os.family))+'<span class="mono">'+esc(v.name)+'</span></h2>'
   + '<div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge'+(running?' badge-ok':'')+'">'+(running?'running':'stopped')+' · '+esc(v.state)+'</span>'
-  + '<span class="badge">'+esc(os.label)+'</span>'
-  + '<span class="badge">'+v.cpu+' vCPU · '+mib(v.maxMemKiB)+' MiB</span></div></div>'
-  + '<button class="btn btn-default" onclick="openConsole(\''+esc(v.name).replace(/'/g,"\\'")+'\')">'+ic('monitor')+'Console noVNC</button></div>'
+  + '<span class="badge">'+esc(os.label)+'</span>'+g+'</div></div>'
+  + '<button class="btn btn-default" onclick="openConsole(\''+v.name.replace(/'/g,"\\'")+'\')">'+ic('monitor')+'Console</button></div>'
   + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px" id="d-actions"></div>';
 }
 async function vDetail(name){
-  view('<div id="d-wrap"><div class="skel" style="height:120px"></div><div class="skel" style="height:200px;margin-top:12px"></div></div>');
+  view('<div><div class="skel" style="height:120px"></div><div class="skel" style="height:200px;margin-top:12px"></div></div>');
   try{
     await fetchVMs();
     var v=vmByName(name);
     if(!v){ view('<div class="card empty">Machine not found. <button class="btn btn-outline btn-sm" onclick="go(\'#/machines\')">Back</button></div>'); return; }
-    DETAIL={ name:name, timer:null, prev:null, prevNet:null, h:{cpu:[],mem:[],rx:[],tx:[],rd:[],wr:[]} };
+    DETAIL={ name:name, stop:null, prev:null, prevNet:null, h:{cpu:[],mem:[],rx:[],tx:[],rd:[],wr:[]} };
     paintDetail();
-    sampleDetail();
-    DETAIL.timer=setInterval(function(){ if(!document.hidden) sampleDetail(); }, 2000);
+    DETAIL.stop=statsConnect(name, ingestSample);
   }catch(e){ view('<div class="card empty">Error: '+esc(e.message)+'</div>'); }
 }
 function paintDetail(){
@@ -734,9 +1065,9 @@ function paintDetail(){
   var disks=(v.disks||[]).map(function(d){
     return '<tr><td class="mono">'+esc(d.target)+'</td><td>'+esc(d.device)+'</td><td class="mono" style="font-size:12px">'+esc(d.source)+'</td></tr>';
   }).join('') || '<tr><td colspan="3" style="color:var(--faint)">no disk detected</td></tr>';
-  $('#view-inner').innerHTML = vmHead(v)
-  + '<div class="cols2" style="margin-top:16px"><div class="card"><div class="card-h"><h2 class="card-t">'+ic('activity')+'Live metrics</h2>'
-  + '<p class="card-d">Sampled every 2 s.</p></div><div class="card-c"><div class="charts">'
+  $('#view-inner').innerHTML = '<div id="d-top">'+vmHead(v)+'</div>'
+  + '<div class="cols2" style="margin-top:16px"><div class="card"><div class="card-h"><h2 class="card-t">'+ic('activity')+'Live metrics <span style="color:var(--faint);font-weight:400;font-size:12px">· real-time socket</span></h2></div>'
+  + '<div class="card-c"><div class="charts">'
   + '<div class="chart"><div class="chead">'+ic('activity')+'CPU</div><div class="cval" id="d-cpu-v">–</div><div id="d-cpu-g"></div></div>'
   + '<div class="chart"><div class="chead">'+ic('memory-stick')+'Memory</div><div class="cval" id="d-mem-v">–</div><div id="d-mem-g"></div></div>'
   + '<div class="chart"><div class="chead">'+ic('globe')+'Network</div><div class="cval" id="d-net-v">–</div><div id="d-net-g"></div>'
@@ -744,7 +1075,15 @@ function paintDetail(){
   + '<div class="chart"><div class="chead">'+ic('hard-drive')+'Disk</div><div class="cval" id="d-disk-v">–</div><div id="d-disk-g"></div>'
   + '<div class="legend"><span><span class="dotk" style="background:#6ee7b7"></span>read</span><span><span class="dotk" style="background:#7dd3fc"></span>write</span></div></div>'
   + '</div></div></div>'
-  + '<div style="display:grid;gap:14px;align-content:start"><div class="card"><div class="card-h"><h2 class="card-t">'+ic('hard-drive')+'Storage</h2></div>'
+  + '<div style="display:grid;gap:14px;align-content:start">'
+  + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('camera')+'Snapshots</h2>'
+  + '<p class="card-d">Restore points (disk only by default).</p></div>'
+  + '<div class="card-c"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">'
+  + '<input id="snap-name" class="inp mono" placeholder="name…" style="flex:1;min-width:130px">'
+  + '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut)"><input type="checkbox" class="chk" id="snap-disk" checked> disk only</label>'
+  + '<button class="btn btn-outline btn-sm" id="snap-go">'+ic('camera')+'Create</button></div>'
+  + '<div id="snap-list"><p class="card-d">loading…</p></div></div></div>'
+  + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('hard-drive')+'Storage</h2></div>'
   + '<div class="card-c"><table class="tbl"><tr><th>Target</th><th>Type</th><th>Source</th></tr>'+disks+'</table></div></div>'
   + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('cpu')+'Configuration</h2>'
   + '<p class="card-d">Applied at next start (machine preferably off).</p></div>'
@@ -758,7 +1097,17 @@ function paintDetail(){
   paintDetailActions(v);
   $('#d-apply').onclick=function(){ setCfg(v.name, Number($('#d-cpu').value), $('#d-mem').value); };
   $('#d-autostart').onclick=function(){ act(v.name, v.autostart ? 'noautostart' : 'autostart'); };
-  $('#d-del').onclick=function(){ askDel(v.name); };
+  $('#d-del').onclick=function(){ askDel([v.name]); };
+  $('#snap-go').onclick=createSnapshot;
+  refreshSnapshots();
+}
+function paintDetailHead(){
+  if(!DETAIL) return;
+  var v=vmByName(DETAIL.name); if(!v||!$('#d-actions')) return;
+  var top=$('#d-top'); if(top){ var tmp=document.createElement('div'); tmp.innerHTML=vmHead(v); top.replaceWith(tmp.firstChild); }
+  paintDetailActions(v);
+  var c=$('#d-cpu'), m=$('#d-mem'); if(c) c.value=v.cpu; if(m) m.value=mib(v.maxMemKiB)+'M';
+  var a=$('#d-autostart'); if(a) a.innerHTML=ic(v.autostart?'check':'x')+(v.autostart?'Autostart enabled':'Autostart disabled');
 }
 function paintDetailActions(v){
   var running=/running/i.test(v.state);
@@ -770,54 +1119,134 @@ function paintDetailActions(v){
     : '<button class="btn btn-default btn-sm" data-a="start">'+ic('play')+'Start</button>';
   box.querySelectorAll('[data-a]').forEach(function(b){ b.onclick=function(){ act(v.name, b.getAttribute('data-a')); }; });
 }
-async function sampleDetail(){
-  if(!DETAIL) return;
-  var D=DETAIL;
+async function refreshSnapshots(){
+  var box=$('#snap-list'); if(!box||!DETAIL) return;
   try{
-    var j=await api('/api/vms/'+encodeURIComponent(D.name)+'/stats');
-    var s=j.stats, t=j.t, cpuPct=null;
-    if(D.prev){ var dt=(t-D.prev.t)/1000;
-      if(dt>0) cpuPct=Math.max(0,Math.min(100,(s.cpuTimeNs-D.prev.cpu)/(dt*1e6)/Math.max(s.vcpus,1)*100)); }
-    D.prev={t:t,cpu:s.cpuTimeNs};
-    var memMiB=Math.round(s.memCurrentKib/1024), memMaxMiB=Math.round(s.memMaxKib/1024)||1;
-    var rx=0,tx=0;(s.net||[]).forEach(function(n){rx+=n.rxBytes;tx+=n.txBytes;});
-    var rd=0,wr=0;(s.block||[]).forEach(function(b){rd+=b.rdBytes;wr+=b.wrBytes;});
-    var lr={rx:0,tx:0,rd:0,wr:0};
-    if(D.prevNet){ var dtn=(t-D.prevNet.t)/1000;
-      if(dtn>0){ lr.rx=(rx-D.prevNet.rx)/dtn; lr.tx=(tx-D.prevNet.tx)/dtn; lr.rd=(rd-D.prevNet.rd)/dtn; lr.wr=(wr-D.prevNet.wr)/dtn; } }
-    D.prevNet={t:t,rx:rx,tx:tx,rd:rd,wr:wr};
-    pushHist(D.h.cpu, cpuPct===null?0:cpuPct); pushHist(D.h.mem, memMiB);
-    pushHist(D.h.rx, lr.rx*8/1000); pushHist(D.h.tx, lr.tx*8/1000);
-    pushHist(D.h.rd, lr.rd/1024); pushHist(D.h.wr, lr.wr/1024);
-    if(!DETAIL||DETAIL.name!==D.name||!$('#d-cpu-v')) return;
-    $('#d-cpu-v').innerHTML=(cpuPct===null?'–':cpuPct.toFixed(1)+' <small>% · '+s.vcpus+' vCPU</small>');
-    $('#d-cpu-g').innerHTML=chartSVG([{values:D.h.cpu,color:'#6ee7b7'}],100);
-    $('#d-mem-v').innerHTML=memMiB+' <small>/ '+memMaxMiB+' MiB</small>';
-    $('#d-mem-g').innerHTML=chartSVG([{values:D.h.mem,color:'#7dd3fc'}],memMaxMiB);
-    var nt=(D.h.rx[D.h.rx.length-1]||0)+(D.h.tx[D.h.tx.length-1]||0);
-    $('#d-net-v').innerHTML=nt.toFixed(0)+' <small>kbit/s</small>';
-    $('#d-net-g').innerHTML=chartSVG([{values:D.h.rx,color:'#6ee7b7'},{values:D.h.tx,color:'#7dd3fc'}]);
-    var dk=(D.h.rd[D.h.rd.length-1]||0)+(D.h.wr[D.h.wr.length-1]||0);
-    $('#d-disk-v').innerHTML=dk.toFixed(0)+' <small>Ko/s</small>';
-    $('#d-disk-g').innerHTML=chartSVG([{values:D.h.rd,color:'#6ee7b7'},{values:D.h.wr,color:'#7dd3fc'}]);
-  }catch(e){
-    if(DETAIL&&DETAIL.name===D.name&&$('#d-cpu-v')) $('#d-cpu-v').textContent='offline?';
-  }
+    var j=await api('/api/vms/'+encodeURIComponent(DETAIL.name)+'/snapshots');
+    var list=j.snapshots||[];
+    box.innerHTML=list.length?list.map(function(s){
+      return '<div class="snaprow"><span class="mono" style="font-weight:600">'+esc(s.name)+'</span>'
+      + '<span class="badge">'+esc(s.state)+'</span>'
+      + '<span style="color:var(--faint);font-size:12px">'+esc(s.created)+'</span><span style="flex:1"></span>'
+      + '<button class="btn btn-ghost btn-sm" data-revert="'+esc(s.name)+'" title="Restore">'+ic('rotate-ccw')+'</button>'
+      + '<button class="btn btn-ghost btn-sm" data-snapdel="'+esc(s.name)+'" title="Delete">'+ic('trash-2')+'</button></div>';
+    }).join(''):'<p class="card-d">No snapshot.</p>';
+    box.querySelectorAll('[data-revert]').forEach(function(b){ b.onclick=function(){ revertSnapshot(b.dataset.revert); }; });
+    box.querySelectorAll('[data-snapdel]').forEach(function(b){ b.onclick=function(){ delSnapshot(b.dataset.snapdel); }; });
+  }catch(e){ box.innerHTML='<p class="card-d">Snapshots unavailable: '+esc(e.message)+'</p>'; }
 }
+async function createSnapshot(){
+  var n=$('#snap-name').value.trim();
+  if(!/^[a-zA-Z0-9._-]+$/.test(n)){ toast('Invalid name','a-z, 0-9, _ - .',false); return; }
+  try{ var j=await api('/api/vms/'+encodeURIComponent(DETAIL.name)+'/snapshots',{method:'POST',body:JSON.stringify({name:n,diskOnly:$('#snap-disk').checked})});
+    toast(j.message); logA('snapshot '+DETAIL.name+'@'+n); $('#snap-name').value=''; refreshSnapshots(); }
+  catch(e){ toast('Snapshot impossible', e.message, false); }
+}
+async function revertSnapshot(snap){
+  if(!confirm('Restore '+DETAIL.name+' to \''+snap+'\'? (current state lost)')) return;
+  try{ var j=await api('/api/vms/'+encodeURIComponent(DETAIL.name)+'/snapshots/'+encodeURIComponent(snap)+'/revert',{method:'POST'});
+    toast(j.message); logA('revert '+DETAIL.name+'@'+snap); }
+  catch(e){ toast('Restore failed', e.message, false); }
+}
+async function delSnapshot(snap){
+  if(!confirm('Delete snapshot \''+snap+'\'?')) return;
+  try{ var j=await api('/api/vms/'+encodeURIComponent(DETAIL.name)+'/snapshots/'+encodeURIComponent(snap),{method:'DELETE'});
+    toast(j.message); logA('snapshot '+DETAIL.name+'@'+snap+' deleted'); refreshSnapshots(); }
+  catch(e){ toast('Deletion failed', e.message, false); }
+}
+function ingestSample(d){
+  var D=DETAIL; if(!D||!d.ok) return;
+  var s=d.stats, t=d.t, cpuPct=null;
+  if(D.prev){ var dt=(t-D.prev.t)/1000;
+    if(dt>0) cpuPct=Math.max(0,Math.min(100,(s.cpuTimeNs-D.prev.cpu)/(dt*1e6)/Math.max(s.vcpus,1)*100)); }
+  D.prev={t:t,cpu:s.cpuTimeNs};
+  var memMiB=Math.round(s.memCurrentKib/1024), memMaxMiB=Math.round(s.memMaxKib/1024)||1;
+  var rx=0,tx=0;(s.net||[]).forEach(function(n){rx+=n.rxBytes;tx+=n.txBytes;});
+  var rd=0,wr=0;(s.block||[]).forEach(function(b){rd+=b.rdBytes;wr+=b.wrBytes;});
+  var lr={rx:0,tx:0,rd:0,wr:0};
+  if(D.prevNet){ var dtn=(t-D.prevNet.t)/1000;
+    if(dtn>0){ lr.rx=Math.max(0,(rx-D.prevNet.rx)/dtn); lr.tx=Math.max(0,(tx-D.prevNet.tx)/dtn); lr.rd=Math.max(0,(rd-D.prevNet.rd)/dtn); lr.wr=Math.max(0,(wr-D.prevNet.wr)/dtn); } }
+  D.prevNet={t:t,rx:rx,tx:tx,rd:rd,wr:wr};
+  pushHist(D.h.cpu, cpuPct===null?0:cpuPct); pushHist(D.h.mem, memMiB);
+  pushHist(D.h.rx, lr.rx*8/1000); pushHist(D.h.tx, lr.tx*8/1000);
+  pushHist(D.h.rd, lr.rd/1024); pushHist(D.h.wr, lr.wr/1024);
+  if(!DETAIL||DETAIL.name!==D.name||!$('#d-cpu-v')) return;
+  $('#d-cpu-v').innerHTML=(cpuPct===null?'–':cpuPct.toFixed(1)+' <small>% · '+s.vcpus+' vCPU</small>');
+  $('#d-cpu-g').innerHTML=chartSVG('cpu',[{values:D.h.cpu,color:'#6ee7b7',label:'CPU'}],{max:100,fmt:function(v){return v.toFixed(0)+' %';},secsPerPt:2});
+  $('#d-mem-v').innerHTML=memMiB+' <small>/ '+memMaxMiB+' MiB</small>';
+  $('#d-mem-g').innerHTML=chartSVG('mem',[{values:D.h.mem,color:'#7dd3fc',label:'RAM'}],{max:memMaxMiB,fmt:function(v){return Math.round(v)+' M';},secsPerPt:2});
+  var nt=(D.h.rx[D.h.rx.length-1]||0)+(D.h.tx[D.h.tx.length-1]||0);
+  $('#d-net-v').innerHTML=fmtRate(nt*1000/8*8/1000, true);
+  $('#d-net-g').innerHTML=chartSVG('net',[{values:D.h.rx,color:'#6ee7b7',label:'rx'},{values:D.h.tx,color:'#7dd3fc',label:'tx'}],{fmt:function(v){return fmtRate(v,true);},secsPerPt:2});
+  var dk=(D.h.rd[D.h.rd.length-1]||0)+(D.h.wr[D.h.wr.length-1]||0);
+  $('#d-disk-v').innerHTML=fmtRate(dk,false);
+  $('#d-disk-g').innerHTML=chartSVG('disk',[{values:D.h.rd,color:'#6ee7b7',label:'read'},{values:D.h.wr,color:'#7dd3fc',label:'write'}],{fmt:function(v){return fmtRate(v,false);},secsPerPt:2});
+}
+function fmtRate(v, bits){
+  if(bits){ if(v>=1000) return (v/1000).toFixed(1)+' <small>Mbit/s</small>'; return v.toFixed(0)+' <small>kbit/s</small>'; }
+  if(v>=1024) return (v/1024).toFixed(1)+' <small>Mo/s</small>'; return v.toFixed(0)+' <small>Ko/s</small>';
+}
+/* ----- roadmap ----- */
+var ROADMAP=[
+  {s:'done',t:'Complete panel',d:'Sidebar, router, dashboard, creation wizard, ISO library, ⌘K palette, activity log.'},
+  {s:'done',t:'Real-time graphs',d:'CPU, RAM, network, disk via live socket (HTTP fallback), axes, adaptive units.'},
+  {s:'done',t:'VNC + SPICE console',d:'noVNC and spice-html5 built in, ephemeral tokens, in-house WebSocket tunnel.'},
+  {s:'done',t:'Snapshots',d:'Creation (disk only or +RAM), restore, delete.'},
+  {s:'done',t:'ISO upload',d:'Streamed upload to the hypervisor, progress, no memory limit.'},
+  {s:'done',t:'Light/dark themes',d:'CSS tokens, persisted preference.'},
+  {s:'done',t:'Security',d:'256-bit API key, edge + app rate limits, TLS, 100 % local (zero CDN).'},
+  {s:'next',t:'Scheduled backups',d:'qcow2 exports + rotation, one-click restore.'},
+  {s:'next',t:'TOTP 2FA on login',d:'Second factor on top of the API key.'},
+  {s:'next',t:'Multi-hypervisor',d:'Several libvirt URIs, switch in the sidebar.'},
+  {s:'later',t:'Cloud-init',d:'Hostname/users/ssh-keys form at creation.'},
+  {s:'later',t:'Persisted metrics',d:'Long-term history (day/week) instead of 3 minutes.'},
+  {s:'later',t:'Scheduling',d:'Scheduled start/stop (cron) per VM.'},
+];
+function vRoadmap(){
+  function sec(st, title, icon){
+    var items=ROADMAP.filter(function(r){return r.s===st;});
+    return '<div class="card"><div class="card-h"><h2 class="card-t">'+ic(icon)+title+' <span class="badge">'+items.length+'</span></h2></div>'
+    + '<div class="card-c rmsec">'+items.map(function(r){
+      return '<div class="rmitem '+st+'"><div class="ric">'+ic(st==='done'?'check':(st==='next'?'clock':'rocket'))+'</div>'
+      + '<div><b>'+esc(r.t)+'</b><p>'+esc(r.d)+'</p></div></div>'; }).join('')+'</div></div>';
+  }
+  view(sec('done','Available','check')+sec('next','Next','clock')+sec('later','Later','rocket'));
+}
+/* ----- settings ----- */
+function vSettings(){
+  view('<div class="card"><div class="card-h"><h2 class="card-t">'+ic('settings')+'Settings</h2></div><div class="card-c">'
+  + '<div class="setrow"><div class="grow"><b>Theme</b><p>Light or dark, remembered in the browser.</p></div>'
+  + '<button class="btn btn-outline btn-sm" onclick="toggleTheme()">'+ic('sun')+'Toggle</button></div>'
+  + '<div class="setrow"><div class="grow"><b>Endpoint</b><p class="mono">'+esc(location.origin)+'</p></div>'
+  + '<span class="badge">'+esc(ENV_INFO.mode)+(ENV_INFO.host?' · '+esc(ENV_INFO.host):'')+'</span></div>'
+  + '<div class="setrow"><div class="grow"><b>Console</b><p>'+(ENV_INFO.console?'VNC + SPICE enabled':'Disabled (NOVNC_DIR empty)')+'</p></div></div>'
+  + '<div class="setrow"><div class="grow"><b>Change API key</b><p>Forget this tab\'s key and return to the login.</p></div>'
+  + '<button class="btn btn-outline btn-sm" onclick="changeKey()">'+ic('key-round')+'Change</button></div>'
+  + '<div class="setrow"><div class="grow"><b>Clear activity</b><p>Empties the local log of the last 30 actions.</p></div>'
+  + '<button class="btn btn-outline btn-sm" onclick="clearActs()">'+ic('trash-2')+'Clear</button></div>'
+  + '</div></div>'
+  + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('server')+'About</h2></div>'
+  + '<div class="card-c"><p class="card-d">vm-manager: Bun backend + vanilla frontend, 100 % local (no CDN, no telemetry).<br>Lucide icons (ISC), SPICE client (LGPL/MIT, see /spice/).</p></div></div>');
+}
+function clearActs(){ try{localStorage.removeItem('vm_acts');}catch(e){} toast('Log cleared'); }
 /* ---------- palette ---------- */
-var PAL_IDX=0;
+var PAL_IDX=0, PAL_ITEMS=[];
 function palItems(){
   var items=[
     {icon:'plus',label:'Create a machine',hint:'view',run:function(){go('#/create');}},
-    {icon:'layout-dashboard',label:'Go to dashboard',hint:'view',run:function(){go('#/dashboard');}},
+    {icon:'layout-dashboard',label:'Dashboard',hint:'view',run:function(){go('#/dashboard');}},
+    {icon:'monitor',label:'Machines',hint:'view',run:function(){go('#/machines');}},
     {icon:'disc-3',label:'ISO library',hint:'view',run:function(){go('#/isos');}},
+    {icon:'milestone',label:'Roadmap',hint:'view',run:function(){go('#/roadmap');}},
+    {icon:'settings',label:'Settings',hint:'view',run:function(){go('#/settings');}},
+    {icon:'sun',label:'Toggle theme',hint:'action',run:function(){toggleTheme();}},
     {icon:'refresh-cw',label:'Refresh data',hint:'action',run:function(){refresh();}},
   ];
   VM_CACHE.forEach(function(v){
     var running=/running/i.test(v.state);
     items.push({icon:osIcon((v.os||{}).family||'other'),label:v.name,hint:(v.cpu||'?')+'c · '+mib(v.maxMemKiB||0)+'M',
       run:(function(n){return function(){go('#/vm/'+encodeURIComponent(n));};})(v.name)});
-    if(running) items.push({icon:'monitor',label:'Console : '+v.name,hint:'noVNC',run:(function(n){return function(){openConsole(n);};})(v.name)});
+    if(running) items.push({icon:'monitor',label:'Console : '+v.name,hint:'VNC/SPICE',run:(function(n){return function(){openConsole(n);};})(v.name)});
   });
   return items;
 }
@@ -831,10 +1260,9 @@ function paintPal(q){
     return '<div class="palitem'+(x===0?' sel':'')+'" data-x="'+x+'">'+ic(i.icon)+'<span>'+esc(i.label)+'</span><small>'+esc(i.hint||'')+'</small></div>';
   }).join('') : '<div style="padding:18px;text-align:center;color:var(--faint);font-size:13px">Nothing found.</div>';
   $all('#pal-list .palitem').forEach(function(el){
-    el.onclick=function(){ closePalette(); items[Number(el.dataset.x)].run(); };
+    el.onclick=function(){ closePalette(); PAL_ITEMS[Number(el.dataset.x)].run(); };
   });
 }
-var PAL_ITEMS=[];
 $('#pal-input').addEventListener('input', function(){ paintPal($('#pal-input').value); });
 document.addEventListener('keydown', function(e){
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){ e.preventDefault();
@@ -847,7 +1275,6 @@ document.addEventListener('keydown', function(e){
 });
 function paintPalSel(){ $all('#pal-list .palitem').forEach(function(el,x){ el.classList.toggle('sel', x===PAL_IDX); }); }
 /* ---------- boot ---------- */
-function shortIso(p){ var i=p.lastIndexOf('/'); return i===-1?p:p.slice(i+1); }
 (async function(){
   try{
     var h=await (await fetch('/health')).json();

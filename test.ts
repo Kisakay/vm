@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName } from "./lib.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -58,9 +58,24 @@ eq(parseDomblklist("Type Device Target Source\n---------------------------------
    { type: "file", device: "cdrom", target: "sda", source: "-" }], "domblklist");
 eq(parseDomblklist(""), [], "empty domblklist");
 
-const LS = "total 8\n-rw-r--r-- 1 root root 4831838208 oct.  9 2025 win10.iso\n-rw-r--r-- 1 root root  2341234 oct.  9 12:00 debian netinst.iso\ndrwxr-xr-x 2 root root 4096 oct. 9 12:00 subdir\n-rw-r--r-- 1 root root 123 oct. 9 12:00 notes.txt\n";
+const LS = "total 8\n-rw-r--r-- 1 root root 4831838208 oct.  9 2025 win10.iso\n-rw-r--r-- 1 root root  2341234 oct.  9 12:00 debian netinst.iso\ndrwxr-xr-x 2 root root 4096 oct. 9 12:00 subdir\n-rw-r--r-- 1 root root 123 oct. 9 12:00 notes.txt\n-rw-r--r-- 1 root root 999999999 9 oct.  13:43 fr-locale.iso\n";
 eq(parseLsL(LS, "/iso"),
-  [{ path: "/iso/win10.iso", size: 4831838208 }, { path: "/iso/debian netinst.iso", size: 2341234 }], "ls -l iso");
+  [{ path: "/iso/win10.iso", size: 4831838208 }, { path: "/iso/debian netinst.iso", size: 2341234 }, { path: "/iso/fr-locale.iso", size: 999999999 }], "ls -l iso");
+
+const SNAPS = " Name                 Creation Time             State\n------------------------------------------------------------\n snap1                2026-10-09 12:00:00 +0200 shutoff\n snap2                2026-10-10 08:30:11 +0200 running\n";
+eq(parseSnapshotList(SNAPS),
+  [{ name: "snap1", created: "2026-10-09 12:00:00 +0200", state: "shutoff" },
+   { name: "snap2", created: "2026-10-10 08:30:11 +0200", state: "running" }], "snapshot-list");
+eq(parseSnapshotList(" Name Creation Time State\n------------------------------------------------------------\n"), [], "empty snapshot-list");
+
+eq(sanitizeIsoName("win10.iso"), "win10.iso", "iso ok");
+eq(sanitizeIsoName("debian netinst (1).ISO"), "debian netinst (1).ISO", "iso spaces/parens/uppercase");
+eq(sanitizeIsoName("../evil.iso"), "evil.iso", "traversal neutralized (basename)");
+let threw = 0;
+for (const bad of ["x.img", "a'b.iso", ".iso", "-x.iso", "a".repeat(130) + ".iso", "semi;colon.iso"]) {
+  try { sanitizeIsoName(bad); } catch { threw++; }
+}
+eq(threw, 6, "invalid isos rejected");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

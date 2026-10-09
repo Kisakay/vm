@@ -11,8 +11,8 @@
 // Generate a key: bun run genkey
 
 import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL } from "./lib.ts";
+import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName } from "./lib.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -149,9 +149,16 @@ function sshBase(): string[] {
 
 // Command run ON the remote hypervisor (ISO listing, debug...).
 // Disk/VM operations go through libvirt (vol-create-as, virt-install --connect).
+// Each argument is quoted for the remote shell (names with spaces OK).
+const sq = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 async function sshRun(remoteCmd: string[]) {
   if (!REMOTE_SSH) throw new Error("REMOTE_SSH not configured (required in remote mode)");
-  return run([...sshBase(), REMOTE_SSH, "--", ...remoteCmd]);
+  return run([...sshBase(), REMOTE_SSH, "--", ...remoteCmd.map(sq)]);
+}
+// Shell string run as is (redirections...). Only use with paths already quoted via sq().
+async function sshRaw(shell: string) {
+  if (!REMOTE_SSH) throw new Error("REMOTE_SSH not configured (required in remote mode)");
+  return run([...sshBase(), REMOTE_SSH, shell]);
 }
 
 function parseDominfo(text: string): Record<string, string> {
@@ -204,16 +211,19 @@ async function listVMs() {
         disks: parseDomblklist(blk.out),
         id: d["Id"] ?? "-",
         os: detectOS(xml.out, name),
+        graphics: parseGraphics(xml.out),
       };
     }),
   );
 }
 
-// ---------- noVNC console (ephemeral tokens, single use) ----------
+// ---------- console (ephemeral tokens, TTL; no more single use: noVNC reconnects) ----------
 const consoleTokens = new Map<string, { host: string; port: number; expires: number }>();
+const statTickets = new Map<string, { name: string; expires: number }>();
 setInterval(() => {
   const now = Date.now();
   for (const [t, s] of consoleTokens) if (s.expires < now) consoleTokens.delete(t);
+  for (const [t, s] of statTickets) if (s.expires < now) statTickets.delete(t);
 }, 60_000);
 
 const MIME: Record<string, string> = {
@@ -224,7 +234,7 @@ const MIME: Record<string, string> = {
 };
 
 // ---------- server ----------
-const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }>({
+const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; statName?: string; stopStat?: () => void }>({
   port: PORT,
   hostname: HOST,
   async fetch(req, srv) {
@@ -247,18 +257,43 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
       return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
     }
 
-    // WebSocket → TCP VNC bridge. Auth = single-use ephemeral token in the query
-    // (obtained via the authenticated API): the browser cannot set a Bearer header on a WS.
-    if (p === "/websockify") {
+    // Vendored SPICE client (spice-html5) + custom console.html page: public, no secret.
+    if (p === "/spice/" || p.startsWith("/spice/")) {
+      const rel = decodeURIComponent(p.slice("/spice/".length));
+      if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return bad("invalid path", 400);
+      const ext = rel.slice(rel.lastIndexOf("."));
+      const f = Bun.file(import.meta.dir + "/public/spice/" + rel);
+      if (!(await f.exists())) return bad("not found", 404);
+      return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+    }
+
+    // WebSocket → TCP bridge (VNC or SPICE, pure byte relay). Auth = token
+    // ephemeral in query (the browser cannot set a header in WS).
+    // TTL only, not single use: clients reconnect (reconnect=true).
+    if (p === "/websockify" || p === "/websockify/") {
       if (!NOVNC_DIR) return new Response("console disabled", { status: 404 });
       const token = url.searchParams.get("token") ?? "";
       const sess = token ? consoleTokens.get(token) : undefined;
       if (!sess || sess.expires < Date.now()) return new Response("forbidden", { status: 403 });
-      consoleTokens.delete(token);
       const upgraded = srv.upgrade(req, {
         data: { target: { host: sess.host, port: sess.port } },
         headers: { "Sec-WebSocket-Protocol": "binary" },
       });
+      if (!upgraded) return new Response("upgrade failed", { status: 500 });
+      return undefined as unknown as Response;
+    }
+
+    // Live stats per socket: ephemeral ticket (POST /api/vms/:name/stats-ticket),
+    // then wss://.../ws/stats?name=X&ticket=Y. Push every 2 s, no polling.
+    if (p === "/ws/stats") {
+      const token = url.searchParams.get("ticket") ?? "";
+      const qn = url.searchParams.get("name") ?? "";
+      const sess = token ? statTickets.get(token) : undefined;
+      if (!sess || sess.expires < Date.now() || sess.name !== qn || !NAME_RE.test(qn)) {
+        return new Response("forbidden", { status: 403 });
+      }
+      statTickets.delete(token);
+      const upgraded = srv.upgrade(req, { data: { statName: qn } });
       if (!upgraded) return new Response("upgrade failed", { status: 500 });
       return undefined as unknown as Response;
     }
@@ -293,6 +328,81 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
             if (r.code === 0 && r.out) out.push(...parseLsL(r.out, d));
           }
           return Response.json({ ok: true, isos: out });
+        }
+
+        if (p === "/api/host/stats" && req.method === "GET") {
+          const [info, mem, c1] = await Promise.all([
+            run(virshCmd(["nodeinfo"])),
+            run(virshCmd(["nodememstats"])),
+            run(virshCmd(["nodecpustats"])),
+          ]);
+          if (info.code !== 0) return bad(info.err || "nodeinfo failed", 500);
+          await new Promise((r) => setTimeout(r, 600));
+          const c2 = await run(virshCmd(["nodecpustats"]));
+          const kv = (t: string) => {
+            const m: Record<string, string> = {};
+            for (const l of t.split("\n")) {
+              const mm = l.match(/^\s*([A-Za-z0-9_.-]+)\s*:\s*(\S+)/);
+              if (mm) m[mm[1]] = mm[2];
+            }
+            return m;
+          };
+          const a = kv(c1.out), b = kv(c2.out);
+          const tot = (o: Record<string, string>) => ["user", "system", "idle", "iowait"].reduce((s, k) => s + (Number(o[k]) || 0), 0);
+          const dt = tot(b) - tot(a), di = (Number(b.idle) || 0) - (Number(a.idle) || 0);
+          const cpuPct = dt > 0 ? Math.max(0, Math.min(100, (1 - di / dt) * 100)) : 0;
+          return Response.json({ ok: true, info: parseDominfo(info.out), mem: parseDommemstat(mem.out), cpuPct: Math.round(cpuPct * 10) / 10 });
+        }
+
+        if (p === "/api/isos/upload" && req.method === "POST") {
+          // Raw upload (octet-stream + X-Filename header): streamed without buffering,
+          // large ISOs never go through RAM. Behind a reverse proxy, limit
+          // is the proxy's body limit; direct (SSH tunnel) there is no limit.
+          const rawName = req.headers.get("x-filename") ?? "";
+          let fname: string;
+          try { fname = sanitizeIsoName(rawName); } catch (e: any) { return bad(e.message, 400); }
+          if (!req.body) return bad("empty body", 400);
+          const targetDir = REMOTE ? REMOTE_ISO_DIRS[0] : ISO_DIR;
+          if (!targetDir) return bad("no ISO directory configured", 500);
+          const finalP = targetDir + "/" + fname;
+          const partP = finalP + ".part";
+          const ex = REMOTE ? await sshRun(["test", "-e", finalP]) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
+          if (ex.code === 0) return bad("this ISO already exists", 409);
+          let received = 0;
+          const pump = async (write: (c: Uint8Array) => unknown, done: () => unknown) => {
+            for await (const chunk of req.body as any) {
+              const u = chunk as Uint8Array;
+              received += u.length;
+              await write(u);
+            }
+            await done();
+          };
+          try {
+            if (REMOTE) {
+              if (!REMOTE_SSH) return bad("REMOTE_SSH required", 500);
+              const proc = Bun.spawn([...sshBase(), REMOTE_SSH, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+              const stdin = (proc as any).stdin;
+              if (!stdin) throw new Error("ssh stdin unavailable");
+              await pump((c) => stdin.write(c), () => stdin.end());
+              const [err, code] = await Promise.all([(new Response((proc as any).stderr).text()), (proc as any).exited]);
+              if (code !== 0) { await sshRun(["rm", "-f", partP]); return bad("remote write: " + (err || ("exit " + code)), 500); }
+              const mv = await sshRun(["mv", partP, finalP]);
+              if (mv.code !== 0) { await sshRun(["rm", "-f", partP]); return bad("remote finalization: " + mv.err, 500); }
+            } else {
+              const w = Bun.file(partP).writer();
+              try {
+                await pump((c) => w.write(c), () => w.end());
+                renameSync(partP, finalP);
+              } catch (e: any) {
+                try { w.end(); } catch {}
+                try { unlinkSync(partP); } catch {}
+                throw e;
+              }
+            }
+          } catch (e: any) {
+            return bad(e?.message ?? String(e), 500);
+          }
+          return Response.json({ ok: true, path: finalP, size: received });
         }
 
         if (p === "/api/vms" && req.method === "POST") {
@@ -426,8 +536,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
             if (xml.code !== 0) return bad(xml.err || "dumpxml failed", 500);
             const g = parseGraphics(xml.out);
             if (!g) return bad("no graphical console on this VM", 400);
-            if (g.type !== "vnc") return bad(`console ${g.type} not supported; recreate the VM with VNC`, 400);
-            if (!g.port) return bad("start the VM first (VNC port not allocated)", 400);
+            if (g.type !== "vnc" && g.type !== "spice") return bad(`console ${g.type} not supported`, 400);
+            if (!g.port) return bad("start the VM first (port not allocated)", 400);
             let host = g.listen;
             if (!host || host === "0.0.0.0" || host === "::" || host === "[::]") {
               host = REMOTE ? (remoteHost() ?? "") : "127.0.0.1";
@@ -438,8 +548,50 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
             const base = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
             const u = new URL(base);
             const port = u.port || (u.protocol === "https:" ? "443" : "80");
-            const urlOut = `${base}/console/vnc.html?host=${encodeURIComponent(u.hostname)}&port=${port}&path=websockify&token=${token}&encrypt=${u.protocol === "https:" ? "true" : "false"}&autoconnect=true&reconnect=true`;
-            return Response.json({ ok: true, url: urlOut, expiresIn: Math.round(CONSOLE_TOKEN_TTL_MS / 1000) });
+            const page = g.type === "vnc" ? "/console/vnc.html" : "/spice/console.html";
+            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=websockify&token=${token}&encrypt=${u.protocol === "https:" ? "true" : "false"}&autoconnect=true&reconnect=true`;
+            return Response.json({ ok: true, url: urlOut, client: g.type, expiresIn: Math.round(CONSOLE_TOKEN_TTL_MS / 1000) });
+          }
+
+          if (rest === "/stats-ticket" && req.method === "POST") {
+            const ticket = randomBytes(16).toString("hex");
+            statTickets.set(ticket, { name, expires: Date.now() + 60_000 });
+            return Response.json({ ok: true, ticket, path: "/ws/stats?name=" + encodeURIComponent(name) + "&ticket=" + ticket });
+          }
+
+          if (rest === "/snapshots" && req.method === "GET") {
+            const r = await run(virshCmd(["snapshot-list", name]));
+            if (r.code !== 0) return bad(r.err || "snapshot-list failed", 500);
+            return Response.json({ ok: true, snapshots: parseSnapshotList(r.out) });
+          }
+
+          if (rest === "/snapshots" && req.method === "POST") {
+            const b = (await req.json().catch(() => ({}))) as any;
+            const snap = String(b.name ?? "");
+            if (!snap || !NAME_RE.test(snap)) return bad("invalid snapshot name (a-z, 0-9, _ - .)", 400);
+            const desc = String(b.description ?? "");
+            const args = virshCmd(["snapshot-create-as", name, snap]);
+            if (desc) args.push("--description", desc);
+            if (b.diskOnly !== false) args.push("--disk-only");
+            const r = await run(args);
+            if (r.code !== 0) return bad(r.err || "snapshot creation failed", 500);
+            return Response.json({ ok: true, message: `snapshot '${snap}' created` });
+          }
+
+          if (rest.startsWith("/snapshots/")) {
+            const parts = rest.slice("/snapshots/".length).split("/");
+            const snap = decodeURIComponent(parts[0] ?? "");
+            if (!snap || !NAME_RE.test(snap)) return bad("invalid snapshot name", 400);
+            if (parts[1] === "revert" && req.method === "POST") {
+              const r = await run(virshCmd(["snapshot-revert", name, snap]));
+              if (r.code !== 0) return bad(r.err || "restore failed", 500);
+              return Response.json({ ok: true, message: `VM restored to '${snap}'` });
+            }
+            if (!parts[1] && req.method === "DELETE") {
+              const r = await run(virshCmd(["snapshot-delete", name, snap]));
+              if (r.code !== 0) return bad(r.err || "deletion failed", 500);
+              return Response.json({ ok: true, message: `snapshot '${snap}' deleted` });
+            }
           }
 
           if (rest === "" && req.method === "DELETE") {
@@ -464,7 +616,9 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
 
   websocket: {
     async open(ws) {
-      const t = ws.data.target;
+      const d = ws.data as any;
+      if (d.statName) { startStatLoop(ws as any); return; }
+      const t = d.target;
       if (!t) { try { ws.close(1008, "no target"); } catch {} return; }
       try {
         const sock = await Bun.connect({
@@ -488,9 +642,31 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }
         else sock.write(msg instanceof Uint8Array ? msg : new Uint8Array(msg as ArrayBuffer));
       } catch {}
     },
-    close(ws) { try { ws.data.sock?.end(); } catch {} },
+    close(ws) { try { (ws.data as any).stopStat?.(); } catch {} try { (ws.data as any).sock?.end(); } catch {} },
   },
 });
+
+// Stats push loop (2 s) for a /ws/stats client. Stops on close.
+async function startStatLoop(ws: any) {
+  const name: string = ws.data.statName;
+  let alive = true;
+  ws.data.stopStat = () => { alive = false; };
+  while (alive) {
+    try {
+      const [ds, mm] = await Promise.all([
+        run(virshCmd(["domstats", name, "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"])),
+        run(virshCmd(["dommemstat", name])),
+      ]);
+      if (!alive) break;
+      try {
+        if (ds.code === 0) ws.send(JSON.stringify({ ok: true, t: Date.now(), stats: parseDomstats(ds.out), mem: parseDommemstat(mm.out) }));
+        else ws.send(JSON.stringify({ ok: false, error: ds.err || "domstats failed" }));
+      } catch { break; }
+    } catch { break; }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  try { ws.close(); } catch {}
+}
 
 console.log(`vm-manager on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
 if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
