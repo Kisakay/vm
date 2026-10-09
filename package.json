@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun run server.ts",
-    "genkey": "bun run genkey.ts"
+    "genkey": "bun run genkey.ts",
+    "test": "bun run test.ts"
   }
 }

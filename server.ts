@@ -10,8 +10,9 @@
 // Auth: all /api/* routes require `Authorization: Bearer <key>`.
 // Generate a key: bun run genkey
 
-import { timingSafeEqual, createHash } from "node:crypto";
+import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics } from "./lib.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -32,6 +33,11 @@ const LOCAL_ISO_DIRS = [ISO_DIR, IMAGE_DIR, "/srv/isos"];
 const REMOTE = LIBVIRT_URI !== "";
 // Host key verification on the libvirt side: normal (default, safe) or ignore (TOFU, discouraged).
 const LIBVIRT_KNOWN_HOSTS_VERIFY = process.env.LIBVIRT_KNOWN_HOSTS_VERIFY ?? "normal";
+// noVNC console: static files + built-in WebSocket->VNC bridge (no external websockify).
+const NOVNC_DIR = process.env.NOVNC_DIR ?? ""; // e.g. ${pkgs.novnc}/share/webapps/novnc (empty = console disabled)
+const CONSOLE_URL_BASE = process.env.CONSOLE_URL_BASE ?? ""; // e.g. https://vm.example.com (default: http://HOST:PORT)
+const VNC_LISTEN = process.env.VNC_LISTEN ?? (REMOTE ? "0.0.0.0" : "127.0.0.1");
+const CONSOLE_TOKEN_TTL_MS = 90_000;
 
 // Effective URI: the base + the SSH options (key, known_hosts) passed to libvirt.
 // Without it, virsh's internal ssh would use neither your key nor your known_hosts.
@@ -182,9 +188,10 @@ async function listVMs() {
   const names = v.out.split("\n").map((s) => s.trim()).filter(Boolean);
   return Promise.all(
     names.map(async (name) => {
-      const [info, blk] = await Promise.all([
+      const [info, blk, xml] = await Promise.all([
         run(virshCmd(["dominfo", name])),
         run(virshCmd(["domblklist", name, "--details"])),
+        run(virshCmd(["dumpxml", name])),
       ]);
       const d = parseDominfo(info.out);
       return {
@@ -196,21 +203,65 @@ async function listVMs() {
         usedMemKiB: Number(d["Used memory"]?.split(" ")[0] ?? 0) || 0,
         disks: blk.out,
         id: d["Id"] ?? "-",
+        os: detectOS(xml.out, name),
       };
     }),
   );
 }
 
+// ---------- noVNC console (ephemeral tokens, single use) ----------
+const consoleTokens = new Map<string, { host: string; port: number; expires: number }>();
+setInterval(() => {
+  const now = Date.now();
+  for (const [t, s] of consoleTokens) if (s.expires < now) consoleTokens.delete(t);
+}, 60_000);
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json",
+  ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml",
+  ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
+};
+
 // ---------- server ----------
-const server = Bun.serve({
+const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any }>({
   port: PORT,
   hostname: HOST,
-  async fetch(req) {
+  async fetch(req, srv) {
     const url = new URL(req.url);
     const p = url.pathname;
 
     if (p === "/" || p === "/index.html") return new Response(Bun.file(import.meta.dir + "/public/index.html"));
-    if (p === "/health") return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost() });
+    if (p === "/health") {
+      return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "" });
+    }
+
+    // Static noVNC files (vnc.html + core/vendor/app): public, no secret.
+    if (p === "/console/" || p.startsWith("/console/")) {
+      if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
+      const rel = decodeURIComponent(p.slice("/console/".length));
+      if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return bad("invalid path", 400);
+      const ext = rel.slice(rel.lastIndexOf("."));
+      const f = Bun.file(NOVNC_DIR + "/" + rel);
+      if (!(await f.exists())) return bad("not found", 404);
+      return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+    }
+
+    // WebSocket → TCP VNC bridge. Auth = single-use ephemeral token in the query
+    // (obtained via the authenticated API): the browser cannot set a Bearer header on a WS.
+    if (p === "/websockify") {
+      if (!NOVNC_DIR) return new Response("console disabled", { status: 404 });
+      const token = url.searchParams.get("token") ?? "";
+      const sess = token ? consoleTokens.get(token) : undefined;
+      if (!sess || sess.expires < Date.now()) return new Response("forbidden", { status: 403 });
+      consoleTokens.delete(token);
+      const upgraded = srv.upgrade(req, {
+        data: { target: { host: sess.host, port: sess.port } },
+        headers: { "Sec-WebSocket-Protocol": "binary" },
+      });
+      if (!upgraded) return new Response("upgrade failed", { status: 500 });
+      return undefined as unknown as Response;
+    }
 
     if (p.startsWith("/api/")) {
       if (!isAuthorized(req)) {
@@ -276,7 +327,7 @@ const server = Bun.serve({
               "--disk", `vol=${LIBVIRT_POOL}/${volName}`,
               "--cdrom", String(iso),
               "--os-variant", "detect=on,require=off",
-              "--graphics", "spice",
+              "--graphics", `vnc,listen=${VNC_LISTEN}`,
               "--video", "qxl",
               "--network", "network=default",
               "--boot", "uefi",
@@ -301,7 +352,7 @@ const server = Bun.serve({
             "--disk", `path=${diskPath},format=qcow2`,
             "--cdrom", String(iso),
             "--os-variant", "detect=on,require=off",
-            "--graphics", "spice",
+            "--graphics", `vnc,listen=${VNC_LISTEN}`,
             "--video", "qxl",
             "--network", "network=default",
             "--boot", "uefi",
@@ -362,6 +413,37 @@ const server = Bun.serve({
             return Response.json({ ok: errs.length === 0, message: applied.join(", ") || "nothing to change", warnings: errs });
           }
 
+          if (rest === "/stats" && req.method === "GET") {
+            const [ds, mm] = await Promise.all([
+              run(virshCmd(["domstats", name, "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"])),
+              run(virshCmd(["dommemstat", name])),
+            ]);
+            if (ds.code !== 0) return bad(ds.err || "domstats failed", 500);
+            return Response.json({ ok: true, t: Date.now(), stats: parseDomstats(ds.out), mem: parseDommemstat(mm.out) });
+          }
+
+          if (rest === "/console" && req.method === "POST") {
+            if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
+            const xml = await run(virshCmd(["dumpxml", name]));
+            if (xml.code !== 0) return bad(xml.err || "dumpxml failed", 500);
+            const g = parseGraphics(xml.out);
+            if (!g) return bad("no graphical console on this VM", 400);
+            if (g.type !== "vnc") return bad(`console ${g.type} not supported; recreate the VM with VNC`, 400);
+            if (!g.port) return bad("start the VM first (VNC port not allocated)", 400);
+            let host = g.listen;
+            if (!host || host === "0.0.0.0" || host === "::" || host === "[::]") {
+              host = REMOTE ? (remoteHost() ?? "") : "127.0.0.1";
+            }
+            if (!host) return bad("console host undetermined", 500);
+            const token = randomBytes(16).toString("hex");
+            consoleTokens.set(token, { host, port: g.port, expires: Date.now() + CONSOLE_TOKEN_TTL_MS });
+            const base = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
+            const u = new URL(base);
+            const port = u.port || (u.protocol === "https:" ? "443" : "80");
+            const urlOut = `${base}/console/vnc.html?host=${encodeURIComponent(u.hostname)}&port=${port}&path=websockify&token=${token}&encrypt=${u.protocol === "https:" ? "true" : "false"}&autoconnect=true&reconnect=true`;
+            return Response.json({ ok: true, url: urlOut, expiresIn: Math.round(CONSOLE_TOKEN_TTL_MS / 1000) });
+          }
+
           if (rest === "" && req.method === "DELETE") {
             const delStorage = url.searchParams.get("deleteStorage") !== "false";
             await run(virshCmd(["destroy", name]));
@@ -380,6 +462,35 @@ const server = Bun.serve({
     }
 
     return bad("not found", 404);
+  },
+
+  websocket: {
+    async open(ws) {
+      const t = ws.data.target;
+      if (!t) { try { ws.close(1008, "no target"); } catch {} return; }
+      try {
+        const sock = await Bun.connect({
+          hostname: t.host, port: t.port,
+          socket: {
+            data(_s, buf) { try { ws.sendBinary(buf); } catch {} },
+            close() { try { ws.close(); } catch {} },
+            error() { try { ws.close(); } catch {} },
+          },
+        });
+        ws.data.sock = sock;
+      } catch {
+        try { ws.close(1011, "tcp failed"); } catch {}
+      }
+    },
+    message(ws, msg) {
+      const sock = ws.data.sock;
+      if (!sock) return;
+      try {
+        if (typeof msg === "string") sock.write(msg);
+        else sock.write(msg instanceof Uint8Array ? msg : new Uint8Array(msg as ArrayBuffer));
+      } catch {}
+    },
+    close(ws) { try { ws.data.sock?.end(); } catch {} },
   },
 });
 

@@ -1,0 +1,57 @@
+// Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics } from "./lib.ts";
+
+let fails = 0;
+function eq(got: unknown, want: unknown, label: string) {
+  const a = JSON.stringify(got), b = JSON.stringify(want);
+  if (a === b) console.log("ok  - " + label);
+  else { console.log("FAIL- " + label + "\n  got:  " + a + "\n  want: " + b); fails++; }
+}
+
+const DOMSTATS = `Domain: 'win10'
+  state.state=1
+  state.reason=1
+  cpu.time=123456789000
+  cpu.user=100000000
+  cpu.system=20000000
+  balloon.current=4194304
+  balloon.maximum=4194304
+  balloon.swap_in=0
+  vcpu.current=2
+  vcpu.maximum=2
+  net.count=1
+  net.0.name=vnet3
+  net.0.rx.bytes=104857600
+  net.0.rx.pkts=80000
+  net.0.tx.bytes=52428800
+  net.0.tx.pkts=60000
+  block.count=1
+  block.0.name=vda
+  block.0.rd.bytes=1073741824
+  block.0.wr.bytes=2147483648
+`;
+const st = parseDomstats(DOMSTATS);
+eq(st.cpuTimeNs, 123456789000, "cpu.time");
+eq(st.vcpus, 2, "vcpus");
+eq(st.memCurrentKib, 4194304, "balloon.current");
+eq(st.memMaxKib, 4194304, "balloon.maximum");
+eq(st.net, [{ name: "net.0", rxBytes: 104857600, txBytes: 52428800, rxPkts: 80000, txPkts: 60000 }], "net");
+eq(st.block, [{ name: "block.0", rdBytes: 1073741824, wrBytes: 2147483648 }], "block");
+eq(parseDomstats("Domain: 'x'\n  cpu.time=5\n"), { cpuTimeNs: 5, vcpus: 1, memCurrentKib: 0, memMaxKib: 0, net: [], block: [] }, "partial domstats");
+eq(parseDomstats(""), { cpuTimeNs: 0, vcpus: 1, memCurrentKib: 0, memMaxKib: 0, net: [], block: [] }, "empty domstats");
+
+eq(parseDommemstat("actual 4194304\nrss 3012345\nswap_in 0\n"), { actual: 4194304, rss: 3012345, swap_in: 0 }, "dommemstat");
+
+const WIN_XML = `<domain><name>win10</name><os><type arch='x86_64'>hvm</type></os>
+<metadata><libosinfo:libosinfo xmlns:libosinfo="x"><libosinfo:os id="http://microsoft.com/win/10"/></libosinfo:libosinfo></metadata>
+<devices><graphics type='vnc' port='5901' autoport='yes' listen='0.0.0.0'/></devices></domain>`;
+eq(detectOS(WIN_XML, "win10").family, "windows", "os windows via libosinfo");
+eq(detectOS("<domain><name>srv</name></domain>", "debian12").family, "linux", "os via name");
+eq(detectOS("<domain><name>x</name><description>Ubuntu 24.04 LTS</description></domain>", "x"), { family: "linux", label: "Ubuntu" }, "os via description");
+eq(detectOS("<domain/>", "???"), { family: "other", label: "Other" }, "unknown os");
+
+eq(parseGraphics(WIN_XML), { type: "vnc", port: 5901, listen: "0.0.0.0" }, "graphics vnc");
+eq(parseGraphics("<domain/>"), null, "no graphics");
+
+if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
+console.log("all tests pass");

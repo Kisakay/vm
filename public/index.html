@@ -11,17 +11,16 @@
   --primary:#fafafa; --primary-txt:#09090b;
   --danger:#dc2626; --danger-bg:#1c0d0d; --danger-bd:#4c1d1d; --danger-txt:#fca5a5;
   --ok-bg:#0a1f16; --ok-bd:#14532d; --ok-txt:#6ee7b7;
+  --sky:#7dd3fc; --amber:#fcd34d;
   --r:10px; --rl:14px;
 }
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:var(--txt);background:var(--bg);
   font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-/* icons (inlined Lucide sprite, no CDN) */
 .ic{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .btn .ic{width:15px;height:15px}
 h1 .ic,h2 .ic{width:18px;height:18px}
-/* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;
   height:36px;padding:0 16px;border-radius:8px;font-size:13.5px;font-weight:500;cursor:pointer;user-select:none;
   border:1px solid transparent;background:transparent;color:var(--txt);transition:background .15s,border-color .15s}
@@ -30,50 +29,48 @@ h1 .ic,h2 .ic{width:18px;height:18px}
 .btn-default{background:var(--primary);color:var(--primary-txt)} .btn-default:hover{background:#e4e4e7}
 .btn-destructive{background:var(--danger);color:#fff} .btn-destructive:hover{background:#b91c1c}
 .btn-outline{border-color:var(--border)} .btn-outline:hover{background:#18181b}
-.btn-secondary{background:#27272a} .btn-secondary:hover{background:#3f3f46}
 .btn-ghost:hover{background:#18181b}
 .btn-sm{height:32px;padding:0 12px;font-size:12.5px}
 .btn-icon{width:36px;padding:0}
-/* cards */
 .card{background:var(--card);border:1px solid var(--border-soft);border-radius:var(--rl)}
 .card-h{padding:22px 22px 0} .card-c{padding:14px 22px} .card-f{padding:0 22px 20px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .card-t{margin:0;font-size:15.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
 .card-t .ic{color:var(--mut)}
 .card-d{margin:5px 0 0;font-size:13px;color:var(--mut)}
-/* fields */
 .lbl{display:block;font-size:13px;font-weight:500;margin-bottom:6px}
-.inp{display:flex;height:36px;width:100%;border-radius:8px;border:1px solid var(--border);background:transparent;
+.inp,select.inp{display:flex;height:36px;width:100%;border-radius:8px;border:1px solid var(--border);background:var(--card);
   padding:0 12px;font-size:13.5px;color:var(--txt)}
+select.inp{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center;padding-right:32px}
+select.inp option{background:#131316}
 .inp::placeholder{color:var(--faint)} .inp:focus{outline:2px solid #d4d4d8;outline-offset:1px}
-/* badges */
 .badge{display:inline-flex;align-items:center;gap:6px;border-radius:6px;border:1px solid var(--border);
   padding:2px 10px;font-size:12px;font-weight:600;color:var(--mut)}
 .badge-ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-txt)}
-/* header */
 header{position:sticky;top:0;z-index:40;border-bottom:1px solid var(--border-soft);background:rgba(9,9,11,.85);backdrop-filter:blur(10px)}
 .wrap{max-width:1150px;margin:auto;padding:0 16px}
 .hbar{height:56px;display:flex;align-items:center;gap:12px}
 .logo{width:32px;height:32px;border-radius:9px;background:var(--primary);color:var(--primary-txt);
-  display:grid;place-items:center;font-size:17px;flex:none} .logo .ic{width:17px;height:17px}
+  display:grid;place-items:center;flex:none} .logo .ic{width:17px;height:17px}
 .brand{font-weight:650;letter-spacing:-.01em}
 .sp{flex:1}
 .search{position:relative} .search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
-.search .inp{width:210px;padding-left:32px} @media(max-width:640px){.search{display:none}}
+.search .inp{width:210px;padding-left:32px} @media(max-width:640px){.search{display:none}.hidesm{display:none}}
 main{padding:24px 0 60px;display:grid;gap:20px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .stat{display:flex;align-items:center;gap:13px;padding:15px 17px}
 .stat .ic{width:19px;height:19px;color:var(--faint)} .stat .up{color:var(--ok-txt)}
 .stat b{display:block;font-size:20px;font-weight:650;line-height:1.1} .stat span{font-size:12px;color:var(--mut)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.vmcard{cursor:pointer;transition:border-color .15s} .vmcard:hover{border-color:#3f3f46}
 .spec{display:flex;align-items:center;gap:9px;font-size:13.5px;color:#d4d4d8;padding:3px 0}
 .spec .ic{color:var(--faint)} .spec b{font-weight:600} .spec small{color:var(--mut);font-size:12px}
 .cfgrow{display:flex;align-items:center;gap:8px;padding:14px 22px 18px;font-size:12px;color:var(--mut);flex-wrap:wrap}
 .cfgrow .inp{height:30px;width:76px;padding:0 8px;font-size:12.5px}
 .empty{grid-column:1/-1;text-align:center;padding:42px 20px;color:var(--mut);font-size:13.5px}
-/* login */
 #login{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:var(--bg)}
 .login-card{width:400px;max-width:100%;padding:34px 32px 26px;text-align:center}
-.login-card .logo{width:48px;height:48px;border-radius:14px;margin:0 auto 2px;font-size:24px} .login-card .logo .ic{width:24px;height:24px}
+.login-card .logo{width:48px;height:48px;border-radius:14px;margin:0 auto 2px} .login-card .logo .ic{width:24px;height:24px}
 .login-card h2{margin:12px 0 4px;font-size:21px;letter-spacing:-.02em}
 .login-card p{margin:0 0 20px;font-size:13px;color:var(--mut)}
 .keywrap{position:relative;text-align:left} .keywrap .ic.lead{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
@@ -88,10 +85,9 @@ main{padding:24px 0 60px;display:grid;gap:20px}
   border-top:1px solid var(--border-soft);font-size:12px;color:var(--faint)}
 #login.shake .login-card{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
-/* dialog */
 dialog{border:1px solid var(--border);border-radius:var(--rl);background:var(--card);color:var(--txt);padding:0;width:400px;max-width:92vw}
+dialog.wide{width:780px}
 dialog::backdrop{background:rgba(0,0,0,.75)}
-/* toasts */
 #toasts{position:fixed;bottom:16px;right:16px;z-index:60;display:grid;gap:8px;justify-items:end}
 .toast{pointer-events:auto;width:360px;max-width:92vw;border-radius:12px;border:1px solid var(--border);
   background:#131316;padding:13px 15px;font-size:13.5px;display:flex;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.5);
@@ -106,10 +102,26 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
 .create-grid .w2{grid-column:span 2} .create-grid .w1{grid-column:span 1}
 @media(max-width:760px){.create-grid .w2,.create-grid .w1{grid-column:span 3}}
 @media(max-width:520px){.create-grid .w2,.create-grid .w1{grid-column:span 6}}
+.isorow{display:flex;gap:8px} .isorow .btn-icon{flex:none}
+/* graphs */
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:640px){.charts{grid-template-columns:1fr}}
+.chart{border:1px solid var(--border-soft);border-radius:10px;padding:12px 14px 8px;background:#0b0b0e}
+.chart .chead{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);margin-bottom:2px}
+.chart .cval{font-size:19px;font-weight:650;letter-spacing:-.01em}
+.chart .cval small{font-size:11.5px;color:var(--faint);font-weight:500}
+.chart svg{display:block;width:100%;height:86px}
+.legend{display:flex;gap:12px;font-size:11.5px;color:var(--mut);margin-top:2px}
+.dotk{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></symbol>
+<symbol id="i-app-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M10 4v4" />
+  <path d="M2 8h20" />
+  <path d="M6 4v4" /></symbol>
 <symbol id="i-ban" viewBox="0 0 24 24"><path d="M4.929 4.929 19.07 19.071" />
   <circle cx="12" cy="12" r="10" /></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
@@ -178,6 +190,8 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <line x1="6" x2="6.01" y1="18" y2="18" /></symbol>
 <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
   <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" /></symbol>
 <symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" />
   <path d="M14 11v6" />
   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
@@ -187,7 +201,6 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <path d="m6 6 12 12" /></symbol>
 </svg>
 
-<!-- ============ LOGIN ============ -->
 <div id="login">
   <div class="card login-card">
     <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
@@ -210,7 +223,6 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   </div>
 </div>
 
-<!-- ============ APP ============ -->
 <header><div class="wrap hbar">
   <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
   <span class="brand">VM Manager</span>
@@ -220,7 +232,6 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   <button class="btn btn-outline btn-icon" onclick="load()" title="Refresh"><svg class="ic"><use href="#i-refresh-cw"/></svg></button>
   <button class="btn btn-ghost btn-sm" onclick="logout()"><svg class="ic"><use href="#i-log-out"/></svg><span class="hidesm">Log out</span></button>
 </div></header>
-<style>@media(max-width:640px){.hidesm{display:none}}</style>
 
 <main class="wrap">
   <div class="stats">
@@ -235,7 +246,13 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
         <p class="card-d">Creates the volume on the hypervisor pool then installs from the ISO.</p></div>
       <div class="card-c"><div class="create-grid">
         <div class="w1"><label class="lbl">Name</label><input name="name" class="inp mono" required pattern="[a-zA-Z0-9._-]+" placeholder="win10"></div>
-        <div class="w2"><label class="lbl">ISO (hypervisor)</label><input name="iso" id="iso" class="inp mono" required placeholder="/var/lib/libvirt/isos/win10.iso" list="isos"><datalist id="isos"></datalist></div>
+        <div class="w2"><label class="lbl">ISO (hypervisor)</label>
+          <div class="isorow">
+            <select name="iso" id="iso" class="inp mono"></select>
+            <input name="iso" id="iso-manual" class="inp mono" placeholder="/path/to.iso" style="display:none" disabled>
+            <button type="button" class="btn btn-outline btn-icon" onclick="loadIsos(true)" title="Rescan ISOs"><svg class="ic"><use href="#i-refresh-cw"/></svg></button>
+          </div>
+        </div>
         <div class="w1"><label class="lbl">Disk</label><input name="diskSize" class="inp mono" value="40G"></div>
         <div class="w1"><label class="lbl">RAM</label><input name="memory" class="inp mono" value="4G"></div>
         <div class="w1"><label class="lbl">vCPU</label><input name="cpu" class="inp mono" value="2" type="number" min="1" max="64"></div>
@@ -256,54 +273,93 @@ dialog::backdrop{background:rgba(0,0,0,.75)}
   </div>
 </dialog>
 
+<dialog id="vm-dialog" class="wide">
+  <div class="card-h" style="display:flex;gap:12px;align-items:flex-start">
+    <div style="flex:1;min-width:0">
+      <h2 class="card-t"><span id="d-icon" style="display:inline-flex;color:var(--mut)"></span><span id="d-name" class="mono" style="overflow:hidden;text-overflow:ellipsis"></span></h2>
+      <div style="margin-top:9px;display:flex;gap:8px;flex-wrap:wrap"><span class="badge" id="d-state"></span><span class="badge" id="d-os"></span></div>
+    </div>
+    <button class="btn btn-ghost btn-icon" onclick="closeDetail()" title="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="card-c" style="display:flex;gap:8px;flex-wrap:wrap" id="d-actions"></div>
+  <div class="card-c" style="padding-top:0"><div class="charts">
+    <div class="chart"><div class="chead"><svg class="ic"><use href="#i-activity"/></svg>CPU</div><div class="cval" id="d-cpu-v">–</div><div id="d-cpu-g"></div></div>
+    <div class="chart"><div class="chead"><svg class="ic"><use href="#i-memory-stick"/></svg>Memory</div><div class="cval" id="d-mem-v">–</div><div id="d-mem-g"></div></div>
+    <div class="chart"><div class="chead"><svg class="ic"><use href="#i-globe"/></svg>Network</div><div class="cval" id="d-net-v">–</div><div id="d-net-g"></div>
+      <div class="legend"><span><span class="dotk" style="background:#6ee7b7"></span>rx</span><span><span class="dotk" style="background:#7dd3fc"></span>tx</span></div></div>
+    <div class="chart"><div class="chead"><svg class="ic"><use href="#i-hard-drive"/></svg>Disk</div><div class="cval" id="d-disk-v">–</div><div id="d-disk-g"></div>
+      <div class="legend"><span><span class="dotk" style="background:#6ee7b7"></span>read</span><span><span class="dotk" style="background:#7dd3fc"></span>write</span></div></div>
+  </div></div>
+  <div class="cfgrow" id="d-cfg"></div>
+</dialog>
+
 <div id="toasts"></div>
 
 <script>
-let VM_CACHE = [];
-const $ = s => document.querySelector(s);
-const getKey = () => sessionStorage.getItem('vm_key') || '';
-const ic = n => '<svg class="ic"><use href="#i-' + n + '"/></svg>';
-function toggleShow(){ const i=$('#key'); const show=i.type==='password'; i.type=show?'text':'password';
+var VM_CACHE = [];
+var DETAIL = null;
+var HIST_N = 90;
+function $(s){ return document.querySelector(s); }
+function getKey(){ return sessionStorage.getItem('vm_key') || ''; }
+function ic(n){ return '<svg class="ic"><use href="#i-' + n + '"/></svg>'; }
+function toggleShow(){ var i=$('#key'); var show=i.type==='password'; i.type=show?'text':'password';
   $('#eye-on').style.display=show?'none':''; $('#eye-off').style.display=show?'':'none'; }
 function toast(title, desc, ok){
   desc = desc || ''; ok = ok === undefined ? true : ok;
-  const box=$('#toasts'); while(box.children.length>=4) box.firstChild.remove();
-  const el=document.createElement('div'); el.className='toast '+(ok?'ok':'err');
+  var box=$('#toasts'); while(box.children.length>=4) box.firstChild.remove();
+  var el=document.createElement('div'); el.className='toast '+(ok?'ok':'err');
   el.innerHTML = ic(ok?'check':'x') + '<div style="min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">'+title+'</div>'
     + (desc?'<small>'+desc+'</small>':'') + '</div>';
-  box.appendChild(el); setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),320);},4200);
+  box.appendChild(el); setTimeout(function(){el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(function(){el.remove();},320);},4200);
 }
 function esc(s){ return String(s===undefined||s===null?'':s).replace(/[&<>"']/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function mib(v){ return Math.round(v/1024); }
+function osIcon(f){ return f==='windows' ? 'app-window' : (f==='linux' ? 'terminal' : 'monitor'); }
 async function api(path, opts){
   opts = opts || {};
-  const r = await fetch(path, { headers:{'Content-Type':'application/json','Authorization':'Bearer '+getKey()}, method:opts.method, body:opts.body });
+  var r = await fetch(path, { headers:{'Content-Type':'application/json','Authorization':'Bearer '+getKey()}, method:opts.method, body:opts.body });
   if (r.status === 401) { logout(); throw new Error('invalid key; sign in again'); }
-  let j = null;
+  var j = null;
   try { j = await r.json(); } catch(e) { j = null; }
   if (!j || !j.ok) throw new Error((j && j.error) || ('HTTP '+r.status));
   return j;
 }
 async function doLogin(e){
   e.preventDefault();
-  const btn=$('#login-btn'); btn.disabled=true; btn.textContent='Signing in…';
+  var btn=$('#login-btn'); btn.disabled=true; btn.textContent='Signing in…';
   sessionStorage.setItem('vm_key',$('#key').value.trim());
   try{
     await api('/api/auth/verify');
     $('#login').style.display='none'; $('#key').value='';
-    const er=$('#login-err'); er.classList.remove('show'); er.innerHTML='';
+    var er=$('#login-err'); er.classList.remove('show'); er.innerHTML='';
     load();
   }catch(err){
     sessionStorage.removeItem('vm_key');
-    const er=$('#login-err');
-    er.innerHTML = ic('ban') + '<span>' + esc(err.message) + '</span>';
-    er.classList.add('show');
-    const l=$('#login'); l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake');
+    var er2=$('#login-err');
+    er2.innerHTML = ic('ban') + '<span>' + esc(err.message) + '</span>';
+    er2.classList.add('show');
+    var l=$('#login'); l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake');
   }
   btn.disabled=false; btn.textContent='Sign in';
   return false;
 }
 function logout(){ sessionStorage.removeItem('vm_key'); location.reload(); }
-function mib(v){ return Math.round(v/1024); }
+function shortIso(p){ var i=p.lastIndexOf('/'); return i===-1 ? p : p.slice(i+1); }
+async function loadIsos(noisy){
+  var sel=$('#iso'), man=$('#iso-manual');
+  try{
+    var j=await api('/api/isos'); var list=j.isos||[];
+    if(list.length){
+      sel.innerHTML=list.map(function(p){return '<option value="'+esc(p)+'">'+esc(shortIso(p))+' - '+esc(p)+'</option>';}).join('');
+      sel.style.display=''; sel.disabled=false; man.style.display='none'; man.disabled=true;
+      if(noisy) toast(list.length+' ISO found');
+    }else{ useManualIso(); if(noisy) toast('No ISO', 'manual path enabled', false); }
+  }catch(e){ useManualIso(); if(noisy) toast('Listing ISO impossible', e.message, false); }
+}
+function useManualIso(){
+  var sel=$('#iso'), man=$('#iso-manual');
+  sel.style.display='none'; sel.disabled=true; man.style.display=''; man.disabled=false;
+}
 function skel(){
   $('#vms').innerHTML = [0,1,2].map(function(){
     return '<div class="card"><div class="card-h"><div class="skel" style="height:20px;width:130px"></div>'
@@ -316,58 +372,168 @@ async function load(){
   if(!getKey()) return;
   skel();
   try{
-    const res = await Promise.all([ api('/api/vms'), api('/api/isos').catch(function(){return {isos:[]};}) ]);
+    var res = await Promise.all([ api('/api/vms'), api('/api/isos').catch(function(){return {isos:[]};}) ]);
     VM_CACHE = res[0].vms;
-    $('#isos').innerHTML = (res[1].isos||[]).map(function(i){return '<option value="'+esc(i)+'">';}).join('');
+    paintIsos(res[1].isos||[]);
     render();
   }catch(e){ $('#vms').innerHTML='<div class="card empty">Error: '+esc(e.message)+'</div>'; }
 }
+function paintIsos(list){
+  var sel=$('#iso');
+  if(list.length){
+    sel.innerHTML=list.map(function(p){return '<option value="'+esc(p)+'">'+esc(shortIso(p))+' - '+esc(p)+'</option>';}).join('');
+    sel.style.display=''; sel.disabled=false; $('#iso-manual').style.display='none'; $('#iso-manual').disabled=true;
+  } else useManualIso();
+}
 function render(){
-  const q=(($('#filter') && $('#filter').value) || '').toLowerCase();
-  const vms=VM_CACHE.filter(function(v){return v.name.toLowerCase().indexOf(q) !== -1;});
-  const on=vms.filter(function(v){return /running/i.test(v.state);}).length;
+  var q=(($('#filter') && $('#filter').value) || '').toLowerCase();
+  var vms=VM_CACHE.filter(function(v){return v.name.toLowerCase().indexOf(q) !== -1;});
+  var on=vms.filter(function(v){return /running/i.test(v.state);}).length;
   $('#st-total').textContent=vms.length; $('#st-on').textContent=on; $('#st-off').textContent=vms.length-on;
-  const box=$('#vms');
+  var box=$('#vms');
   if(!vms.length){ box.innerHTML='<div class="card empty">No machine: create one above.</div>'; return; }
   box.innerHTML='';
   vms.forEach(function(v){
-    const running=/running/i.test(v.state);
-    const el=document.createElement('div'); el.className='card'; el.style.display='flex'; el.style.flexDirection='column';
+    var running=/running/i.test(v.state);
+    var os=v.os||{family:'other',label:'?'};
+    var el=document.createElement('div'); el.className='card vmcard'; el.style.display='flex'; el.style.flexDirection='column';
     el.innerHTML =
-      '<div class="card-h"><h2 class="card-t">' + ic('monitor') + '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">'+esc(v.name)+'</span></h2>'
-      + '<div style="margin-top:9px"><span class="badge'+(running?' badge-ok':'')+'">'+(running?'running':'stopped')+' · '+esc(v.state)+'</span></div></div>'
+      '<div class="card-h"><h2 class="card-t">'+ic(osIcon(os.family))+'<span class="mono" style="overflow:hidden;text-overflow:ellipsis">'+esc(v.name)+'</span></h2>'
+      + '<div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge'+(running?' badge-ok':'')+'">'+(running?'running':'stopped')+'</span>'
+      + '<span class="badge">'+esc(os.label)+'</span></div></div>'
       + '<div class="card-c" style="padding-top:12px">'
       + '<div class="spec">'+ic('cpu')+'<span><b>'+v.cpu+'</b> vCPU</span></div>'
       + '<div class="spec">'+ic('memory-stick')+'<span><b>'+mib(v.maxMemKiB)+'</b> MiB</span></div>'
-      + '<div class="spec">'+ic('hard-drive')+'<small>autostart '+(v.autostart?'yes':'no')+'</small></div>'
       + '</div>'
       + '<div class="card-f" style="margin-top:auto">'
+      + '<button class="btn btn-secondary btn-sm" data-open="'+esc(v.name)+'">'+ic('activity')+'Details</button>'
       + (running
         ? '<button class="btn btn-outline btn-sm" data-act="shutdown" data-vm="'+esc(v.name)+'">'+ic('power')+'Shut down</button>'
-        + '<button class="btn btn-outline btn-sm" data-act="reboot" data-vm="'+esc(v.name)+'">'+ic('rotate-ccw')+'Reboot</button>'
-        + '<button class="btn btn-destructive btn-sm" data-act="destroy" data-vm="'+esc(v.name)+'">'+ic('ban')+'Force</button>'
-        : '<button class="btn btn-default btn-sm" data-act="start" data-vm="'+esc(v.name)+'">'+ic('play')+'Start</button>'
-        + '<button class="btn btn-destructive btn-sm" data-del="'+esc(v.name)+'">'+ic('trash-2')+'Delete</button>')
-      + '</div>'
-      + '<div class="cfgrow"><span style="display:inline-flex;align-items:center;gap:5px">'+ic('cpu')
-      + '<input id="cpu-'+esc(v.name)+'" class="inp mono" type="number" min="1" max="64" value="'+v.cpu+'"></span>'
-      + '<span style="display:inline-flex;align-items:center;gap:5px">'+ic('memory-stick')
-      + '<input id="mem-'+esc(v.name)+'" class="inp mono" value="'+mib(v.maxMemKiB)+'M"></span>'
-      + '<button class="btn btn-ghost btn-sm" data-cfg="'+esc(v.name)+'" title="Apply at next start">'+ic('check')+'</button></div>';
+        : '<button class="btn btn-default btn-sm" data-act="start" data-vm="'+esc(v.name)+'">'+ic('play')+'Start</button>')
+      + '</div>';
+    el.querySelector('[data-open]').onclick=function(){ openDetail(v.name); };
     box.appendChild(el);
   });
-  box.querySelectorAll('[data-act]').forEach(function(b){ b.onclick=function(){ act(b.dataset.vm, b.dataset.act); }; });
-  box.querySelectorAll('[data-del]').forEach(function(b){ b.onclick=function(){ askDel(b.dataset.del); }; });
-  box.querySelectorAll('[data-cfg]').forEach(function(b){ b.onclick=function(){ setCfg(b.dataset.cfg); }; });
+  box.querySelectorAll('[data-act]').forEach(function(b){ b.onclick=function(ev){ ev.stopPropagation(); act(b.dataset.vm, b.dataset.act); }; });
 }
 async function act(name, action){
-  try{ const j=await api('/api/vms/'+encodeURIComponent(name)+'/action',{method:'POST',body:JSON.stringify({action:action})}); toast(j.message); load(); }
+  try{ var j=await api('/api/vms/'+encodeURIComponent(name)+'/action',{method:'POST',body:JSON.stringify({action:action})}); toast(j.message); load(); if(DETAIL&&DETAIL.name===name) fillDetailHead(); }
   catch(e){ toast('Action impossible', e.message, false); }
 }
-async function setCfg(name){
-  const cpu=document.getElementById('cpu-'+name).value, memory=document.getElementById('mem-'+name).value;
+/* ---------- graphs ---------- */
+function chartSVG(series, maxV){
+  var W=340, H=88, P=6;
+  var max = maxV || 1;
+  series.forEach(function(s){ s.values.forEach(function(v){ if(v>max) max=v; }); });
+  if(max<=0) max=1;
+  function xy(i,v){ return [P+i*(W-2*P)/Math.max(HIST_N-1,1), H-P-(v/max)*(H-2*P)]; }
+  var out='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">';
+  [0.25,0.5,0.75].forEach(function(f){
+    var y=P+(H-2*P)*f;
+    out+='<line x1="'+P+'" x2="'+(W-P)+'" y1="'+y+'" y2="'+y+'" stroke="#1f1f23" stroke-width="1"/>';
+  });
+  series.forEach(function(s){
+    if(s.values.length<2) return;
+    var d='', i, p;
+    for(i=0;i<s.values.length;i++){ p=xy(i,s.values[i]); d+=(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)+' '; }
+    out+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="1.8" stroke-linejoin="round"/>';
+    var last=xy(s.values.length-1,s.values[s.values.length-1]);
+    out+='<path d="'+d+'L'+last[0].toFixed(1)+' '+(H-P)+' L'+P+' '+(H-P)+' Z" fill="'+s.color+'" opacity="0.12" stroke="none"/>';
+    out+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="2.6" fill="'+s.color+'"/>';
+  });
+  return out+'</svg>';
+}
+function pushHist(a,v){ a.push(v); if(a.length>HIST_N) a.shift(); }
+/* ---------- detail modal ---------- */
+function vmByName(n){ return VM_CACHE.find(function(v){return v.name===n;}); }
+function fillDetailHead(){
+  var v=vmByName(DETAIL.name); if(!v) return;
+  var running=/running/i.test(v.state);
+  var os=v.os||{family:'other',label:'?'};
+  $('#d-icon').innerHTML=ic(osIcon(os.family));
+  $('#d-name').textContent=v.name;
+  var st=$('#d-state'); st.textContent=(running?'running':'stopped')+' · '+v.state;
+  st.className='badge'+(running?' badge-ok':'');
+  $('#d-os').textContent=os.label;
+  $('#d-actions').innerHTML =
+    '<button class="btn btn-default btn-sm" data-c="1">'+ic('monitor')+'Console noVNC</button>'
+    + (running
+      ? '<button class="btn btn-outline btn-sm" data-a="shutdown">'+ic('power')+'Shut down</button>'
+      + '<button class="btn btn-outline btn-sm" data-a="reboot">'+ic('rotate-ccw')+'Reboot</button>'
+      + '<button class="btn btn-destructive btn-sm" data-a="destroy">'+ic('ban')+'Force</button>'
+      : '<button class="btn btn-default btn-sm" data-a="start">'+ic('play')+'Start</button>'
+      + '<button class="btn btn-destructive btn-sm" data-d="1">'+ic('trash-2')+'Delete</button>');
+  $('#d-actions').querySelector('[data-c]').onclick=function(){ openConsole(v.name); };
+  $('#d-actions').querySelectorAll('[data-a]').forEach(function(b){ b.onclick=function(){ act(v.name, b.getAttribute('data-a')); }; });
+  var dd=$('#d-actions').querySelector('[data-d]'); if(dd) dd.onclick=function(){ askDel(v.name); };
+  $('#d-cfg').innerHTML='<span style="display:inline-flex;align-items:center;gap:5px">CPU '+ic('cpu')
+    + '<input id="d-cpu" class="inp mono" type="number" min="1" max="64" value="'+v.cpu+'"></span>'
+    + '<span style="display:inline-flex;align-items:center;gap:5px">RAM '+ic('memory-stick')
+    + '<input id="d-mem" class="inp mono" value="'+mib(v.maxMemKiB)+'M"></span>'
+    + '<button class="btn btn-ghost btn-sm" id="d-apply">'+ic('check')+'Apply*</button>'
+    + '<span>* at next start</span>';
+  $('#d-apply').onclick=function(){ setCfg(v.name, Number($('#d-cpu').value), $('#d-mem').value); };
+}
+function openDetail(name){
+  closeDetail();
+  DETAIL={ name:name, timer:null, prev:null, h:{cpu:[],mem:[],rx:[],tx:[],rd:[],wr:[]} };
+  fillDetailHead();
+  $('#vm-dialog').showModal();
+  sampleDetail();
+  DETAIL.timer=setInterval(sampleDetail, 2000);
+}
+function closeDetail(){ if(DETAIL&&DETAIL.timer) clearInterval(DETAIL.timer); DETAIL=null; }
+$('#vm-dialog').addEventListener('close', closeDetail);
+async function sampleDetail(){
+  if(!DETAIL) return;
+  var D=DETAIL;
   try{
-    const j=await api('/api/vms/'+encodeURIComponent(name)+'/config',{method:'POST',body:JSON.stringify({cpu:Number(cpu),memory:memory})});
+    var j=await api('/api/vms/'+encodeURIComponent(D.name)+'/stats');
+    var s=j.stats, t=j.t;
+    var cpuPct=null;
+    if(D.prev){
+      var dt=(t-D.prev.t)/1000;
+      if(dt>0) cpuPct=Math.max(0,Math.min(100,(s.cpuTimeNs-D.prev.cpu)/(dt*1e6)/Math.max(s.vcpus,1)*100));
+    }
+    D.prev={t:t,cpu:s.cpuTimeNs};
+    var memMiB=Math.round(s.memCurrentKib/1024), memMaxMiB=Math.round(s.memMaxKib/1024)||1;
+    var rx=0,tx=0;(s.net||[]).forEach(function(n){rx+=n.rxBytes;tx+=n.txBytes;});
+    var rd=0,wr=0;(s.block||[]).forEach(function(b){rd+=b.rdBytes;wr+=b.wrBytes;});
+    var lr={rx:0,tx:0,rd:0,wr:0};
+    if(D.prevNet){
+      var dtn=(t-D.prevNet.t)/1000;
+      if(dtn>0){ lr.rx=(rx-D.prevNet.rx)/dtn; lr.tx=(tx-D.prevNet.tx)/dtn; lr.rd=(rd-D.prevNet.rd)/dtn; lr.wr=(wr-D.prevNet.wr)/dtn; }
+    }
+    D.prevNet={t:t,rx:rx,tx:tx,rd:rd,wr:wr};
+    pushHist(D.h.cpu, cpuPct===null?0:cpuPct);
+    pushHist(D.h.mem, memMiB);
+    pushHist(D.h.rx, lr.rx*8/1000); pushHist(D.h.tx, lr.tx*8/1000);
+    pushHist(D.h.rd, lr.rd/1024); pushHist(D.h.wr, lr.wr/1024);
+    if(!DETAIL||DETAIL.name!==D.name) return;
+    $('#d-cpu-v').innerHTML=(cpuPct===null?'–':cpuPct.toFixed(1)+' <small>% · '+s.vcpus+' vCPU</small>');
+    $('#d-cpu-g').innerHTML=chartSVG([{values:D.h.cpu,color:'#6ee7b7'}],100);
+    $('#d-mem-v').innerHTML=memMiB+' <small>/ '+memMaxMiB+' MiB</small>';
+    $('#d-mem-g').innerHTML=chartSVG([{values:D.h.mem,color:'#7dd3fc'}],memMaxMiB);
+    var netTot=(D.h.rx[D.h.rx.length-1]||0)+(D.h.tx[D.h.tx.length-1]||0);
+    $('#d-net-v').innerHTML=netTot.toFixed(0)+' <small>kbit/s</small>';
+    $('#d-net-g').innerHTML=chartSVG([{values:D.h.rx,color:'#6ee7b7'},{values:D.h.tx,color:'#7dd3fc'}]);
+    var dkTot=(D.h.rd[D.h.rd.length-1]||0)+(D.h.wr[D.h.wr.length-1]||0);
+    $('#d-disk-v').innerHTML=dkTot.toFixed(0)+' <small>Ko/s</small>';
+    $('#d-disk-g').innerHTML=chartSVG([{values:D.h.rd,color:'#6ee7b7'},{values:D.h.wr,color:'#7dd3fc'}]);
+  }catch(e){ /* VM shut down in the meantime: keep the history, discreet message */
+    if(DETAIL&&DETAIL.name===D.name) $('#d-cpu-v').textContent='offline?';
+  }
+}
+async function openConsole(name){
+  try{
+    var j=await api('/api/vms/'+encodeURIComponent(name)+'/console',{method:'POST'});
+    toast('Console ready', 'token valid for '+j.expiresIn+'s; opening…');
+    window.open(j.url, '_blank', 'noopener');
+  }catch(e){ toast('Console impossible', e.message, false); }
+}
+async function setCfg(name, cpu, memory){
+  try{
+    var j=await api('/api/vms/'+encodeURIComponent(name)+'/config',{method:'POST',body:JSON.stringify({cpu:cpu,memory:memory})});
     toast(j.message||'Config applied', (j.warnings||[]).join('; '), !(j.warnings||[]).length); load();
   }catch(e){ toast('Config impossible', e.message, false); }
 }
@@ -375,19 +541,20 @@ var DEL_TARGET=null;
 function askDel(name){ DEL_TARGET=name; $('#del-name').textContent=name; $('#del-dialog').showModal(); }
 $('#del-confirm').onclick = async function(){
   $('#del-dialog').close();
-  try{ const j=await api('/api/vms/'+encodeURIComponent(DEL_TARGET)+'?deleteStorage=true',{method:'DELETE'}); toast(j.message); load(); }
+  try{ var j=await api('/api/vms/'+encodeURIComponent(DEL_TARGET)+'?deleteStorage=true',{method:'DELETE'});
+    toast(j.message); if(DETAIL&&DETAIL.name===DEL_TARGET){ $('#vm-dialog').close(); } load(); }
   catch(e){ toast('Deletion failed', e.message, false); }
 };
 async function createVM(e){
   e.preventDefault();
-  const f=new FormData(e.target); const body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu);
-  try{ const j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast(j.message); e.target.reset(); load(); }
+  var f=new FormData(e.target); var body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu);
+  try{ var j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast(j.message); e.target.reset(); load(); }
   catch(err){ toast('Creation failed', err.message, false); }
   return false;
 }
 (async function(){
   try{
-    const h=await (await fetch('/health')).json();
+    var h=await (await fetch('/health')).json();
     $('#env-text').textContent = h.mode==='remote' ? ('remote · '+h.host) : 'local';
     $('#env-ic').innerHTML = '<svg class="ic"><use href="#i-'+(h.mode==='remote'?'globe':'laptop')+'"/></svg>';
   }catch(e){}
