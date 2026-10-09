@@ -1605,6 +1605,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
               "--os-variant", "detect=on,require=off",
               "--graphics", `vnc,listen=${VNC_LISTEN}`,
               "--video", "qxl",
+              "--serial", "pty",
+              "--console", "pty,target.type=serial",
               "--network", "network=default",
               "--boot", "uefi",
               "--noautoconsole",
@@ -1633,6 +1635,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             "--os-variant", "detect=on,require=off",
             "--graphics", `vnc,listen=${VNC_LISTEN}`,
             "--video", "qxl",
+            "--serial", "pty",
+            "--console", "pty,target.type=serial",
             "--network", "network=default",
             "--boot", "uefi",
             "--noautoconsole",
@@ -1883,6 +1887,13 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             const ticket = randomBytes(16).toString("hex");
             statTickets.set(ticket, { name, expires: Date.now() + 60_000 });
             return Response.json({ ok: true, ticket, path: "/ws/stats?name=" + encodeURIComponent(name) + "&ticket=" + ticket });
+          }
+
+          if (rest === "/serial-ticket" && req.method === "POST") {
+            const ticket = randomBytes(16).toString("hex");
+            serialTickets.set(ticket, { name, expires: Date.now() + 60_000 });
+            audit("serial", name, "serial console ticket", req);
+            return Response.json({ ok: true, ticket, path: "/ws/serial?name=" + encodeURIComponent(name) + "&ticket=" + ticket });
           }
 
           if (rest === "/history" && req.method === "GET") {

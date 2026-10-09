@@ -46,6 +46,7 @@ function allItems(): PalItem[] {
     });
     if (running && (admin || ROLE === "user")) {
       list.push({ icon: "monitor", label: t("d_console") + " : " + n, hint: "VNC/SPICE", run: () => openConsole(n), owner: true });
+      list.push({ icon: "terminal", label: t("serial_open") + " : " + n, hint: "virsh console", run: () => go("#/serial/" + encodeURIComponent(n)), owner: true });
     }
   });
   if (ROLE === "user") return list.filter((i) => !i.admin && !i.noUser);

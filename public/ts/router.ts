@@ -12,11 +12,12 @@ import { vIsos } from "./views/isos.js";
 import { vRoadmap } from "./views/roadmap.js";
 import { vSettings } from "./views/settings.js";
 import { vDetail, isDetailOpen, paintDetailHead, stopDetail } from "./views/detail.js";
+import { vSerial, stopSerial } from "./views/serial.js";
 import { vNetworks } from "./views/networks.js";
 import { vAudit } from "./views/audit.js";
 import { vUsers } from "./views/users.js";
 
-const TITLES: Record<Exclude<RouteName, "vm">, string> = {
+const TITLES: Record<Exclude<RouteName, "vm" | "serial">, string> = {
   dashboard: "t_dashboard",
   machines: "t_machines",
   create: "t_create",
@@ -47,6 +48,7 @@ export function renderCurrent(): void {
 
 export function route(): void {
   stopDetail();
+  stopSerial();
   stopAllTimers();
   const r = parseHash();
   // Public password page (invite / reset): no auth.
@@ -66,7 +68,7 @@ export function route(): void {
     go("#/dashboard");
     return;
   }
-  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users")) {
+  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users" || r.name === "serial")) {
     go("#/dashboard");
     return;
   }
@@ -78,6 +80,11 @@ export function route(): void {
   if (r.name === "vm") {
     setTitle(r.param || "VM");
     vDetail(r.param || "");
+    return;
+  }
+  if (r.name === "serial") {
+    setTitle(t("serial_title") + " · " + (r.param || ""));
+    vSerial(r.param || "");
     return;
   }
   if (!(r.name in TITLES)) {

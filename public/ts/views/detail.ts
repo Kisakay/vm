@@ -81,10 +81,13 @@ function vmHead(name: string): string {
     "</span>" +
     g +
     "</div></div>" +
-    '<button class="btn btn-default needs-owner" data-console>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-default needs-owner" data-console>' +
     ic("monitor") +
     t("d_console") +
-    "</button></div>" +
+    '</button><button class="btn btn-outline needs-admin" data-serial>' +
+    ic("terminal") +
+    t("serial_open") +
+    "</button></div></div>" +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px" id="d-actions"></div>'
   );
 }
@@ -298,6 +301,7 @@ function paintDetail(): void {
   paintDetailActions(v.name);
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
+  document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
   document.getElementById("d-apply")?.addEventListener("click", () => {
     setCfg(v.name, Number(input("d-cpu").value), input("d-mem").value);
   });
@@ -334,9 +338,11 @@ export function paintDetailHead(): void {
   // replacing the header invalidates its listeners → rebind them
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
+  document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
   paintDetailActions(v.name);
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
+  document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
   const c = document.getElementById("d-cpu") as HTMLInputElement | null;
   const m = document.getElementById("d-mem") as HTMLInputElement | null;
   if (c) c.value = String(v.cpu);

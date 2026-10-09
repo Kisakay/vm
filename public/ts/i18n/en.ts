@@ -310,4 +310,11 @@ export const en: Dict = {
   acct_totp_enable: "Confirm",
   acct_totp_disable: "Disable…",
   acct_totp_fail: "TOTP operation failed",
+  serial_title: "Serial console",
+  serial_hint: "Direct text terminal (virsh console). Ctrl+] detaches.",
+  serial_connecting: "connecting…",
+  serial_closed: "disconnected",
+  serial_detach: "Detach",
+  serial_fail: "Serial console failed",
+  serial_open: "Serial console",
 };

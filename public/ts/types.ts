@@ -198,4 +198,5 @@ export type RouteName =
   | "audit"
   | "settings"
   | "users"
-  | "vm";
+  | "vm"
+  | "serial";
