@@ -278,6 +278,8 @@ async function runFetch(id: string, targetUrl: string, finalP: string): Promise<
   try {
     f.total = await contentLength(targetUrl);
     if (REMOTE) {
+      const mk = await sshRun(["mkdir", "-p", dirname(finalP)]);
+      if (mk.code !== 0) return fail("remote directory creation: " + (mk.err || ("exit " + mk.code)));
       const dl = Bun.spawn(["curl", "-sSLf", "--max-time", "0", targetUrl], { stdout: "pipe", stderr: "ignore" });
       const up = Bun.spawn([...sshBase(), REMOTE_SSH, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
       const w = (up as any).stdin;
@@ -1024,6 +1026,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           try {
             if (REMOTE) {
               if (!REMOTE_SSH) return bad("REMOTE_SSH required", 500);
+              const mk = await sshRun(["mkdir", "-p", dirname(finalP)]);
+              if (mk.code !== 0) return bad("remote directory creation: " + (mk.err || ("exit " + mk.code)), 500);
               const proc = Bun.spawn([...sshBase(), REMOTE_SSH, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
               const stdin = (proc as any).stdin;
               if (!stdin) throw new Error("ssh stdin unavailable");
