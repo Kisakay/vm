@@ -2060,7 +2060,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (rest === "" && req.method === "DELETE") {
             const delStorage = url.searchParams.get("deleteStorage") !== "false";
             await run(virshCmd(["destroy", name]));
-            const args = virshCmd(["undefine", name]);
+            const args = virshCmd(["undefine", name, "--nvram"]);
             if (delStorage) args.push("--remove-all-storage", "--delete-snapshots");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
