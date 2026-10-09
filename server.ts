@@ -1206,13 +1206,15 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         if (p.startsWith("/api/users/") && (req.method === "POST" || req.method === "DELETE")) {
           if (role !== "admin") return bad("admin required", 403);
           if (!udb()) return bad("accounts disabled", 503);
-          const m = p.slice("/api/users/".length).match(/^([0-9a-f]+)(\/invite)?$/);
+          const m = p.slice("/api/users/".length).match(/^([0-9a-f]+)(\/invite|\/enable)?$/);
           const u = m ? getUserById(m[1]) : null;
           if (!u) return bad("account not found", 404);
           if (req.method === "DELETE") {
             setUserActive(u.id, false);
             deleteUserTokens(u.id);
-            audit("user-disable", u.email, "account disabled", req);
+            // Immediate revocation of the account's active sessions.
+            for (const [tok, s] of sessions) if (s.userId === u.id) sessions.delete(tok);
+            audit("user-disable", u.email, "account disabled + sessions revoked", req);
             return Response.json({ ok: true });
           }
           if (m && m[2] === "/invite") {
@@ -1222,7 +1224,45 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             audit("user-invite", u.email, "invitation resent", req);
             return Response.json({ ok: true, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
           }
+          if (m && m[2] === "/enable" && req.method === "POST") {
+            setUserActive(u.id, true);
+            audit("user-enable", u.email, "account re-enabled", req);
+            return Response.json({ ok: true });
+          }
           return bad("not found", 404);
+        }
+
+        // P4: assignment as desired state (checkboxes in the UI): the list
+        // sent BECOMES the account's VMs (assigns new ones with optional
+        // quota, removes unchecked ones). Omitted quota = kept.
+        if (p.match(/^\/api\/users\/[0-9a-f]+\/vms$/) && req.method === "PUT") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const uid = p.slice("/api/users/".length).split("/")[0] ?? "";
+          const u = getUserById(uid);
+          if (!u) return bad("account not found", 404);
+          const b = (await req.json().catch(() => ({}))) as any;
+          if (!Array.isArray(b.vms)) return bad("vms: array expected [{vm, quota?}]", 400);
+          const want = new Map<string, number | null>();
+          for (const e of b.vms) {
+            const vm = String(e?.vm ?? "");
+            if (!NAME_RE.test(vm)) return bad(`invalid VM name: ${vm}`, 400);
+            let q: number | null = null;
+            if (e?.quota !== undefined) {
+              q = Number(e.quota);
+              if (!Number.isInteger(q) || q < 0 || q > 100) return bad(`invalid quota for ${vm} (0-100)`, 400);
+            }
+            want.set(vm, q);
+          }
+          if (want.size > 100) return bad("too many VMs (max 100)", 400);
+          const current = new Set(ownedVms(u.id));
+          for (const vm of current) if (!want.has(vm)) unassignVm(vm);
+          for (const [vm, q] of want) {
+            assignVm(vm, u.id);
+            if (q !== null) setVmQuota(vm, q);
+          }
+          audit("assign", u.email, `VMs: ${[...want.keys()].join(", ") || "(none)"}`, req);
+          return Response.json({ ok: true, vms: ownedVms(u.id) });
         }
 
         if (p === "/api/audit" && req.method === "GET") {
@@ -1251,6 +1291,22 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             if (!me?.userId || !udb()) return bad("user session required", 403);
             const mine = new Set(ownedVms(me.userId));
             return Response.json({ ok: true, vms: all.filter((v) => mine.has(v.name)) });
+          }
+          // P4: the admin sees owner + quota per VM (best-effort).
+          if (udb()) {
+            const cache = new Map<string, string>();
+            return Response.json({
+              ok: true,
+              vms: all.map((v) => {
+                const oid = vmOwner(v.name);
+                let owner: string | null = null;
+                if (oid) {
+                  if (!cache.has(oid)) cache.set(oid, getUserById(oid)?.email ?? "");
+                  owner = cache.get(oid) || null;
+                }
+                return { ...v, owner, quota: vmQuota(v.name) };
+              }),
+            });
           }
           return Response.json({ ok: true, vms: all });
         }
