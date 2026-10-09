@@ -9,6 +9,7 @@ const ICONS = [
   "laptop", "layout-dashboard", "layout-grid", "list", "log-out", "memory-stick", "milestone",
   "monitor", "moon", "play", "plus", "power", "refresh-cw", "rocket", "rotate-ccw", "search",
   "server", "settings", "shield-check", "sun", "terminal", "trash-2", "upload", "x", "zap",
+  "database", "bell", "network", "scroll-text", "download", "calendar-clock",
 ];
 
 function symbol(name: string, svg: string): string {

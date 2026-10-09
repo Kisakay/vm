@@ -2,12 +2,12 @@ import { ic, esc, input, osIcon } from "../utils.js";
 import { VM_CACHE } from "../store.js";
 import { api, fetchVMs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
-import { t } from "../i18n/index.js";
-import { chartSVG, pushHist } from "../charts.js";
+import { t, fmtB } from "../i18n/index.js";
+import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
 import { go } from "../nav.js";
 import { act, setCfg, openConsole, askDel } from "../actions.js";
-import type { StatsSample, Snapshot } from "../types.js";
+import type { StatsSample, Snapshot, TimedVal, HistPoint, Job, BackupInfo, SchedEntry } from "../types.js";
 
 /** Binds the declarative data-go links of the given scope (without depending on the router). */
 function bindLocalGo(root: ParentNode = document): void {
@@ -21,7 +21,13 @@ interface DetailState {
   stop: Disconnect | null;
   prev: { t: number; cpu: number } | null;
   prevNet: { t: number; rx: number; tx: number; rd: number; wr: number } | null;
-  h: { cpu: number[]; mem: number[]; rx: number[]; tx: number[]; rd: number[]; wr: number[] };
+  /** After prefill: unknown counters, do not recompute on the 1st live. */
+  prevNetRaw: boolean;
+  h: { cpu: TimedVal[]; mem: TimedVal[]; rx: TimedVal[]; tx: TimedVal[]; rd: TimedVal[]; wr: TimedVal[] };
+  range: string;
+  winSec: number;
+  vcpus: number;
+  memMax: number;
 }
 
 let DETAIL: DetailState | null = null;
@@ -99,8 +105,9 @@ export async function vDetail(name: string): Promise<void> {
       bindLocalGo();
       return;
     }
-    DETAIL = { name, stop: null, prev: null, prevNet: null, h: { cpu: [], mem: [], rx: [], tx: [], rd: [], wr: [] } };
+    DETAIL = { name, stop: null, prev: null, prevNet: null, prevNetRaw: false, h: { cpu: [], mem: [], rx: [], tx: [], rd: [], wr: [] }, range: "live", winSec: 900, vcpus: 1, memMax: 1 };
     paintDetail();
+    loadHistory();
     DETAIL.stop = statsConnect(name, ingestSample);
   } catch (e) {
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
@@ -129,10 +136,12 @@ function paintDetail(): void {
     '<div id="d-top">' +
     vmHead(v.name) +
     "</div>" +
-    '<div class="cols2" style="margin-top:16px"><div class="card"><div class="card-h"><h2 class="card-t">' +
+    '<div class="cols2" style="margin-top:16px"><div class="card"><div class="card-h"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 class="card-t">' +
     ic("activity") +
     t("d_metrics") +
-    ' <span style="color:var(--faint);font-weight:400;font-size:12px">· socket</span></h2>' +
+    '</h2><span style="flex:1"></span><div class="seg" id="d-ranges">' +
+    '<button data-range="live">Live</button><button data-range="1h">1h</button><button data-range="24h">24h</button><button data-range="7d">7d</button>' +
+    "</div></div>" +
     "<p class=\"card-d\">" +
     t("d_sampling") +
     "</p></div>" +
@@ -168,7 +177,7 @@ function paintDetail(): void {
     "</h2><p class=\"card-d\">" +
     t("d_snap_hint") +
     "</p></div>" +
-    '<div class="card-c"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
+    '<div class="card-c"><div class="needs-admin" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
     '<input id="snap-name" class="inp mono" placeholder="' +
     t("d_snap_name") +
     '" style="flex:1;min-width:120px">' +
@@ -183,6 +192,42 @@ function paintDetail(): void {
     '<div id="snap-list"><p class="card-d">' +
     t("msg_load") +
     "</p></div></div></div>" +
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    ic("database") +
+    t("bk_title") +
+    '</h2><p class="card-d">' +
+    t("bk_hint") +
+    "</p></div>" +
+    '<div class="card-c"><div style="display:flex;gap:8px;margin-bottom:6px">'
+    + '<button class="btn btn-outline btn-sm needs-admin" id="bk-go">' +
+    ic("database") +
+    t("bk_create") +
+    "</button></div>" +
+    '<div id="bk-list"><p class="card-d">' +
+    t("msg_load") +
+    "</p></div></div></div>" +
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    ic("calendar-clock") +
+    t("sched_title") +
+    '</h2><p class="card-d">' +
+    t("sched_hint") +
+    "</p></div>" +
+    '<div class="card-c"><div id="sched-list"></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" class="needs-admin">'
+    + '<select id="sched-action" class="inp mono" style="width:130px"><option value="start">' +
+    t("start") +
+    '</option><option value="shutdown">' +
+    t("stop") +
+    '</option><option value="reboot">' +
+    t("reboot") +
+    '</option></select>'
+    + '<input id="sched-at" class="inp mono" type="time" value="03:00" style="width:110px">'
+    + '<button class="btn btn-outline btn-sm" id="sched-add">' +
+    ic("plus") +
+    t("sched_add") +
+    "</button></div>"
+    + '<div id="sched-days" style="display:flex;gap:6px;margin-top:8px" class="needs-admin"></div>'
+    + "</div></div>" +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("hard-drive") +
     t("d_storage") +
@@ -213,15 +258,35 @@ function paintDetail(): void {
     '</span><input id="d-mem" class="inp mono" value="' +
     Math.round(v.maxMemKiB / 1024) +
     'M"></div>' +
-    '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" id="d-apply">' +
+    '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" class="needs-admin"><button class="btn btn-outline btn-sm" id="d-apply">' +
     ic("check") +
     t("d_apply") +
-    '</button><button class="btn btn-ghost btn-sm" id="d-autostart"></button></div>' +
-    '<div class="dangerzone"><button class="btn btn-destructive btn-sm" id="d-del">' +
+    '</button><button class="btn btn-ghost btn-sm needs-admin" id="d-autostart"></button></div>' +
+    '<div class="dangerzone needs-admin"><button class="btn btn-destructive btn-sm" id="d-del">' +
     ic("trash-2") +
     t("d_del") +
     "</button></div>" +
-    "</div></div></div></div>";
+    "</div></div>" +
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    ic("zap") +
+    t("adv_title") +
+    "</h2></div>" +
+    '<div class="card-c" style="display:grid;gap:10px">'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" id="d-xml">' +
+    ic("download") +
+    t("adv_xml") +
+    '</button><button class="btn btn-outline btn-sm" id="d-volink">' +
+    ic("monitor") +
+    t("adv_volink") +
+    "</button></div>"
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap" class="needs-admin">'
+    + '<input id="d-migdest" class="inp mono" placeholder="qemu+ssh://user@host/system" style="flex:1;min-width:200px">'
+    + '<button class="btn btn-outline btn-sm" id="d-mig">' +
+    ic("rocket") +
+    t("adv_migrate") +
+    "</button></div>"
+    + '<div id="d-migstat" style="font-size:12.5px;color:var(--mut)"></div>'
+    + "</div></div></div></div>";
   paintDetailActions(v.name);
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
@@ -235,7 +300,19 @@ function paintDetail(): void {
   if (auto) auto.innerHTML = ic(v.autostart ? "check" : "x") + (v.autostart ? t("d_auto_on") : t("d_auto_off"));
   document.getElementById("d-del")?.addEventListener("click", () => askDel([v.name]));
   document.getElementById("snap-go")?.addEventListener("click", createSnapshot);
+  document.querySelectorAll("[data-range]").forEach((b) => {
+    if ((b.getAttribute("data-range") || "") === (DETAIL?.range || "live")) b.classList.add("on");
+    b.addEventListener("click", () => setRange(b.getAttribute("data-range") || "live"));
+  });
+  document.getElementById("bk-go")?.addEventListener("click", createBackup);
+  document.getElementById("sched-add")?.addEventListener("click", addSchedule);
+  paintSchedDays();
+  document.getElementById("d-xml")?.addEventListener("click", () => downloadXml(v.name));
+  document.getElementById("d-volink")?.addEventListener("click", () => copyViewLink(v.name));
+  document.getElementById("d-mig")?.addEventListener("click", startMigration);
   refreshSnapshots();
+  refreshBackups();
+  refreshSched();
 }
 
 export function paintDetailHead(): void {
@@ -377,6 +454,309 @@ async function delSnapshot(snap: string): Promise<void> {
   }
 }
 
+function pushT(a: TimedVal[], t: number, v: number, winMs: number): void {
+  a.push({ t, v });
+  const cut = t - winMs - 60000;
+  while (a.length > 2 && a[0].t < cut) a.shift();
+  while (a.length > 600) a.shift();
+}
+
+/** Prefills from sqlite (persisted): graphs are full from the moment they open. */
+async function loadHistory(): Promise<void> {
+  if (!DETAIL) return;
+  const D = DETAIL;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(D.name) + "/history?range=" + D.range)) as { points: HistPoint[] };
+    if (!DETAIL || DETAIL.name !== D.name) return;
+    const pts = j.points || [];
+    const winMs = D.winSec * 1000;
+    D.h = { cpu: [], mem: [], rx: [], tx: [], rd: [], wr: [] };
+    for (const p of pts) {
+      pushT(D.h.cpu, p.t, p.cpu, winMs);
+      pushT(D.h.mem, p.t, p.mem, winMs);
+      pushT(D.h.rx, p.t, p.rx, winMs);
+      pushT(D.h.tx, p.t, p.tx, winMs);
+      pushT(D.h.rd, p.t, p.rd, winMs);
+      pushT(D.h.wr, p.t, p.wr, winMs);
+      D.vcpus = p.vcpus || D.vcpus;
+      if (p.mem > 0) D.memMax = Math.max(D.memMax, p.mem);
+    }
+    if (pts.length) {
+      const last = pts[pts.length - 1];
+      D.prevNet = { t: last.t, rx: 0, tx: 0, rd: 0, wr: 0 };
+      D.prevNetRaw = true;
+    }
+    paintCharts();
+  } catch {
+    /* no history: live fills it */
+  }
+}
+
+export function setRange(r: string): void {
+  if (!DETAIL) return;
+  DETAIL.range = r;
+  DETAIL.winSec = r === "7d" ? 7 * 86400 : r === "24h" ? 86400 : r === "1h" ? 3600 : 900;
+  document.querySelectorAll("[data-range]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-range") === r));
+  loadHistory();
+}
+
+async function pollJob(id: string, label: string, done: () => void): Promise<void> {
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    if (!document.getElementById("d-top")) return;
+    try {
+      const j = (await api("/api/jobs/" + id)) as { job: Job };
+      if (j.job.done) {
+        if (j.job.ok) toast(label + " OK", typeof j.job.result === "object" && j.job.result !== null ? JSON.stringify((j.job.result as Record<string, unknown>).file ?? "") : "");
+        else toast(label + ": failed", j.job.error, false);
+        done();
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
+}
+
+async function refreshBackups(): Promise<void> {
+  const box = document.getElementById("bk-list");
+  if (!box || !DETAIL) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/backups")) as {
+      backups: BackupInfo[];
+    };
+    const list = j.backups || [];
+    box.innerHTML = list.length
+      ? list
+          .map(
+            (b) =>
+              '<div class="snaprow"><span class="mono" style="font-weight:600">' +
+              esc(b.name) +
+              '</span><span class="badge">' +
+              fmtB(b.size) +
+              '</span><span style="flex:1"></span>' +
+              '<button class="btn btn-ghost btn-sm needs-admin" data-restore="' +
+              esc(b.name) +
+              '" title="' +
+              t("bk_restore") +
+              '">' +
+              ic("rotate-ccw") +
+              '</button><button class="btn btn-ghost btn-sm needs-admin" data-bkdel="' +
+              esc(b.name) +
+              '" title="' +
+              t("d_del") +
+              '">' +
+              ic("trash-2") +
+              "</button></div>"
+          )
+          .join("")
+      : '<p class="card-d">' + t("bk_none") + "</p>";
+    box.querySelectorAll("[data-restore]").forEach((el) => {
+      el.addEventListener("click", () => restoreBackup(el.getAttribute("data-restore") || ""));
+    });
+    box.querySelectorAll("[data-bkdel]").forEach((el) => {
+      el.addEventListener("click", () => delBackup(el.getAttribute("data-bkdel") || ""));
+    });
+  } catch (e) {
+    box.innerHTML = '<p class="card-d">' + t("bk_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+  }
+}
+
+async function createBackup(): Promise<void> {
+  if (!DETAIL) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/backups", { method: "POST" })) as { job: string };
+    toast(t("bk_started"), t("bk_poll"));
+    void pollJob(j.job, t("bk_title"), refreshBackups);
+  } catch (e) {
+    toast(t("bk_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+async function restoreBackup(file: string): Promise<void> {
+  if (!DETAIL) return;
+  if (!confirm(t("bk_revert_q") + " '" + file + "' ?")) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/backups/" + encodeURIComponent(file) + "/restore", {
+      method: "POST",
+    })) as { job: string };
+    toast(t("bk_started"), t("bk_poll"));
+    void pollJob(j.job, t("bk_restore"), refreshBackups);
+  } catch (e) {
+    toast(t("bk_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+async function delBackup(file: string): Promise<void> {
+  if (!DETAIL) return;
+  if (!confirm(t("d_del_snap_q") + " '" + file + "' ?")) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/backups/" + encodeURIComponent(file), {
+      method: "DELETE",
+    })) as { message: string };
+    toast(j.message);
+    refreshBackups();
+  } catch (e) {
+    toast(t("bk_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+async function refreshSched(): Promise<void> {
+  const box = document.getElementById("sched-list");
+  if (!box || !DETAIL) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/schedule")) as {
+      schedules: SchedEntry[];
+    };
+    const list = j.schedules || [];
+    (DETAIL as { sched?: import("../types.js").SchedEntry[] }).sched = list;
+    box.innerHTML = list.length
+      ? list
+          .map(
+            (s, i) =>
+              '<div class="snaprow"><span class="badge">' +
+              esc(s.action) +
+              '</span><span class="mono">' +
+              esc(s.at) +
+              "</span>" +
+              '<span style="color:var(--faint);font-size:12px">' +
+              s.days
+                .map((d) => DOW[d] || d)
+                .join(" ") +
+              (s.enabled === false ? " · off" : "") +
+              '</span><span style="flex:1"></span>' +
+              '<button class="btn btn-ghost btn-sm needs-admin" data-schedel="' +
+              i +
+              '">' +
+              ic("trash-2") +
+              "</button></div>"
+          )
+          .join("")
+      : '<p class="card-d">' + t("sched_none") + "</p>";
+    box.querySelectorAll("[data-schedel]").forEach((el) => {
+      el.addEventListener("click", () => delSchedEntry(Number(el.getAttribute("data-schedel"))));
+    });
+  } catch (e) {
+    box.innerHTML = '<p class="card-d">' + t("sched_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+  }
+}
+
+function paintSchedDays(): void {
+  const box = document.getElementById("sched-days");
+  if (!box) return;
+  const sel = new Set([1, 2, 3, 4, 5]);
+  box.innerHTML = DOW.map(
+    (d, i) =>
+      '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mut);cursor:pointer">' +
+      '<input type="checkbox" class="chk" data-day="' +
+      i +
+      '"' +
+      (sel.has(i) ? " checked" : "") +
+      "> " +
+      d +
+      "</label>"
+  ).join("");
+}
+
+async function addSchedule(): Promise<void> {
+  if (!DETAIL) return;
+  const at = (document.getElementById("sched-at") as HTMLInputElement | null)?.value || "";
+  const action = (document.getElementById("sched-action") as HTMLSelectElement | null)?.value || "start";
+  const days: number[] = [];
+  document.querySelectorAll("#sched-days [data-day]").forEach((c) => {
+    if ((c as HTMLInputElement).checked) days.push(Number(c.getAttribute("data-day")));
+  });
+  const cur = ((DETAIL as { sched?: SchedEntry[] }).sched || []).map((s) => ({
+    id: s.id,
+    action: s.action,
+    at: s.at,
+    days: s.days,
+    enabled: s.enabled,
+  }));
+  cur.push({ id: "", action, at, days, enabled: true });
+  try {
+    await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/schedule", {
+      method: "PUT",
+      body: JSON.stringify({ schedules: cur }),
+    });
+    toast(t("sched_saved"));
+    logA("schedule " + DETAIL.name);
+    refreshSched();
+  } catch (e) {
+    toast(t("sched_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+async function delSchedEntry(i: number): Promise<void> {
+  if (!DETAIL) return;
+  const cur = (((DETAIL as { sched?: SchedEntry[] }).sched) || []).filter((_, x) => x !== i);
+  try {
+    await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/schedule", {
+      method: "PUT",
+      body: JSON.stringify({ schedules: cur }),
+    });
+    refreshSched();
+  } catch (e) {
+    toast(t("sched_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+async function downloadXml(name: string): Promise<void> {
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/xml")) as { xml: string };
+    const blob = new Blob([j.xml], { type: "application/xml" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name + ".xml";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(t("xml_saved"), name + ".xml");
+  } catch (e) {
+    toast(t("xml_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+async function copyViewLink(name: string): Promise<void> {
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/console", {
+      method: "POST",
+      body: JSON.stringify({ viewOnly: true }),
+    })) as { url: string };
+    await navigator.clipboard.writeText(j.url);
+    toast(t("volink_copied"));
+    logA("read-only link → " + name);
+  } catch (e) {
+    toast(t("msg_console_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+async function startMigration(): Promise<void> {
+  if (!DETAIL) return;
+  const dest = (document.getElementById("d-migdest") as HTMLInputElement | null)?.value.trim() || "";
+  if (!dest) {
+    toast(t("mig_need_dest"), "", false);
+    return;
+  }
+  if (!confirm(t("mig_confirm") + " " + DETAIL.name + " → " + dest + " ?")) return;
+  const stat = document.getElementById("d-migstat");
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/migrate", {
+      method: "POST",
+      body: JSON.stringify({ dest }),
+    })) as { job: string };
+    if (stat) stat.textContent = t("bk_started") + " (job " + j.job + ")";
+    toast(t("mig_started"));
+    logA("migration " + DETAIL.name + " → " + dest);
+    void pollJob(j.job, t("adv_migrate"), () => {
+      if (stat) stat.textContent = "";
+    });
+  } catch (e) {
+    toast(t("mig_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
 function ingestSample(d: StatsSample): void {
   const D = DETAIL;
   if (!D || !d.ok) return;
@@ -390,6 +770,8 @@ function ingestSample(d: StatsSample): void {
   D.prev = { t: tm, cpu: s.cpuTimeNs };
   const memMiB = Math.round(s.memCurrentKib / 1024);
   const memMaxMiB = Math.round(s.memMaxKib / 1024) || 1;
+  D.vcpus = s.vcpus;
+  D.memMax = memMaxMiB;
   let rx = 0;
   let tx = 0;
   (s.net || []).forEach((n) => {
@@ -403,7 +785,8 @@ function ingestSample(d: StatsSample): void {
     wr += b.wrBytes;
   });
   const lr = { rx: 0, tx: 0, rd: 0, wr: 0 };
-  if (D.prevNet) {
+  // After a sqlite prefill (counters already in rates), no recompute.
+  if (D.prevNet && !D.prevNetRaw) {
     const dtn = (tm - D.prevNet.t) / 1000;
     if (dtn > 0) {
       lr.rx = Math.max(0, (rx - D.prevNet.rx) / dtn);
@@ -413,13 +796,26 @@ function ingestSample(d: StatsSample): void {
     }
   }
   D.prevNet = { t: tm, rx, tx, rd, wr };
-  pushHist(D.h.cpu, cpuPct === null ? 0 : cpuPct);
-  pushHist(D.h.mem, memMiB);
-  pushHist(D.h.rx, (lr.rx * 8) / 1000);
-  pushHist(D.h.tx, (lr.tx * 8) / 1000);
-  pushHist(D.h.rd, lr.rd / 1024);
-  pushHist(D.h.wr, lr.wr / 1024);
-  if (!DETAIL || DETAIL.name !== D.name || !document.getElementById("d-cpu-v")) return;
+  D.prevNetRaw = false;
+  const winMs = D.winSec * 1000;
+  pushT(D.h.cpu, tm, cpuPct === null ? 0 : cpuPct, winMs);
+  pushT(D.h.mem, tm, memMiB, winMs);
+  pushT(D.h.rx, tm, (lr.rx * 8) / 1000, winMs);
+  pushT(D.h.tx, tm, (lr.tx * 8) / 1000, winMs);
+  pushT(D.h.rd, tm, lr.rd / 1024, winMs);
+  pushT(D.h.wr, tm, lr.wr / 1024, winMs);
+  paintCharts();
+}
+
+function lastVal(a: TimedVal[]): number {
+  return a.length ? a[a.length - 1].v : 0;
+}
+
+function paintCharts(): void {
+  const D = DETAIL;
+  if (!D || !document.getElementById("d-cpu-v")) return;
+  if (DETAIL && DETAIL.name !== D.name) return;
+  const S = (a: TimedVal[], color: string, label: string) => ({ values: a.map((p) => p.v), times: a.map((p) => p.t), color, label });
   const cpuV = document.getElementById("d-cpu-v");
   const cpuG = document.getElementById("d-cpu-g");
   const memV = document.getElementById("d-mem-v");
@@ -428,50 +824,45 @@ function ingestSample(d: StatsSample): void {
   const netG = document.getElementById("d-net-g");
   const diskV = document.getElementById("d-disk-v");
   const diskG = document.getElementById("d-disk-g");
-  if (cpuV) cpuV.innerHTML = cpuPct === null ? "–" : cpuPct.toFixed(1) + " <small>% · " + s.vcpus + " vCPU</small>";
+  const cpuLast = lastVal(D.h.cpu);
+  if (cpuV) cpuV.innerHTML = (D.h.cpu.length < 2 ? "–" : cpuLast.toFixed(1) + " <small>% · " + D.vcpus + " vCPU</small>");
   if (cpuG)
-    cpuG.innerHTML = chartSVG(
-      "cpu",
-      [{ values: D.h.cpu, color: "#6ee7b7", label: "CPU" }],
-      { max: 100, fmt: (v) => v.toFixed(0) + " %", secsPerPt: 2, lines: [{ v: 80, color: "#fcd34d", label: "80 %" }] }
-    );
-  if (memV) memV.innerHTML = memMiB + " <small>/ " + memMaxMiB + " MiB</small>";
+    cpuG.innerHTML = chartSVG("cpu", [S(D.h.cpu, "#6ee7b7", "CPU")], {
+      max: 100,
+      fmt: (v) => v.toFixed(0) + " %",
+      windowSec: D.winSec,
+      lines: [{ v: 80, color: "#fcd34d", label: "80 %" }],
+    });
+  if (memV) memV.innerHTML = Math.round(lastVal(D.h.mem)) + " <small>/ " + D.memMax + " MiB</small>";
   if (memG)
     memG.innerHTML = chartSVG(
       "mem",
-      [{ values: D.h.mem, color: "#7dd3fc", label: "RAM" }],
-      { max: memMaxMiB, fmt: (v) => Math.round(v) + " M", secsPerPt: 2, lines: [{ v: memMaxMiB, color: "#7dd3fc", label: "max" }] }
+      [S(D.h.mem, "#7dd3fc", "RAM")],
+      { max: D.memMax, fmt: (v) => Math.round(v) + " M", windowSec: D.winSec, lines: [{ v: D.memMax, color: "#7dd3fc", label: "max" }] }
     );
-  const rxK = D.h.rx[D.h.rx.length - 1] || 0;
-  const txK = D.h.tx[D.h.tx.length - 1] || 0;
+  const rxK = lastVal(D.h.rx);
+  const txK = lastVal(D.h.tx);
   if (netV) netV.innerHTML = fmtRate(rxK + txK, true);
   if (netG)
     netG.innerHTML = chartSVG(
       "net",
-      [
-        { values: D.h.rx, color: "#6ee7b7", label: "rx" },
-        { values: D.h.tx, color: "#7dd3fc", label: "tx" },
-      ],
-      { fmt: (v) => fmtRate(v, true), secsPerPt: 2 }
+      [S(D.h.rx, "#6ee7b7", "rx"), S(D.h.tx, "#7dd3fc", "tx")],
+      { fmt: (v) => fmtRate(v, true), windowSec: D.winSec }
     );
   setTxt("#d-rx-v", fmtRate(rxK, true));
   setTxt("#d-tx-v", fmtRate(txK, true));
-  const rdK = D.h.rd[D.h.rd.length - 1] || 0;
-  const wrK = D.h.wr[D.h.wr.length - 1] || 0;
+  const rdK = lastVal(D.h.rd);
+  const wrK = lastVal(D.h.wr);
   if (diskV) diskV.innerHTML = fmtRate(rdK + wrK, false);
   if (diskG)
     diskG.innerHTML = chartSVG(
       "disk",
-      [
-        { values: D.h.rd, color: "#6ee7b7", label: t("d_read") },
-        { values: D.h.wr, color: "#7dd3fc", label: t("d_write") },
-      ],
-      { fmt: (v) => fmtRate(v, false), secsPerPt: 2 }
+      [S(D.h.rd, "#6ee7b7", t("d_read")), S(D.h.wr, "#7dd3fc", t("d_write"))],
+      { fmt: (v) => fmtRate(v, false), windowSec: D.winSec }
     );
   setTxt("#d-rd-v", fmtRate(rdK, false));
   setTxt("#d-wr-v", fmtRate(wrK, false));
 }
-
 function fmtRate(v: number, bits: boolean): string {
   if (bits) {
     if (v >= 1000) return (v / 1000).toFixed(1) + " <small>Mbit/s</small>";

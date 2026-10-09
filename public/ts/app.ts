@@ -1,5 +1,5 @@
-import { $ } from "./utils.js";
-import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView } from "./store.js";
+import { $, input } from "./utils.js";
+import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadSession, setRole, setSession } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { initTheme, toggleTheme } from "./ui-theme.js";
@@ -47,6 +47,7 @@ function bindStatic(): void {
 async function boot(): Promise<void> {
   initTheme();
   loadPersistedView();
+  loadSession();
   paintStatic();
   bindStatic();
   initRouter();
@@ -57,8 +58,9 @@ async function boot(): Promise<void> {
       mode: string;
       host: string | null;
       console: boolean;
+      totpRequired?: boolean;
     };
-    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console };
+    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired };
     setEnvInfo(env);
     const lang = document.documentElement.lang === "en" ? "en" : "fr";
     $("env-text").textContent = h.mode === "remote" ? (lang === "fr" ? "remote · " + h.host : "remote · " + h.host) : "local";
@@ -66,12 +68,16 @@ async function boot(): Promise<void> {
   } catch {
     /* backend unreachable: the login will show the error */
   }
-  if (!getKey()) return;
+  if (!getKey() && !sessionStorage.getItem("vm_sess")) return;
   try {
-    await api("/api/auth/verify");
+    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" };
+    setRole(v.role || "admin");
     enterApp();
   } catch {
     sessionStorage.removeItem("vm_key");
+    setSession(null);
+    // Shows the TOTP field if required (the user retries with a code).
+    input("key").value = getKey();
   }
 }
 

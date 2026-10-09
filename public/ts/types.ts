@@ -86,6 +86,7 @@ export interface HostStats {
   mem: Record<string, number>;
   cpuPct: number;
   pool: { capacity: number; allocation: number; available: number } | null;
+  poolAlert: number;
   net: { primary: string | null; rxRate: number; txRate: number; ifaces: HostIfaceRate[] };
   uptime: { sec: number; kernel: string };
 }
@@ -94,6 +95,63 @@ export interface EnvInfo {
   mode: string;
   host: string | null;
   console: boolean;
+  totpRequired: boolean;
+}
+
+export type Role = "admin" | "reader";
+
+export interface BackupInfo {
+  name: string;
+  size: number;
+}
+
+export interface SchedEntry {
+  id: string;
+  action: string;
+  at: string;
+  days: number[];
+  enabled: boolean;
+}
+
+export interface VirtNet {
+  name: string;
+  state: string;
+  autostart: boolean;
+  persistent: boolean;
+}
+
+export interface AuditEntry {
+  t?: string;
+  action?: string;
+  target?: string;
+  detail?: string;
+  ip?: string;
+  raw?: string;
+}
+
+export interface Job {
+  label: string;
+  started: number;
+  done: boolean;
+  ok: boolean;
+  error: string;
+  result?: unknown;
+}
+
+export interface HistPoint {
+  t: number;
+  cpu: number;
+  mem: number;
+  rx: number;
+  tx: number;
+  rd: number;
+  wr: number;
+  vcpus: number;
+}
+
+export interface TimedVal {
+  t: number;
+  v: number;
 }
 
 export interface ActEntry {
@@ -107,6 +165,8 @@ export type RouteName =
   | "machines"
   | "create"
   | "isos"
+  | "networks"
   | "roadmap"
+  | "audit"
   | "settings"
   | "vm";

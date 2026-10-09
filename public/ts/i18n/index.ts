@@ -59,6 +59,12 @@ function paintStatic(): void {
   if (dt) dt.textContent = t("del_title");
   const bl = document.getElementById("bulk-lbl");
   if (bl) bl.textContent = t("sel_n");
+  const rb = document.getElementById("role-badge");
+  if (rb) {
+    const reader = document.body.classList.contains("reader");
+    rb.style.display = reader ? "" : "none";
+    if (reader) rb.textContent = t("role_reader");
+  }
   const bs = document.getElementById("bulk-start");
   if (bs) bs.innerHTML = ic("play") + t("bulk_start");
   const bp = document.getElementById("bulk-stop");

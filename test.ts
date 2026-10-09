@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret } from "./lib.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -77,6 +77,34 @@ eq(parsePoolInfo(""), null, "empty pool-info");
 const NETDEV = "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n  eth0: 104857600    80000    0    0    0     0          0         0  52428800    60000    0    0    0     0       0          0\n    lo: 1000 10 0 0 0 0 0 0 1000 10 0 0 0 0 0 0\n";
 eq(parseProcNetDev(NETDEV),
   [{ name: "eth0", rx: 104857600, tx: 52428800 }, { name: "lo", rx: 1000, tx: 1000 }], "/proc/net/dev");
+
+eq(parseNetList(" Name      State    Autostart   Persistent\n------------------------------------------------\n default   active   yes         yes\n iso-net   inactive no          yes\n"),
+  [{ name: "default", state: "active", autostart: true, persistent: true },
+   { name: "iso-net", state: "inactive", autostart: false, persistent: true }], "net-list");
+
+eq(extractXmlName("<domain type='kvm'><name>win10</name><os/></domain>"), "win10", "xml name");
+eq(extractXmlName("<domain/>"), null, "xml without name");
+
+const SCHED = [
+  { id: "a", action: "start", at: "08:00", days: [1, 2, 3, 4, 5], enabled: true },
+  { id: "b", action: "shutdown", at: "20:00", days: [1, 2, 3, 4, 5], enabled: true },
+  { id: "c", action: "reboot", at: "08:00", days: [0, 6], enabled: true },
+  { id: "d", action: "start", at: "08:00", days: [1], enabled: false },
+];
+// Monday 2026-10-12 08:00
+eq(scheduleDue(SCHED, new Date(2026, 9, 12, 8, 0)).map((e) => e.id), ["a"], "schedule Monday 8h");
+eq(scheduleDue(SCHED, new Date(2026, 9, 12, 20, 0)).map((e) => e.id), ["b"], "schedule Monday 20h");
+eq(scheduleDue(SCHED, new Date(2026, 9, 11, 8, 0)).map((e) => e.id), ["c"], "schedule Sunday 8am");
+
+// RFC 6238, SHA-1 vector: ASCII secret "12345678901234567890", T=59s → 94287082 (8 digits)
+const RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+const tv = await totpVerify(RFC_SECRET, "94287082", 59_000, 0);
+eq(tv, true, "totp RFC vector (8 digits)");
+eq(await totpVerify(RFC_SECRET, "287082", 59_000, 0), true, "totp RFC vector (6 digits)");
+eq(await totpVerify(RFC_SECRET, "000000", 59_000, 0), false, "totp wrong code");
+eq(await totpVerify(RFC_SECRET, "94287082", 29_000, 0), false, "totp outside window (window=0)");
+eq(await totpVerify(RFC_SECRET, "94287082", 29_000, 1), true, "totp tolerance ±1");
+eq(newTotpSecret().length >= 32, true, "secret generated (32+ base32 chars)");
 
 eq(sanitizeIsoName("win10.iso"), "win10.iso", "iso ok");
 eq(sanitizeIsoName("debian netinst (1).ISO"), "debian netinst (1).ISO", "iso spaces/parens/uppercase");

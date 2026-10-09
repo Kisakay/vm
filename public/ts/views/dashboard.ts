@@ -123,6 +123,17 @@ export async function paintHost(): Promise<void> {
   if (!box) return;
   try {
     const j = (await api("/api/host/stats")) as HostStats;
+    let alertHtml = "";
+    if (j.poolAlert) {
+      alertHtml +=
+        '<div class="err show" style="margin-bottom:12px">' +
+        ic("bell") +
+        "<span>" +
+        t("pool_alert") +
+        " (" +
+        j.poolAlert +
+        " %)</span></div>";
+    }
     const totalMiB = Math.round((j.mem.total || 0) / 1024);
     const freeMiB = Math.round((j.mem.free || 0) / 1024);
     // Like `free`: cache/buffers is reclaimable, not real usage.
@@ -132,6 +143,7 @@ export async function paintHost(): Promise<void> {
     const cpu = j.cpuPct || 0;
     const cores = String((j.info && (j.info.CPU || j.info["CPU(s)"])) || "?");
     let html =
+      alertHtml +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 22px">' +
       bar(t("hv_cpu") + " · " + esc(cores) + " " + t("hv_cores"), cpu.toFixed(1) + " %", cpu) +
       bar(

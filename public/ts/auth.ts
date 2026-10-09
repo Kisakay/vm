@@ -1,9 +1,9 @@
 import { $, ic, input } from "./utils.js";
 import { api } from "./api.js";
-import { t, paintStatic } from "./i18n/index.js";
-import { stopAllTimers } from "./timers.js";
-import { stopDetail } from "./views/detail.js";
+import { t } from "./i18n/index.js";
 import { route } from "./router.js";
+import { getKey, setRole, setSession, ENV_INFO } from "./store.js";
+import type { Role } from "./types.js";
 
 export function toggleShow(): void {
   const i = input("key");
@@ -15,28 +15,54 @@ export function toggleShow(): void {
   if (off) off.style.display = show ? "" : "none";
 }
 
+function loginFail(msg: string): void {
+  sessionStorage.removeItem("vm_key");
+  setSession(null);
+  const er2 = $("login-err");
+  er2.innerHTML = ic("ban") + "<span>" + msg + "</span>";
+  er2.classList.add("show");
+  const l = $("login");
+  l.classList.remove("shake");
+  void l.offsetWidth;
+  l.classList.add("shake");
+}
+
+/** 2-step login if TOTP is required: key first, then code (same form). */
 export async function doLogin(e: SubmitEvent): Promise<boolean> {
   e.preventDefault();
   const btn = $("login-btn") as HTMLButtonElement;
   btn.disabled = true;
   btn.textContent = t("connecting");
-  sessionStorage.setItem("vm_key", input("key").value.trim());
+  const totpRow = document.getElementById("totp-row");
+  const totpInput = document.getElementById("totp") as HTMLInputElement | null;
+  const needTotp = ENV_INFO.totpRequired && totpRow && totpRow.style.display !== "none";
   try {
-    await api("/api/auth/verify");
+    if (!getKey()) sessionStorage.setItem("vm_key", input("key").value.trim());
+    const v = (await api("/api/auth/verify")) as { role: Role };
+    if (ENV_INFO.totpRequired && !needTotp) {
+      // Phase 1 OK: ask for the code, without entering.
+      if (totpRow) totpRow.style.display = "";
+      totpInput?.focus();
+      btn.disabled = false;
+      btn.textContent = t("login_totp_go");
+      return false;
+    }
+    const code = totpInput && needTotp ? totpInput.value.trim() : "";
+    const j = (await api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ totp: code || undefined }),
+    })) as { session?: string; role: Role };
+    if (j.session) setSession(j.session);
+    setRole(j.role || v.role || "admin");
     input("key").value = "";
+    if (totpInput) totpInput.value = "";
+    if (totpRow) totpRow.style.display = "none";
     const er = $("login-err");
     er.classList.remove("show");
     er.innerHTML = "";
     enterApp();
   } catch (err) {
-    sessionStorage.removeItem("vm_key");
-    const er2 = $("login-err");
-    er2.innerHTML = ic("ban") + "<span>" + (err instanceof Error ? err.message : String(err)) + "</span>";
-    er2.classList.add("show");
-    const l = $("login");
-    l.classList.remove("shake");
-    void l.offsetWidth;
-    l.classList.add("shake");
+    loginFail(err instanceof Error ? err.message : String(err));
   }
   btn.disabled = false;
   btn.textContent = t("connect");
@@ -44,19 +70,20 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
 }
 
 export function logout(): void {
+  const sess = sessionStorage.getItem("vm_sess");
+  if (sess) {
+    fetch("/api/auth/session", {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + sess },
+    }).catch(() => {});
+  }
   sessionStorage.removeItem("vm_key");
+  sessionStorage.removeItem("vm_sess");
   location.reload();
 }
 
 export function changeKey(): void {
-  sessionStorage.removeItem("vm_key");
-  stopDetail();
-  stopAllTimers();
-  $("#app").style.display = "none";
-  $("#login").style.display = "grid";
-  paintStatic();
-  input("key").value = "";
-  input("key").focus();
+  logout();
 }
 
 export function enterApp(): void {

@@ -183,3 +183,95 @@ export function sanitizeIsoName(input: string): string {
   if (!/^[A-Za-z0-9._+() @-]+$/.test(name)) throw new Error("invalid name (a-z, 0-9, spaces, . _ + ( ) @ -)");
   return name;
 }
+
+export interface VirtNet { name: string; state: string; autostart: boolean; persistent: boolean }
+
+// parse `virsh net-list --all` (Name / State / Autostart / Persistent)
+export function parseNetList(out: string): VirtNet[] {
+  const rows: VirtNet[] = [];
+  for (const line of out.split("\n")) {
+    const m = line.match(/^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$/);
+    if (!m || /^name$/i.test(m[1]) || /^-+$/.test(m[1])) continue;
+    rows.push({ name: m[1], state: m[2], autostart: /^(y|yes|true|1)$/i.test(m[3]), persistent: /^(y|yes|true|1)$/i.test(m[4]) });
+  }
+  return rows;
+}
+
+// Domain name from a libvirt XML (<name>…</name>).
+export function extractXmlName(xml: string): string | null {
+  const m = xml.match(/<name>\s*([^<>\s]+)\s*<\/name>/);
+  return m ? m[1] : null;
+}
+
+export interface ScheduleEntry { id: string; action: string; at: string; days: number[]; enabled: boolean }
+
+// Entries due at the current minute (simple HH:MM format + days 0-6, no cron).
+export function scheduleDue(entries: ScheduleEntry[], now: Date): ScheduleEntry[] {
+  const hh = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+  const dow = now.getDay();
+  return entries.filter(
+    (e) => e.enabled !== false && e.at === hh && Array.isArray(e.days) && e.days.includes(dow) && ["start", "shutdown", "reboot"].includes(e.action)
+  );
+}
+
+// ---------- TOTP RFC 6238 (SHA-1, 30 s, no dependency) ----------
+export function b32decode(s: string): Uint8Array {
+  const t = s.trim().replace(/\s+/g, "");
+  if (!/^[A-Z2-7]+={0,6}$/i.test(t)) throw new Error("invalid base32 secret");
+  const ALPH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let acc = 0;
+  const out: number[] = [];
+  for (const ch of t.toUpperCase().replace(/=+$/, "")) {
+    acc = (acc << 5) | ALPH.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((acc >> bits) & 0xff);
+    }
+  }
+  return new Uint8Array(out);
+}
+
+async function hmacSha1(key: Uint8Array, msg: Uint8Array): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, msg));
+}
+
+export async function totpVerify(secret: string, code: string, nowMs: number = Date.now(), window = 1): Promise<boolean> {
+  if (!/^\d{6,8}$/.test(code.trim())) return false;
+  const key = b32decode(secret);
+  const digits = code.trim().length;
+  for (let w = -window; w <= window; w++) {
+    const counter = Math.floor(nowMs / 1000 / 30) + w;
+    const msg = new Uint8Array(8);
+    let c = counter;
+    for (let i = 7; i >= 0; i--) {
+      msg[i] = c & 0xff;
+      c = Math.floor(c / 256);
+    }
+    const h = await hmacSha1(key, msg);
+    const o = h[h.length - 1] & 0x0f;
+    const v = ((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+    if (String(v % 10 ** digits).padStart(digits, "0") === code.trim()) return true;
+  }
+  return false;
+}
+
+export function newTotpSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  const ALPH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let acc = 0;
+  let out = "";
+  for (const b of bytes) {
+    acc = (acc << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += ALPH[(acc >> bits) & 31];
+    }
+  }
+  if (bits > 0) out += ALPH[(acc << (5 - bits)) & 31];
+  return out;
+}

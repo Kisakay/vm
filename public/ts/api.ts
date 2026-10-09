@@ -1,19 +1,19 @@
-import { getKey, onUnauthorized, setVmCache, setIsoCache } from "./store.js";
+import { getBearer, onUnauthorized, setVmCache, setIsoCache } from "./store.js";
 import type { VM, IsoFile } from "./types.js";
 
 export interface ApiOptions {
   method?: string;
   body?: BodyInit | null;
+  /** TOTP code (login only when required). */
+  totp?: string;
 }
 
 /** Authenticated API call (401 → global hook, wired at boot). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function api(path: string, opts: ApiOptions = {}): Promise<any> {
-  const r = await fetch(path, {
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + getKey() },
-    method: opts.method,
-    body: opts.body ?? undefined,
-  });
+  const headers: Record<string, string> = { "Content-Type": "application/json", Authorization: "Bearer " + getBearer() };
+  if (opts.totp) headers["X-TOTP"] = opts.totp;
+  const r = await fetch(path, { headers, method: opts.method, body: opts.body ?? undefined });
   if (r.status === 401) {
     onUnauthorized();
     throw new Error("unauthorized");

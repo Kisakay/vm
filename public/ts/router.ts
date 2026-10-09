@@ -10,13 +10,17 @@ import { vIsos } from "./views/isos.js";
 import { vRoadmap } from "./views/roadmap.js";
 import { vSettings } from "./views/settings.js";
 import { vDetail, isDetailOpen, paintDetailHead, stopDetail } from "./views/detail.js";
+import { vNetworks } from "./views/networks.js";
+import { vAudit } from "./views/audit.js";
 
 const TITLES: Record<Exclude<RouteName, "vm">, string> = {
   dashboard: "t_dashboard",
   machines: "t_machines",
   create: "t_create",
   isos: "t_isos",
+  networks: "t_nets",
   roadmap: "t_roadmap",
+  audit: "t_audit",
   settings: "t_settings",
 };
 
@@ -57,7 +61,7 @@ export function route(): void {
   }
   const name = r.name as keyof typeof TITLES;
   setTitle(t(TITLES[name]));
-  ({ dashboard: vDashboard, machines: vMachines, create: vCreate, isos: vIsos, roadmap: vRoadmap, settings: vSettings })[name]();
+  ({ dashboard: vDashboard, machines: vMachines, create: vCreate, isos: vIsos, networks: vNetworks, roadmap: vRoadmap, audit: vAudit, settings: vSettings })[name]();
   bindGoLinks();
 }
 

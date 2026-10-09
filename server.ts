@@ -11,8 +11,12 @@
 // Generate a key: bun run genkey
 
 import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev } from "./lib.ts";
+import { existsSync, readFileSync, renameSync, unlinkSync, appendFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname } from "node:path";
+import { Database } from "bun:sqlite";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify } from "./lib.ts";
+import type { ScheduleEntry } from "./lib.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -38,6 +42,26 @@ const NOVNC_DIR = process.env.NOVNC_DIR ?? ""; // e.g. ${pkgs.novnc}/share/webap
 const CONSOLE_URL_BASE = process.env.CONSOLE_URL_BASE ?? ""; // e.g. https://vm.example.com (default: http://HOST:PORT)
 const VNC_LISTEN = process.env.VNC_LISTEN ?? (REMOTE ? "0.0.0.0" : "127.0.0.1");
 const CONSOLE_TOKEN_TTL_MS = 90_000;
+// Roles: legacy admin key + optional `role:key` file (reader = GET only).
+const API_KEYS_FILE = process.env.API_KEYS_FILE ?? "";
+// TOTP RFC 6238 in addition to the key (base32 secret file, chmod 600).
+const TOTP_FILE = process.env.TOTP_FILE ?? "";
+// Outgoing webhook (best-effort JSON POST on each action).
+const WEBHOOK_URL = process.env.WEBHOOK_URL ?? "";
+// Live migration destination (e.g. qemu+ssh://user@other-host/system).
+const MIGRATE_DEST = process.env.MIGRATE_DEST ?? "";
+// qcow2 backups (folder ON the hypervisor in remote mode).
+const BACKUP_DIR = process.env.BACKUP_DIR ?? "/var/lib/libvirt/backups";
+const BACKUP_KEEP = Number(process.env.BACKUP_KEEP ?? 3);
+const POOL_ALERT_PCT = Number(process.env.POOL_ALERT_PCT ?? 90);
+// Persisted metrics (local sqlite, zero deps).
+const STATS_DB = process.env.STATS_DB_FILE ?? "";
+const STATS_INTERVAL_MS = Number(process.env.STATS_INTERVAL_MS ?? 10000);
+const STATS_RETENTION_DAYS = Number(process.env.STATS_RETENTION_DAYS ?? 7);
+// Audit log (JSON lines, outside the store).
+const AUDIT_FILE = process.env.AUDIT_FILE ?? "";
+// Scheduling (JSON file).
+const SCHEDULE_FILE = process.env.SCHEDULE_FILE ?? "./data/schedules.json";
 
 // Effective URI: the base + the SSH options (key, known_hosts) passed to libvirt.
 // Without it, virsh's internal ssh would use neither your key nor your known_hosts.
@@ -93,28 +117,210 @@ function clientIp(req: Request): string {
     || (req as any).socket?.remoteAddress
     || "unknown";
 }
+function noteFail(ip: string): void {
+  const now = Date.now();
+  const st = fails.get(ip);
+  const s = st && st.resetAt > now ? st : { n: 0, resetAt: now + 60_000, banUntil: 0 };
+  s.n++;
+  if (s.n >= 10) s.banUntil = now + 5 * 60_000; // 10 failures/min -> 5 min ban
+  fails.set(ip, s);
+}
+
+type Role = "admin" | "reader";
+const extraKeys: Array<{ role: Role; hash: Buffer }> = [];
+function loadExtraKeys(): void {
+  extraKeys.length = 0;
+  if (!API_KEYS_FILE || !existsSync(API_KEYS_FILE)) return;
+  for (const line of readFileSync(API_KEYS_FILE, "utf8").split("\n")) {
+    const m = line.trim().match(/^(admin|reader)\s*:\s*(\S+)\s*$/);
+    if (m && m[2].length >= 32) extraKeys.push({ role: m[1] as Role, hash: createHash("sha256").update(m[2]).digest() });
+  }
+}
+loadExtraKeys();
+
+function bearerOf(req: Request): string | null {
+  const m = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(\S+)$/i);
+  return m ? m[1] : null;
+}
+
+function roleOf(bearer: string | null): Role | null {
+  if (!bearer) return null;
+  const h = createHash("sha256").update(bearer).digest();
+  if (h.length === API_KEY_HASH.length && timingSafeEqual(h, API_KEY_HASH)) return "admin";
+  for (const k of extraKeys) {
+    if (h.length === k.hash.length && timingSafeEqual(h, k.hash)) return k.role;
+  }
+  const s = sessions.get(bearer);
+  if (s) {
+    if (s.expires < Date.now()) {
+      sessions.delete(bearer);
+      return null;
+    }
+    return s.role;
+  }
+  return null;
+}
+
+// 12 h sessions: TOTP is only required at login, not on every request
+// (unpollable otherwise). Revoked at logout, purged when expired.
+const SESSION_TTL_MS = 12 * 3600 * 1000;
+const sessions = new Map<string, { role: Role; expires: number }>();
+
 function isAuthorized(req: Request): boolean {
   const ip = clientIp(req);
   const now = Date.now();
   const st = fails.get(ip);
   if (st && st.banUntil > now) return false; // banned: even a valid key is rejected (anti-enumeration)
-  const auth = req.headers.get("authorization") ?? "";
-  const m = auth.match(/^Bearer\s+(\S+)$/i);
-  let ok = false;
-  if (m) {
-    const h = createHash("sha256").update(m[1]).digest();
-    ok = h.length === API_KEY_HASH.length && timingSafeEqual(h, API_KEY_HASH);
-  }
-  if (ok) {
+  if (roleOf(bearerOf(req))) {
     fails.delete(ip);
     return true;
   }
-  const s = st && st.resetAt > now ? st : { n: 0, resetAt: now + 60_000, banUntil: 0 };
-  s.n++;
-  if (s.n >= 10) s.banUntil = now + 5 * 60_000; // 10 failures/min -> 5 min ban
-  fails.set(ip, s);
+  noteFail(ip);
   return false;
 }
+
+const totpSecret =
+  TOTP_FILE && existsSync(TOTP_FILE) ? (readFileSync(TOTP_FILE, "utf8").trim().split("\n")[0]?.trim() ?? "") : "";
+const TOTP_ON = totpSecret.length >= 16;
+if (TOTP_FILE && !TOTP_ON) console.error("[auth] TOTP_FILE configured but secret missing/too short; TOTP disabled");
+if (TOTP_ON) console.error("[auth] TOTP required in addition to the API key");
+if (extraKeys.length) console.error(`[auth] ${extraKeys.length} additional key(s) loaded (${extraKeys.filter((k) => k.role === "reader").length} read-only)`);
+
+// ---------- audit + webhooks (best-effort, never blocking) ----------
+function audit(action: string, target: string, detail: string, req?: Request): void {
+  if (!AUDIT_FILE) return;
+  try {
+    appendFileSync(
+      AUDIT_FILE,
+      JSON.stringify({ t: new Date().toISOString(), action, target, detail, ip: req ? clientIp(req) : undefined }) + "\n"
+    );
+  } catch (e: any) {
+    console.error("[audit] write failed: " + (e?.message ?? e));
+  }
+}
+
+function notify(event: string, data: Record<string, unknown>): void {
+  if (!WEBHOOK_URL) return;
+  fetch(WEBHOOK_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ event, t: new Date().toISOString(), ...data }),
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => {});
+}
+
+// ---------- jobs longs (backups, migrations) ----------
+interface Job { label: string; started: number; done: boolean; ok: boolean; error: string; result?: unknown }
+const jobs = new Map<string, Job>();
+function newJob(label: string): string {
+  const id = randomBytes(8).toString("hex");
+  jobs.set(id, { label, started: Date.now(), done: false, ok: false, error: "" });
+  if (jobs.size > 50) {
+    const first = jobs.keys().next().value;
+    if (first) jobs.delete(first);
+  }
+  return id;
+}
+
+// ---------- persisted metrics (local sqlite, zero deps) ----------
+let mdb: Database | null = null;
+function metricsDb(): Database | null {
+  if (!STATS_DB) return null;
+  if (mdb) return mdb;
+  try {
+    mkdirSync(dirname(STATS_DB), { recursive: true });
+    mdb = new Database(STATS_DB, { create: true });
+    mdb.run("CREATE TABLE IF NOT EXISTS samples (t INTEGER, vm TEXT, cpu REAL, mem INTEGER, rx REAL, tx REAL, rd REAL, wr REAL, vcpus INTEGER)");
+    mdb.run("CREATE INDEX IF NOT EXISTS idx_samples ON samples (vm, t)");
+    return mdb;
+  } catch (e: any) {
+    console.error("[stats] sqlite unavailable: " + (e?.message ?? e));
+    return null;
+  }
+}
+
+const prevCounters = new Map<string, { t: number; cpu: number; rx: number; tx: number; rd: number; wr: number }>();
+async function recordMetrics(): Promise<void> {
+  const db = metricsDb();
+  if (!db) return;
+  try {
+    const names = (await run(virshCmd(["list", "--name"]))).out.split("\n").map((s) => s.trim()).filter(Boolean);
+    const now = Date.now();
+    for (const name of names) {
+      try {
+        const ds = await run(virshCmd(["domstats", name, "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"]));
+        if (ds.code !== 0) continue;
+        const s = parseDomstats(ds.out);
+        const rx = s.net.reduce((a, n) => a + n.rxBytes, 0);
+        const tx = s.net.reduce((a, n) => a + n.txBytes, 0);
+        const rd = s.block.reduce((a, b) => a + b.rdBytes, 0);
+        const wr = s.block.reduce((a, b) => a + b.wrBytes, 0);
+        const p = prevCounters.get(name);
+        let cpu = 0, rrx = 0, rtx = 0, rrd = 0, rwr = 0;
+        if (p) {
+          const dt = Math.max(1, (now - p.t) / 1000);
+          cpu = Math.max(0, Math.min(100, ((s.cpuTimeNs - p.cpu) / (dt * 1e6) / Math.max(s.vcpus, 1)) * 100));
+          rrx = Math.max(0, (rx - p.rx) / dt * 8 / 1000);
+          rtx = Math.max(0, (tx - p.tx) / dt * 8 / 1000);
+          rrd = Math.max(0, (rd - p.rd) / dt / 1024);
+          rwr = Math.max(0, (wr - p.wr) / dt / 1024);
+        }
+        prevCounters.set(name, { t: now, cpu: s.cpuTimeNs, rx, tx, rd, wr });
+        db.run("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?,?)", [now, name, cpu, Math.round(s.memCurrentKib / 1024), rrx, rtx, rrd, rwr, s.vcpus]);
+      } catch {
+        /* a VM may disappear in the meantime */
+      }
+    }
+    db.run("DELETE FROM samples WHERE t < ?", [now - STATS_RETENTION_DAYS * 86400 * 1000]);
+  } catch (e: any) {
+    console.error("[stats] save failed: " + (e?.message ?? e));
+  }
+}
+
+if (STATS_DB && STATS_INTERVAL_MS > 0) {
+  setInterval(() => void recordMetrics(), STATS_INTERVAL_MS);
+  console.error(`[stats] sqlite persistence ${STATS_DB} (every ${STATS_INTERVAL_MS / 1000}s, retention ${STATS_RETENTION_DAYS}d)`);
+}
+
+// ---------- scheduling (simple HH:MM + days format, no cron) ----------
+function readSchedules(): Record<string, ScheduleEntry[]> {
+  try {
+    if (!existsSync(SCHEDULE_FILE)) return {};
+    const j = JSON.parse(readFileSync(SCHEDULE_FILE, "utf8")) as unknown;
+    if (j && typeof j === "object") return j as Record<string, ScheduleEntry[]>;
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSchedules(all: Record<string, ScheduleEntry[]>): void {
+  mkdirSync(dirname(SCHEDULE_FILE), { recursive: true });
+  Bun.write(SCHEDULE_FILE, JSON.stringify(all, null, 2));
+}
+
+const schedDone = new Map<string, string>();
+setInterval(() => {
+  try {
+    const all = readSchedules();
+    const now = new Date();
+    const stamp = now.toISOString().slice(0, 16);
+    for (const [vm, list] of Object.entries(all)) {
+      for (const e of scheduleDue(Array.isArray(list) ? list : [], now)) {
+        const key = vm + "/" + e.id;
+        if (schedDone.get(key) === stamp) continue;
+        schedDone.set(key, stamp);
+        void (async () => {
+          const r = await run(virshCmd([e.action, vm]));
+          audit("schedule", vm, `${e.action} (${e.at}) -> ${r.code === 0 ? "ok" : r.err}`);
+          notify("vm.scheduled", { vm, action: e.action, ok: r.code === 0 });
+        })();
+      }
+    }
+  } catch (e: any) {
+    console.error("[sched] " + (e?.message ?? e));
+  }
+}, 30_000);
 
 // ---------- helpers virsh ----------
 async function run(cmd: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -187,6 +393,101 @@ async function readUptime(): Promise<{ sec: number; kernel: string }> {
   return { sec, kernel: kr.code === 0 ? kr.out.split("\n")[0].trim() : "" };
 }
 
+// ---------- qcow2 backups (VM must be powered off) ----------
+async function ensureBackupDir(): Promise<void> {
+  if (REMOTE) {
+    await sshRun(["mkdir", "-p", BACKUP_DIR]);
+  } else {
+    mkdirSync(BACKUP_DIR, { recursive: true });
+  }
+}
+
+async function volPath(pool: string, vol: string): Promise<string> {
+  const r = await run(virshCmd(["vol-path", "--pool", pool, vol]));
+  if (r.code !== 0) throw new Error(r.err || "volume not found");
+  return r.out.split("\n")[0].trim();
+}
+
+async function vmState(name: string): Promise<string> {
+  const r = await run(virshCmd(["dominfo", name]));
+  if (r.code !== 0) throw new Error(r.err || "unknown VM");
+  return (parseDominfo(r.out)["State"] ?? "").toLowerCase();
+}
+
+async function listBackups(name: string): Promise<{ ok: boolean; rows?: Array<{ name: string; size: number }>; error?: string }> {
+  await ensureBackupDir();
+  const r = REMOTE ? await sshRun(["ls", "-l", "--block-size=1", BACKUP_DIR]) : await run(["ls", "-l", "--block-size=1", BACKUP_DIR]);
+  if (r.code !== 0) return { ok: true, rows: [] };
+  const rows: Array<{ name: string; size: number }> = [];
+  for (const line of r.out.split("\n")) {
+    const m = line.match(/^([bcdlsp-])[rwxst-]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+[\d:]+\s+(.+)$/);
+    if (!m || m[1] !== "-" || !m[3].endsWith(".qcow2") || !m[3].startsWith(name + "-")) continue;
+    rows.push({ name: m[3], size: Number(m[2]) });
+  }
+  rows.sort().reverse();
+  return { ok: true, rows };
+}
+
+function tsTag(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+async function runBackup(name: string, id: string): Promise<void> {
+  const j = jobs.get(id);
+  const fail = (error: string) => {
+    if (j) { j.done = true; j.error = error; }
+    audit("backup", name, "failed: " + error);
+    notify("vm.backup", { vm: name, ok: false, error });
+  };
+  try {
+    if ((await vmState(name)).includes("running")) return fail("shut the VM down first (disk is being written)");
+    const src = await volPath(LIBVIRT_POOL, `${name}.qcow2`).catch(() => null);
+    if (!src) return fail(`volume ${LIBVIRT_POOL}/${name}.qcow2 not found (VM not created by this panel?)`);
+    await ensureBackupDir();
+    const file = `${name}-${tsTag()}.qcow2`;
+    const dst = BACKUP_DIR + "/" + file;
+    const args = ["qemu-img", "convert", "-O", "qcow2", src, dst];
+    const r = REMOTE ? await sshRaw(args.map(sq).join(" ")) : await run(args);
+    if (r.code !== 0) return fail("qemu-img: " + (r.err || ("exit " + r.code)));
+    const list = await listBackups(name);
+    const rows = (list.rows ?? []).sort().reverse();
+    for (const old of rows.slice(Math.max(1, BACKUP_KEEP))) {
+      if (REMOTE) await sshRun(["rm", "-f", BACKUP_DIR + "/" + old.name]);
+      else await run(["rm", "-f", BACKUP_DIR + "/" + old.name]);
+    }
+    if (j) { j.done = true; j.ok = true; j.result = { file, dir: BACKUP_DIR }; }
+    audit("backup", name, file + " ok");
+    notify("vm.backup", { vm: name, ok: true, file });
+  } catch (e: any) {
+    fail(e?.message ?? String(e));
+  }
+}
+
+async function runRestore(name: string, file: string, id: string): Promise<void> {
+  const j = jobs.get(id);
+  const fail = (error: string) => {
+    if (j) { j.done = true; j.error = error; }
+    audit("restore", name, file + " failed: " + error);
+    notify("vm.restored", { vm: name, file, ok: false, error });
+  };
+  try {
+    if ((await vmState(name)).includes("running")) return fail("shut the VM down first");
+    const dst = await volPath(LIBVIRT_POOL, `${name}.qcow2`).catch(() => null);
+    if (!dst) return fail("target volume not found");
+    const src = BACKUP_DIR + "/" + file;
+    const args = ["qemu-img", "convert", "-O", "qcow2", src, dst];
+    const r = REMOTE ? await sshRaw(args.map(sq).join(" ")) : await run(args);
+    if (r.code !== 0) return fail("qemu-img: " + (r.err || ("exit " + r.code)));
+    if (j) { j.done = true; j.ok = true; j.result = { file }; }
+    audit("restore", name, file + " ok");
+    notify("vm.restored", { vm: name, file, ok: true });
+  } catch (e: any) {
+    fail(e?.message ?? String(e));
+  }
+}
+
 function parseDominfo(text: string): Record<string, string> {
   const m: Record<string, string> = {};
   for (const line of text.split("\n")) {
@@ -250,6 +551,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [t, s] of consoleTokens) if (s.expires < now) consoleTokens.delete(t);
   for (const [t, s] of statTickets) if (s.expires < now) statTickets.delete(t);
+  for (const [t, s] of sessions) if (s.expires < now) sessions.delete(t);
 }, 60_000);
 
 const MIME: Record<string, string> = {
@@ -284,7 +586,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
 
     if (p === "/" || p === "/index.html") return new Response(Bun.file(import.meta.dir + "/public/index.html"));
     if (p === "/health") {
-      return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "" });
+      return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
     }
 
     // Static noVNC files (vnc.html + core/vendor/app): public, no secret.
@@ -373,9 +675,63 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         if (st && st.banUntil > Date.now()) return bad("too many attempts, try again later", 429);
         return bad("unauthorized", 401);
       }
+      const role = roleOf(bearerOf(req));
+      if (!role) return bad("unauthorized", 401);
+      // Reader = GET only (the backend enforces, the frontend hides too).
+      if (role !== "admin" && req.method !== "GET") return bad("read-only role", 403);
+      // TOTP required except for sessions (checked at login).
+      const isSession = sessions.has(bearerOf(req) ?? "");
+      if (TOTP_ON && !isSession) {
+        const ok = await totpVerify(totpSecret, req.headers.get("x-totp") ?? "");
+        if (!ok) {
+          noteFail(clientIp(req));
+          return bad("invalid TOTP code", 401);
+        }
+      }
 
       try {
-        if (p === "/api/auth/verify" && req.method === "GET") return Response.json({ ok: true });
+        if (p === "/api/auth/verify" && req.method === "GET") return Response.json({ ok: true, role });
+
+        if (p === "/api/auth/login" && req.method === "POST") {
+          const b = (await req.json().catch(() => ({}))) as any;
+          if (TOTP_ON) {
+            const ok = await totpVerify(totpSecret, String(b.totp ?? ""));
+            if (!ok) {
+              noteFail(clientIp(req));
+              return bad("invalid TOTP code", 401);
+            }
+          }
+          const sess = randomBytes(24).toString("hex");
+          sessions.set(sess, { role, expires: Date.now() + SESSION_TTL_MS });
+          audit("login", role, "session 12h", req);
+          return Response.json({ ok: true, session: sess, role, expiresIn: SESSION_TTL_MS / 1000 });
+        }
+
+        if (p === "/api/auth/session" && req.method === "DELETE") {
+          const b = bearerOf(req);
+          const revoked = b ? sessions.delete(b) : false;
+          return Response.json({ ok: true, revoked });
+        }
+
+        if (p === "/api/audit" && req.method === "GET") {
+          if (role !== "admin") return bad("read-only role", 403);
+          if (!AUDIT_FILE || !existsSync(AUDIT_FILE)) return Response.json({ ok: true, entries: [] });
+          const lim = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
+          const lines = readFileSync(AUDIT_FILE, "utf8").trim().split("\n").filter(Boolean).slice(-lim);
+          const entries = lines.map((l) => {
+            try { return JSON.parse(l); } catch { return { raw: l }; }
+          }).reverse();
+          return Response.json({ ok: true, entries });
+        }
+
+        {
+          const jm = p.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)$/);
+          if (jm && req.method === "GET") {
+            const j = jobs.get(jm[1]);
+            if (!j) return bad("unknown job", 404);
+            return Response.json({ ok: true, job: j });
+          }
+        }
 
         if (p === "/api/vms" && req.method === "GET") {
           return Response.json({ ok: true, vms: await listVMs() });
@@ -436,10 +792,13 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             ?? ifaces.find((i) => !virt.test(i.name)) ?? ifaces[0] ?? null;
           const rxRate = ifaces.reduce((s, i) => s + i.rxRate, 0);
           const txRate = ifaces.reduce((s, i) => s + i.txRate, 0);
+          const poolInfo = pool.code === 0 ? parsePoolInfo(pool.out) : null;
+          const poolPct = poolInfo && poolInfo.capacity ? (poolInfo.allocation / poolInfo.capacity) * 100 : 0;
           return Response.json({
             ok: true, info: parseDominfo(info.out), mem: parseDommemstat(mem.out),
             cpuPct: Math.round(cpuPct * 10) / 10,
-            pool: pool.code === 0 ? parsePoolInfo(pool.out) : null,
+            pool: poolInfo,
+            poolAlert: poolPct >= POOL_ALERT_PCT ? Math.round(poolPct) : 0,
             net: { primary: primary?.name ?? null, rxRate, txRate, ifaces },
             uptime: up,
           });
@@ -493,6 +852,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           } catch (e: any) {
             return bad(e?.message ?? String(e), 500);
           }
+          audit("upload", finalP, received + " o", req);
+          notify("iso.uploaded", { path: finalP, size: received });
           return Response.json({ ok: true, path: finalP, size: received });
         }
 
@@ -536,6 +897,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
               await run(virshCmd(["vol-delete", volName, "--pool", LIBVIRT_POOL]));
               return bad(`virt-install: ${inst.err}`, 500);
             }
+            audit("create", name, `${vcpus}c/${memMiB}M/${disk} pool=${LIBVIRT_POOL} @${remoteHost()}`, req);
+            notify("vm.created", { vm: name, cpu: vcpus, memory: memMiB, disk });
             return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${LIBVIRT_POOL})` });
           }
 
@@ -561,7 +924,85 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             await run(["rm", "-f", diskPath]);
             return bad(`virt-install: ${inst.err}`, 500);
           }
+          audit("create", name, `${vcpus}c/${memMiB}M/${disk} local`, req);
+          notify("vm.created", { vm: name, cpu: vcpus, memory: memMiB, disk });
           return Response.json({ ok: true, message: `VM '${name}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` });
+        }
+
+        if (p === "/api/vms/define" && req.method === "POST") {
+          const b = (await req.json().catch(() => ({}))) as any;
+          const xml = String(b.xml ?? "");
+          if (!xml.includes("<domain") || xml.length > 1_000_000) return bad("invalid libvirt XML (max 1 MB)", 400);
+          const dname = extractXmlName(xml);
+          if (!dname || !NAME_RE.test(dname)) return bad("invalid domain name in the XML", 400);
+          const tmp = tmpdir() + "/vm-define-" + randomBytes(6).toString("hex") + ".xml";
+          try {
+            Bun.write(tmp, xml);
+            const r = await run(virshCmd(["define", tmp]));
+            try { unlinkSync(tmp); } catch {}
+            if (r.code !== 0) return bad(r.err || "define failed", 500);
+          } catch (e: any) {
+            try { unlinkSync(tmp); } catch {}
+            return bad(e?.message ?? String(e), 500);
+          }
+          audit("define", dname, "XML imported", req);
+          notify("vm.define", { vm: dname });
+          return Response.json({ ok: true, message: `VM '${dname}' defined from the XML` });
+        }
+
+        if (p === "/api/networks" && req.method === "GET") {
+          const r = await run(virshCmd(["net-list", "--all"]));
+          if (r.code !== 0) return bad(r.err || "net-list failed", 500);
+          return Response.json({ ok: true, networks: parseNetList(r.out) });
+        }
+
+        if (p === "/api/networks" && req.method === "POST") {
+          const b = (await req.json().catch(() => ({}))) as any;
+          const name = String(b.name ?? "");
+          const subnet = String(b.subnet ?? "");
+          if (!name || !NAME_RE.test(name)) return bad("invalid network name", 400);
+          const sm = subnet.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
+          if (!sm || sm.slice(1, 5).some((o) => Number(o) > 255) || Number(sm[5]) > 30 || Number(sm[5]) < 8) {
+            return bad("invalid subnet (e.g. 192.168.100.0/24)", 400);
+          }
+          const gw = `${sm[1]}.${sm[2]}.${sm[3]}.1`;
+          const xml = `<network><name>${name}</name><forward mode='nat'/><bridge stp='on' delay='0'/><ip address='${gw}' netmask='255.255.255.0'><dhcp><range start='${sm[1]}.${sm[2]}.${sm[3]}.2' end='${sm[1]}.${sm[2]}.${sm[3]}.254'/></dhcp></ip></network>`;
+          const tmp = tmpdir() + "/vm-net-" + randomBytes(6).toString("hex") + ".xml";
+          try {
+            Bun.write(tmp, xml);
+            const r1 = await run(virshCmd(["net-define", tmp]));
+            try { unlinkSync(tmp); } catch {}
+            if (r1.code !== 0) return bad(r1.err || "net-define failed", 500);
+            await run(virshCmd(["net-autostart", name]));
+            const r2 = await run(virshCmd(["net-start", name]));
+            if (r2.code !== 0) return bad(r2.err || "net-start failed", 500);
+          } catch (e: any) {
+            try { unlinkSync(tmp); } catch {}
+            return bad(e?.message ?? String(e), 500);
+          }
+          audit("net-create", name, subnet, req);
+          notify("net.created", { net: name, subnet });
+          return Response.json({ ok: true, message: `network '${name}' created (${subnet})` });
+        }
+
+        {
+          const nm = p.match(/^\/api\/networks\/([^/]+)\/([^/]+)$/);
+          if (nm && req.method === "POST") {
+            const net = decodeURIComponent(nm[1]);
+            const action = nm[2];
+            if (!NAME_RE.test(net)) return bad("invalid network name", 400);
+            const map: Record<string, string[]> = {
+              start: virshCmd(["net-start", net]),
+              destroy: virshCmd(["net-destroy", net]),
+              autostart: virshCmd(["net-autostart", net]),
+              noautostart: virshCmd(["net-autostart", "--disable", net]),
+            };
+            if (!map[action]) return bad("unknown action (start, destroy, autostart, noautostart)", 400);
+            const r = await run(map[action]);
+            if (r.code !== 0) return bad(r.err || `${action} failed`, 500);
+            audit("net-" + action, net, "ok", req);
+            return Response.json({ ok: true, message: `${action} -> network ${net}` });
+          }
         }
 
         const m = p.match(/^\/api\/vms\/([^/]+)(\/.*)?$/);
@@ -586,6 +1027,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             };
             const r = await run(map[action]);
             if (r.code !== 0) return bad(r.err || `${action} failed`, 500);
+            audit("action", name, action, req);
+            notify("vm.action", { vm: name, action });
             return Response.json({ ok: true, message: `${action} -> ${name}` });
           }
 
@@ -609,6 +1052,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
               else applied.push(`${mib} MiB`);
             }
             if (!applied.length && errs.length) return bad(errs.join("; "), 500);
+            audit("config", name, applied.join(", "), req);
+            notify("vm.config", { vm: name, applied });
             return Response.json({ ok: errs.length === 0, message: applied.join(", ") || "nothing to change", warnings: errs });
           }
 
@@ -635,7 +1080,11 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             }
             if (!host) return bad("console host undetermined", 500);
             const token = randomBytes(16).toString("hex");
-            consoleTokens.set(token, { host, port: g.port, expires: Date.now() + CONSOLE_TOKEN_TTL_MS });
+            const cb = (await req.json().catch(() => ({}))) as any;
+            // Read-only link: long TTL + noVNC view_only (VNC only).
+            const viewOnly = cb.viewOnly === true;
+            const ttl = viewOnly ? 600_000 : CONSOLE_TOKEN_TTL_MS;
+            consoleTokens.set(token, { host, port: g.port, expires: Date.now() + ttl });
             const base = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
             const u = new URL(base);
             const port = u.port || (u.protocol === "https:" ? "443" : "80");
@@ -646,14 +1095,125 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             const page = g.type === "vnc" ? "/console/vnc.html" : "/spice/console.html";
             const pathQ = g.type === "vnc" ? `websockify?token=${token}` : "websockify";
             const tokQ = g.type === "vnc" ? "" : `&token=${token}`;
-            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=${pathQ}${tokQ}&encrypt=${enc}&autoconnect=true&reconnect=true`;
-            return Response.json({ ok: true, url: urlOut, client: g.type, expiresIn: Math.round(CONSOLE_TOKEN_TTL_MS / 1000) });
+            const voQ = g.type === "vnc" && viewOnly ? "&view_only=true" : "";
+            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=${pathQ}${tokQ}${voQ}&encrypt=${enc}&autoconnect=true&reconnect=true`;
+            audit("console", name, g.type + (viewOnly ? " view-only" : ""), req);
+            return Response.json({ ok: true, url: urlOut, client: g.type, viewOnly, expiresIn: Math.round(ttl / 1000) });
           }
 
           if (rest === "/stats-ticket" && req.method === "POST") {
             const ticket = randomBytes(16).toString("hex");
             statTickets.set(ticket, { name, expires: Date.now() + 60_000 });
             return Response.json({ ok: true, ticket, path: "/ws/stats?name=" + encodeURIComponent(name) + "&ticket=" + ticket });
+          }
+
+          if (rest === "/history" && req.method === "GET") {
+            const range = url.searchParams.get("range") ?? "live";
+            const db = metricsDb();
+            if (!db) return bad("history disabled (STATS_DB_FILE empty)", 404);
+            const now = Date.now();
+            const span = range === "7d" ? 7 * 86400 * 1000 : range === "24h" ? 86400 * 1000 : range === "1h" ? 3600 * 1000 : 15 * 60 * 1000;
+            const rows = db.query("SELECT t,cpu,mem,rx,tx,rd,wr,vcpus FROM samples WHERE vm = ? AND t >= ? ORDER BY t").all(name, now - span) as Array<[number, number, number, number, number, number, number, number]>;
+            const all = rows.map((r) => ({ t: r[0], cpu: r[1], mem: r[2], rx: r[3], tx: r[4], rd: r[5], wr: r[6], vcpus: r[7] }));
+            const stride = Math.max(1, Math.ceil(all.length / 400));
+            return Response.json({ ok: true, points: all.filter((_, i) => i % stride === 0) });
+          }
+
+          if (rest === "/schedule" && req.method === "GET") {
+            return Response.json({ ok: true, schedules: readSchedules()[name] ?? [] });
+          }
+
+          if (rest === "/schedule" && req.method === "PUT") {
+            const b = (await req.json().catch(() => ({}))) as any;
+            const list = Array.isArray(b.schedules) ? b.schedules : null;
+            if (!list) return bad("'schedules' field required (array)", 400);
+            const clean: ScheduleEntry[] = [];
+            for (const e of list) {
+              if (!e || typeof e !== "object") return bad("invalid entry", 400);
+              const action = String(e.action ?? "");
+              const at = String(e.at ?? "");
+              const days = Array.isArray(e.days) ? e.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+              if (!["start", "shutdown", "reboot"].includes(action)) return bad("invalid action (start|shutdown|reboot)", 400);
+              if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) return bad("invalid time (HH:MM)", 400);
+              if (!days.length) return bad("days required (0=Sun … 6=Sat)", 400);
+              clean.push({ id: /^[A-Za-z0-9_-]{1,32}$/.test(String(e.id ?? "")) ? String(e.id) : randomBytes(4).toString("hex"), action, at, days, enabled: e.enabled !== false });
+            }
+            const all = readSchedules();
+            all[name] = clean;
+            try { writeSchedules(all); } catch (err: any) { return bad("write failed: " + (err?.message ?? err), 500); }
+            audit("schedule", name, `${clean.length} entry(ies)`, req);
+            notify("vm.schedule", { vm: name, count: clean.length });
+            return Response.json({ ok: true, schedules: clean });
+          }
+
+          if (rest === "/xml" && req.method === "GET") {
+            const r = await run(virshCmd(["dumpxml", name]));
+            if (r.code !== 0) return bad(r.err || "dumpxml failed", 500);
+            return Response.json({ ok: true, xml: r.out });
+          }
+
+          if (rest === "/migrate" && req.method === "POST") {
+            const b = (await req.json().catch(() => ({}))) as any;
+            const dest = String(b.dest ?? MIGRATE_DEST ?? "").trim();
+            if (!dest || dest.length > 256 || /\s/.test(dest)) return bad("invalid destination (see MIGRATE_DEST)", 400);
+            const id = newJob(`migration ${name} → ${dest}`);
+            audit("migrate", name, dest, req);
+            notify("vm.migrated", { vm: name, dest, queued: true });
+            void (async () => {
+              const j = jobs.get(id);
+              if (!j) return;
+              try {
+                const r = await run(virshCmd(["migrate", "--live", "--persistent", "--undefinesource", name, dest]));
+                j.done = true;
+                j.ok = r.code === 0;
+                j.error = r.code === 0 ? "" : (r.err || "migration failed");
+                j.result = { dest };
+                audit("migrate", name, `${dest} -> ${j.ok ? "ok" : j.error}`, undefined);
+                notify("vm.migrated", { vm: name, dest, ok: j.ok, error: j.error });
+              } catch (e: any) {
+                j.done = true;
+                j.error = e?.message ?? String(e);
+              }
+            })();
+            return Response.json({ ok: true, job: id, message: `migration of '${name}' started (job ${id})` });
+          }
+
+          if (rest === "/backups" && req.method === "GET") {
+            const list = await listBackups(name);
+            if (!list.ok) return bad(list.error, 500);
+            return Response.json({ ok: true, backups: list.rows });
+          }
+
+          if (rest === "/backups" && req.method === "POST") {
+            const id = newJob(`backup ${name}`);
+            audit("backup", name, "requested", req);
+            notify("vm.backup", { vm: name, queued: true });
+            void runBackup(name, id);
+            return Response.json({ ok: true, job: id, message: `backup of '${name}' started (job ${id})` });
+          }
+
+          {
+            const bm = rest.match(/^\/backups\/([^/]+)(\/.*)?$/);
+            if (bm) {
+              const file = decodeURIComponent(bm[1]);
+              const sub = bm[2] ?? "";
+              if (!/^[A-Za-z0-9._-]+\.qcow2$/.test(file)) return bad("invalid backup name", 400);
+              if (sub === "/restore" && req.method === "POST") {
+                const id = newJob(`restore ${name}@${file}`);
+                audit("restore", name, file, req);
+                notify("vm.restored", { vm: name, file, queued: true });
+                void runRestore(name, file, id);
+                return Response.json({ ok: true, job: id, message: `restore started (job ${id})` });
+              }
+              if (!sub && req.method === "DELETE") {
+                const target = BACKUP_DIR + "/" + file;
+                const r = REMOTE ? await sshRun(["rm", "-f", target]) : await run(["rm", "-f", target]);
+                if (r.code !== 0) return bad(r.err || "deletion failed", 500);
+                audit("backup-delete", name, file, req);
+                notify("vm.backup", { vm: name, file, deleted: true });
+                return Response.json({ ok: true, message: `backup '${file}' deleted` });
+              }
+            }
           }
 
           if (rest === "/snapshots" && req.method === "GET") {
@@ -672,6 +1232,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             if (b.diskOnly !== false) args.push("--disk-only");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "snapshot creation failed", 500);
+            audit("snapshot", name, snap, req);
+            notify("vm.snapshot", { vm: name, snapshot: snap });
             return Response.json({ ok: true, message: `snapshot '${snap}' created` });
           }
 
@@ -682,11 +1244,14 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             if (parts[1] === "revert" && req.method === "POST") {
               const r = await run(virshCmd(["snapshot-revert", name, snap]));
               if (r.code !== 0) return bad(r.err || "restore failed", 500);
+              audit("revert", name, snap, req);
+              notify("vm.reverted", { vm: name, snapshot: snap });
               return Response.json({ ok: true, message: `VM restored to '${snap}'` });
             }
             if (!parts[1] && req.method === "DELETE") {
               const r = await run(virshCmd(["snapshot-delete", name, snap]));
               if (r.code !== 0) return bad(r.err || "deletion failed", 500);
+              audit("snapshot-delete", name, snap, req);
               return Response.json({ ok: true, message: `snapshot '${snap}' deleted` });
             }
           }
@@ -698,6 +1263,8 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             if (delStorage) args.push("--remove-all-storage", "--delete-snapshots");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
+            audit("delete", name, delStorage ? "+disk" : "", req);
+            notify("vm.deleted", { vm: name });
             return Response.json({ ok: true, message: `VM '${name}' deleted` });
           }
         }

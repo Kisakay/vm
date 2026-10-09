@@ -4,6 +4,8 @@ import { HIST_N } from "./store.js";
 
 export interface Series {
   values: number[];
+  /** Parallel timestamps in ms (optional: otherwise regular spacing). */
+  times?: number[];
   color: string;
   label: string;
 }
@@ -20,6 +22,8 @@ export interface ChartOpts {
   secsPerPt?: number;
   lines?: ThresholdLine[];
   window?: number;
+  /** Display window in seconds (default: covered by the data). */
+  windowSec?: number;
 }
 
 function smoothPath(pts: Array<[number, number]>): string {
@@ -60,7 +64,18 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
   const iw = W - L - R;
   const ih = H - T - B;
   const n0 = series[0] ? series[0].values.length : 0;
-  const X = (i: number): number => L + (HN <= 0 ? iw : iw - ((n0 - 1 - i) / HN) * iw);
+  const t0 = series[0]?.times;
+  const hasTimes = !!t0 && t0.length === n0 && n0 > 0;
+  const tLast = hasTimes && t0 ? t0[n0 - 1] : Date.now();
+  const spanMs = hasTimes && t0 ? Math.max(1000, tLast - t0[0]) : (n0 - 1) * (o.secsPerPt || 2) * 1000;
+  const winMs = Math.max((o.windowSec || 0) * 1000, spanMs, 1000);
+  const X = (i: number): number => {
+    if (hasTimes && t0) {
+      const age = Math.max(0, tLast - t0[i]);
+      return Math.max(L, L + iw * (1 - age / winMs));
+    }
+    return L + (HN <= 0 ? iw : iw - ((n0 - 1 - i) / HN) * iw);
+  };
   const Y = (v: number): number => T + ih - (Math.max(0, v) / max) * ih;
   const fmt = o.fmt || ((v: number) => String(Math.round(v * 10) / 10));
   let out = '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img">';
@@ -85,7 +100,7 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
   });
   const n = n0;
   if (n >= 2) {
-    const t1 = o.secsPerPt ? fmtDur((n - 1) * o.secsPerPt) : "";
+    const t1 = hasTimes ? fmtDur(winMs / 1000) : o.secsPerPt ? fmtDur((n - 1) * o.secsPerPt) : "";
     out += '<text x="' + L + '" y="' + (H - 5) + '" font-size="10" style="fill:var(--faint)">-' + t1 + "</text>";
     out += '<text x="' + (W - R) + '" y="' + (H - 5) + '" text-anchor="end" font-size="10" style="fill:var(--faint)">now</text>';
   }
