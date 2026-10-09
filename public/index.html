@@ -5,59 +5,102 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VM Manager</title>
 <style>
-  :root { --bg:#0f1115; --card:#1a1e26; --line:#2a3040; --txt:#e8eaf0; --mut:#9aa3b5; --acc:#5b8cff; --ok:#3ecf8e; --bad:#ff5c5c; }
-  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 system-ui,sans-serif; }
-  header { display:flex; gap:12px; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); }
-  header h1 { font-size:18px; margin:0; } header .sp { flex:1; }
-  button, input, select { background:#242a38; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font-size:13px; }
-  button { cursor:pointer; } button:hover { border-color:var(--acc); }
-  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
-  button.danger { border-color:var(--bad); color:var(--bad); }
-  button.ok { border-color:var(--ok); color:var(--ok); }
-  button:disabled { opacity:.4; cursor:wait; }
-  main { padding:20px; max-width:1100px; margin:auto; display:grid; gap:16px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
-  .card h3 { margin:0 0 4px; font-size:16px; }
-  .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:12px; border:1px solid var(--line); color:var(--mut); }
-  .badge.on { color:var(--ok); border-color:var(--ok); }
-  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .mut { color:var(--mut); font-size:12px; }
-  .cfg { display:flex; gap:8px; margin-top:10px; align-items:center; } .cfg input { width:80px; }
-  form.create { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
-  form.create label { display:grid; gap:4px; font-size:12px; color:var(--mut); }
-  #login { position:fixed; inset:0; background:var(--bg); display:flex; align-items:center; justify-content:center; z-index:10; }
-  #login .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; width:min(400px,90vw); display:grid; gap:12px; }
-  #login input { width:100%; font-family:monospace; }
-  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#242a38; border:1px solid var(--line); padding:10px 18px; border-radius:10px; display:none; max-width:90vw; }
+  :root{
+    --bg:#0b0e14; --bg2:#111624; --card:rgba(26,32,48,.85); --line:#2a3350;
+    --txt:#eef1f8; --mut:#9aa3b5; --acc:#5b8cff; --acc2:#8b5cf6;
+    --ok:#3ecf8e; --bad:#ff5c5c; --warn:#ffb020; --r:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--txt);font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(1200px 600px at 80% -10%,#1b2450 0%,transparent 60%),
+               radial-gradient(900px 500px at 10% 110%,#2a1650 0%,transparent 55%),var(--bg);
+    min-height:100vh}
+  header{display:flex;gap:12px;align-items:center;padding:14px 22px;position:sticky;top:0;z-index:5;
+    background:rgba(11,14,20,.8);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+  header h1 .grad{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  header .sp{flex:1}
+  .pill{font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:3px 12px;background:#141a2c}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:6px;box-shadow:0 0 8px var(--ok)}
+  button,input,select{background:#1c2338;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:13px;transition:.15s}
+  button{cursor:pointer;font-weight:600} button:hover{border-color:var(--acc);transform:translateY(-1px)}
+  button:active{transform:none}
+  button.primary{background:linear-gradient(90deg,var(--acc),var(--acc2));border:none;color:#fff}
+  button.primary:hover{filter:brightness(1.1)}
+  button.danger{border-color:#5a2b33;color:var(--bad);background:#2a1620} button.danger:hover{border-color:var(--bad)}
+  button.ok{border-color:#1e4d3a;color:var(--ok);background:#10251d} button.ok:hover{border-color:var(--ok)}
+  button:disabled{opacity:.45;cursor:wait;transform:none}
+  main{padding:24px;max-width:1150px;margin:auto;display:grid;gap:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;backdrop-filter:blur(8px);
+    box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .card h3{margin:0 0 6px;font-size:17px;display:flex;align-items:center;gap:10px}
+  .badge{display:inline-flex;align-items:center;gap:6px;padding:3px 12px;border-radius:99px;font-size:12px;font-weight:600;
+    border:1px solid var(--line);color:var(--mut);background:#141a2c}
+  .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+  .badge.on{color:var(--ok);border-color:#1e4d3a;background:#0f231b}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .mut{color:var(--mut);font-size:12px}
+  .meta{color:var(--mut);font-size:12.5px;margin-top:2px}
+  .meta b{color:var(--txt);font-weight:600}
+  .cfg{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap} .cfg input{width:84px;font-family:ui-monospace,monospace}
+  form.create{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  form.create h2{grid-column:1/-1;margin:0 0 4px;font-size:15px}
+  form.create label{display:grid;gap:6px;font-size:12px;color:var(--mut);font-weight:600}
+  form.create input{width:100%}
+  /* ---- login ---- */
+  #login{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;
+    background:radial-gradient(1000px 500px at 50% -10%,#232c5e 0%,transparent 60%),
+               radial-gradient(800px 500px at 50% 115%,#3a1c60 0%,transparent 55%),var(--bg)}
+  #login .box{background:rgba(20,26,44,.92);border:1px solid var(--line);border-radius:20px;padding:36px 34px;
+    width:min(420px,94vw);display:grid;gap:14px;box-shadow:0 30px 80px rgba(0,0,0,.5);text-align:center}
+  #login .logo{width:58px;height:58px;margin:0 auto;border-radius:18px;display:grid;place-items:center;font-size:28px;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 8px 30px rgba(91,140,255,.4)}
+  #login h2{margin:0;font-size:22px} #login p{margin:0}
+  #login .keywrap{position:relative}
+  #login input{width:100%;font-family:ui-monospace,monospace;padding-right:46px}
+  #login .show{position:absolute;right:6px;top:6px;bottom:6px;border:none;background:transparent;font-size:16px;padding:0 10px}
+  #login .err{min-height:20px;color:var(--bad);font-size:13px}
+  #login.shake .box{animation:shake .35s}
+  @keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1c2338;border:1px solid var(--line);
+    padding:11px 20px;border-radius:12px;display:none;max-width:92vw;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:20}
+  .empty{grid-column:1/-1;text-align:center;padding:34px}
+  @media(max-width:560px){main{padding:14px}form.create{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
 <div id="login">
-  <form class="box" onsubmit="return doLogin(event)">
-    <h2 style="margin:0">🔑 VM Manager</h2>
-    <p class="mut" style="margin:0">Paste your API key (<code>vm_…</code>). It stays in this tab (sessionStorage), never in the URL.</p>
-    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="vm_…" required>
-    <button class="primary" type="submit">Sign in</button>
-    <p class="mut" id="login-err" style="margin:0;color:var(--bad)"></p>
+  <form class="box" onsubmit="return doLogin(event)" autocomplete="off">
+    <div class="logo">🖥️</div>
+    <h2>VM Manager</h2>
+    <p class="mut">Paste your API key to manage your machines.<br>It stays in this tab, never in the URL.</p>
+    <div class="keywrap">
+      <input id="key" type="password" spellcheck="false" placeholder="vm_…" required>
+      <button type="button" class="show" onclick="toggleShow()" title="show/hide">👁</button>
+    </div>
+    <button class="primary" type="submit" id="login-btn">Sign in →</button>
+    <div class="err" id="login-err"></div>
   </form>
 </div>
 <header>
-  <h1>🖥️ VM Manager</h1>
-  <span class="mut" id="count"></span>
+  <h1>🖥️ <span class="grad">VM Manager</span></h1>
+  <span class="pill"><span class="dot"></span><span id="count">…</span></span>
   <span class="sp"></span>
   <button onclick="load()">↻ Refresh</button>
-  <button onclick="logout()">🔒 Logout</button>
+  <button onclick="logout()">🔒 Log out</button>
 </header>
 <main>
   <form class="create" id="create" onsubmit="return createVM(event)">
+    <h2>＋ New machine</h2>
     <label>Name<input name="name" required pattern="[a-zA-Z0-9._-]+" placeholder="win10"></label>
-    <label>ISO (server path)<input name="iso" id="iso" required placeholder="/var/lib/libvirt/isos/win10.iso" list="isos"></label>
+    <label>ISO (path on the hypervisor)<input name="iso" id="iso" required placeholder="/var/lib/libvirt/isos/win10.iso" list="isos"></label>
     <datalist id="isos"></datalist>
     <label>Disk<input name="diskSize" value="40G" placeholder="140G"></label>
     <label>RAM<input name="memory" value="4G" placeholder="4G"></label>
     <label>vCPU<input name="cpu" value="2" type="number" min="1" max="64"></label>
-    <label>&nbsp;<button class="primary" type="submit">+ Create</button></label>
+    <label style="justify-content:end">&nbsp;<button class="primary" type="submit">Create the VM</button></label>
   </form>
   <div class="grid" id="vms"></div>
 </main>
@@ -65,6 +108,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const getKey = () => sessionStorage.getItem('vm_key') || '';
+function toggleShow(){ const i=$('#key'); i.type = i.type==='password' ? 'text' : 'password'; }
 function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',ms); }
 function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 async function api(path, opts={}) {
@@ -74,53 +118,61 @@ async function api(path, opts={}) {
   if (!j.ok) throw new Error(j.error||('HTTP '+r.status));
   return j;
 }
-async function doLogin(e){ e.preventDefault(); const k=$('#key').value.trim(); sessionStorage.setItem('vm_key',k);
-  try{ await api('/api/auth/verify'); $('#login').style.display='none'; $('#key').value=''; load(); }
-  catch(err){ sessionStorage.removeItem('vm_key'); $('#login-err').textContent=err.message; } return false; }
+async function doLogin(e){
+  e.preventDefault();
+  const btn=$('#login-btn'); btn.disabled=true; btn.textContent='Signing in…';
+  sessionStorage.setItem('vm_key',$('#key').value.trim());
+  try{ await api('/api/auth/verify'); $('#login').style.display='none'; $('#key').value=''; $('#login-err').textContent=''; load(); }
+  catch(err){
+    sessionStorage.removeItem('vm_key');
+    $('#login-err').textContent='🔒 '+err.message;
+    const l=$('#login'); l.classList.remove('shake'); void l.offsetWidth; l.classList.add('shake');
+  }
+  btn.disabled=false; btn.textContent='Sign in →';
+  return false;
+}
 function logout(){ sessionStorage.removeItem('vm_key'); location.reload(); }
+function mib(v){ return Math.round(v/1024); }
 async function load() {
   if(!getKey()) return;
-  const box = $('#vms'); box.innerHTML = '<p class="mut">Loading…</p>';
+  const box = $('#vms'); box.innerHTML = '<div class="card empty"><p class="mut">Loading…</p></div>';
   try {
     const [{vms}, iso] = await Promise.all([ api('/api/vms'), api('/api/isos').catch(()=>({isos:[]})) ]);
-    $('#count').textContent = vms.length + ' VM(s)';
+    $('#count').textContent = vms.length + ' VM' + (vms.length>1?'s':'');
     $('#isos').innerHTML = (iso.isos||[]).map(i=>`<option value="${esc(i)}">`).join('');
-    box.innerHTML = vms.length ? '' : '<p class="mut">No VM. Create one above.</p>';
+    box.innerHTML = vms.length ? '' : '<div class="card empty"><p class="mut">No machine yet: create one above 👆</p></div>';
     for (const v of vms) {
       const running = /running/i.test(v.state);
       const el = document.createElement('div'); el.className='card';
       el.innerHTML = `
-        <h3>${esc(v.name)}</h3>
+        <h3>${running?'🟢':'⚫'} ${esc(v.name)}</h3>
         <span class="badge ${running?'on':''}">${esc(v.state)}</span>
-        <span class="mut"> ${v.cpu} vCPU · ${Math.round(v.maxMemKiB/1024)} MiB · autostart:${v.autostart?'yes':'no'}</span>
+        <p class="meta"><b>${v.cpu}</b> vCPU · <b>${mib(v.maxMemKiB)}</b> MiB · autostart ${v.autostart?'<b>yes</b>':'no'}</p>
         <div class="row">
           ${running
-            ? `<button data-act="shutdown" data-vm="${esc(v.name)}">⏻ Shutdown</button>
-               <button data-act="reboot" data-vm="${esc(v.name)}">↻ Reboot</button>
-               <button class="danger" data-act="destroy" data-vm="${esc(v.name)}">⛔ Force stop</button>`
-            : `<button class="ok" data-act="start" data-vm="${esc(v.name)}">▶ Start</button>
-               <button class="danger" data-del="${esc(v.name)}">🗑 Delete</button>`}
+            ? `<button onclick="act('${esc(v.name)}','shutdown')">⏻ Shut down</button>
+               <button onclick="act('${esc(v.name)}','reboot')">↻ Reboot</button>
+               <button class="danger" onclick="act('${esc(v.name)}','destroy')">⛔ Force stop</button>`
+            : `<button class="ok" onclick="act('${esc(v.name)}','start')">▶ Start</button>
+               <button class="danger" onclick="delVM('${esc(v.name)}')">🗑 Delete</button>`}
         </div>
         <div class="cfg">
           <span class="mut">CPU</span><input type="number" min="1" max="64" value="${v.cpu}" id="cpu-${esc(v.name)}">
-          <span class="mut">RAM</span><input value="${Math.round(v.maxMemKiB/1024)}M" id="mem-${esc(v.name)}">
-          <button data-cfg="${esc(v.name)}">Apply*</button>
+          <span class="mut">RAM</span><input value="${mib(v.maxMemKiB)}M" id="mem-${esc(v.name)}">
+          <button onclick="setCfg('${esc(v.name)}')">Apply*</button>
         </div>
-        <p class="mut">*applied at next boot (VM preferably off).</p>`;
+        <p class="mut">* applied at next start (machine preferably off).</p>`;
       box.appendChild(el);
     }
-    box.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>act(b.dataset.vm,b.dataset.act));
-    box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delVM(b.dataset.del));
-    box.querySelectorAll('[data-cfg]').forEach(b=>b.onclick=()=>setCfg(b.dataset.cfg));
-  } catch(e){ box.innerHTML = `<p style="color:var(--bad)">Error: ${esc(e.message)}</p>`; }
+  } catch(e){ box.innerHTML = `<div class="card empty"><p style="color:var(--bad)">Error: ${esc(e.message)}</p></div>`; }
 }
-async function act(name, action){ try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/action`,{method:'POST',body:JSON.stringify({action})}); toast(j.message); load(); }catch(e){ toast('Error: '+e.message); } }
+async function act(name, action){ try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/action`,{method:'POST',body:JSON.stringify({action})}); toast('✅ '+j.message); load(); }catch(e){ toast('❌ '+e.message); } }
 async function setCfg(name){
   const cpu = document.getElementById('cpu-'+name).value, memory = document.getElementById('mem-'+name).value;
-  try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/config`,{method:'POST',body:JSON.stringify({cpu:Number(cpu),memory})}); toast(j.message+(j.warnings?.length?' ⚠ '+j.warnings.join('; '):'')); load(); }catch(e){ toast('Error: '+e.message); }
+  try{ const j=await api(`/api/vms/${encodeURIComponent(name)}/config`,{method:'POST',body:JSON.stringify({cpu:Number(cpu),memory})}); toast('✅ '+j.message+(j.warnings?.length?' ⚠ '+j.warnings.join('; '):'')); load(); }catch(e){ toast('❌ '+e.message); }
 }
-async function delVM(name){ if(!confirm(`Delete ${name} (+ its disk)?`)) return; try{ const j=await api(`/api/vms/${encodeURIComponent(name)}?deleteStorage=true`,{method:'DELETE'}); toast(j.message); load(); }catch(e){ toast('Error: '+e.message); } }
-async function createVM(e){ e.preventDefault(); const f=new FormData(e.target); const body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu); try{ const j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast(j.message); e.target.reset(); load(); }catch(err){ toast('Error: '+err.message,5000); } return false; }
+async function delVM(name){ if(!confirm(`Delete ${name} (+ its disk)?`)) return; try{ const j=await api(`/api/vms/${encodeURIComponent(name)}?deleteStorage=true`,{method:'DELETE'}); toast('✅ '+j.message); load(); }catch(e){ toast('❌ '+e.message); } }
+async function createVM(e){ e.preventDefault(); const f=new FormData(e.target); const body=Object.fromEntries(f.entries()); body.cpu=Number(body.cpu); try{ const j=await api('/api/vms',{method:'POST',body:JSON.stringify(body)}); toast('✅ '+j.message); e.target.reset(); load(); }catch(err){ toast('❌ '+err.message,5000); } return false; }
 (async()=>{ if(!getKey()) return; try{ await api('/api/auth/verify'); $('#login').style.display='none'; load(); }catch{ sessionStorage.removeItem('vm_key'); } })();
 </script>
 </body>
