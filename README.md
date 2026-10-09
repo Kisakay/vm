@@ -77,6 +77,23 @@ at activation.
 The `vm-manager` service listens on `127.0.0.1:13501`. The `vm` command
 is installed system-wide (direct virsh locally, `vm api …` through the API).
 
+## Built-in noVNC console
+
+Each VM **started with VNC** has a *noVNC Console* button (detail modal):
+the backend generates an ephemeral token (single use, 90 s) and opens the
+noVNC client served locally (`/console/`, no external resource). The
+WebSocket→VNC tunnel (`/websockify/`) is built into the backend: no separate
+websockify, no token on disk.
+
+- VMs created here use `--graphics vnc,listen=…` (`VNC_LISTEN`,
+  `0.0.0.0` when remote). Older SPICE ones show a message:
+  recreate them with VNC for the console.
+- VNC listens **without a password**: restrict ports 5900+ on
+  the hypervisor (firewall: only allow the vm-manager server).
+- `GET /api/vms/:name/stats` exposes `domstats`/`dommemstat` counters
+  (CPU ns, balloon, net rx/tx, block rd/wr); the frontend samples
+  every 2 s and draws the graphs in SVG (no lib).
+
 ## Security
 
 - Key = `vm_` + 64 hex characters drawn from `crypto.randomBytes(32)` (256 bits).
