@@ -147,7 +147,7 @@ function paintDetail(): void {
     "</div></div>" +
     "<p class=\"card-d\">" +
     t("d_sampling") +
-    "</p></div>" +
+    ' <span id="d-hist-hint" style="color:var(--faint)"></span></p></div>' +
     '<div class="card-c"><div class="charts">' +
     '<div class="chart"><div class="chead">' +
     ic("activity") +
@@ -482,6 +482,10 @@ function pushT(a: TimedVal[], t: number, v: number, winMs: number): void {
 async function loadHistory(): Promise<void> {
   if (!DETAIL) return;
   const D = DETAIL;
+  const hint = document.getElementById("d-hist-hint");
+  const setHint = (txt: string) => {
+    if (hint && (!DETAIL || DETAIL.name === D.name)) hint.textContent = txt;
+  };
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(D.name) + "/history?range=" + D.range)) as { points: HistPoint[] };
     if (!DETAIL || DETAIL.name !== D.name) return;
@@ -502,9 +506,14 @@ async function loadHistory(): Promise<void> {
       const last = pts[pts.length - 1];
       D.prevNet = { t: last.t, rx: 0, tx: 0, rd: 0, wr: 0 };
       D.prevNetRaw = true;
+      const first = new Date(pts[0].t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      setHint("· " + pts.length + " pts " + t("hist_points") + " (" + first + " →)");
+    } else {
+      setHint("· " + t("hist_none"));
     }
     paintCharts();
   } catch {
+    setHint("· " + t("hist_off"));
     /* no history: live fills it */
   }
 }

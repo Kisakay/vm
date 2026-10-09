@@ -607,6 +607,12 @@ function metricsDb(): Database | null {
     } catch {
       /* column already there */
     }
+    // Verifies instead of assuming: a non-conforming schema would make
+    // every INSERT silent (swallowed by the catch in recordMetrics).
+    const cols = mdb.query("PRAGMA table_info(samples)").all() as Array<{ name: string }>;
+    for (const c of ["t", "vm", "cpu", "mem", "rx", "tx", "rd", "wr", "vcpus", "hv"]) {
+      if (!cols.some((x) => x.name === c)) throw new Error(`incomplete schema (column ${c} missing)`);
+    }
     return mdb;
   } catch (e: any) {
     console.error("[stats] sqlite unavailable: " + (e?.message ?? e));
@@ -615,6 +621,7 @@ function metricsDb(): Database | null {
 }
 
 const prevCounters = new Map<string, { t: number; cpu: number; rx: number; tx: number; rd: number; wr: number }>();
+let insertWarned = false;
 async function recordMetrics(hv: HV = curHV()): Promise<void> {
   const db = metricsDb();
   if (!db) return;
@@ -642,7 +649,15 @@ async function recordMetrics(hv: HV = curHV()): Promise<void> {
           rwr = Math.max(0, (wr - p.wr) / dt / 1024);
         }
         prevCounters.set(key, { t: now, cpu: s.cpuTimeNs, rx, tx, rd, wr });
-        db.run("INSERT INTO samples VALUES (?,?,?,?,?,?,?,?,?,?)", [now, name, cpu, Math.round(s.memCurrentKib / 1024), rrx, rtx, rrd, rwr, s.vcpus, hv.name]);
+        // Explicit columns: a drifted schema must never shift values silently.
+        try {
+          db.run("INSERT INTO samples (t,vm,cpu,mem,rx,tx,rd,wr,vcpus,hv) VALUES (?,?,?,?,?,?,?,?,?,?)", [now, name, cpu, Math.round(s.memCurrentKib / 1024), rrx, rtx, rrd, rwr, s.vcpus, hv.name]);
+        } catch (e: any) {
+          if (!insertWarned) {
+            insertWarned = true;
+            console.error("[stats] INSERT impossible: " + (e?.message ?? e));
+          }
+        }
       } catch {
         /* a VM may disappear in the meantime */
       }
