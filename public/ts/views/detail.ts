@@ -469,6 +469,9 @@ async function delSnapshot(snap: string): Promise<void> {
 }
 
 function pushT(a: TimedVal[], t: number, v: number, winMs: number): void {
+  // Central safeguard: a single NaN/undefined (sqlite NULL, missing field)
+  // was enough to break the whole SVG rendering (cx="NaN"). The point is ignored.
+  if (!Number.isFinite(t) || !Number.isFinite(v)) return;
   a.push({ t, v });
   const cut = t - winMs - 60000;
   while (a.length > 2 && a[0].t < cut) a.shift();

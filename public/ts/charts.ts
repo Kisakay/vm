@@ -47,6 +47,22 @@ function smoothPath(pts: Array<[number, number]>): string {
 }
 
 export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): string {
+  // Sanitizes: keeps only finite (value, time) pairs, preserving
+  // the values/times alignment (otherwise X(i) reads a time from another index → NaN).
+  series = series.map((s) => {
+    if (!s.times || s.times.length !== s.values.length) {
+      return { ...s, values: s.values.filter((v) => Number.isFinite(v)) };
+    }
+    const values: number[] = [];
+    const times: number[] = [];
+    for (let i = 0; i < s.values.length; i++) {
+      if (Number.isFinite(s.values[i]) && Number.isFinite(s.times[i])) {
+        values.push(s.values[i]);
+        times.push(s.times[i]);
+      }
+    }
+    return { ...s, values, times };
+  });
   const W = 380;
   const H = 152;
   const L = 44;

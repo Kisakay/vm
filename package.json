@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun run server.ts",
     "genkey": "bun run genkey.ts",
-    "test": "bun run test.ts",
+    "test": "bun run test.ts && bun run public/ts/charts.test.ts",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
     "sprite": "bun run scripts/sprite.ts"
   },
