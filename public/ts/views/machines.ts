@@ -148,13 +148,13 @@ export function paintCards(): void {
       t("details") +
       "</button>" +
       (running
-        ? '<button class="btn btn-outline btn-sm needs-admin" data-act="shutdown" data-vm="' +
+        ? '<button class="btn btn-outline btn-sm needs-owner" data-act="shutdown" data-vm="' +
           esc(v.name) +
           '">' +
           ic("power") +
           t("stop") +
           "</button>"
-        : '<button class="btn btn-default btn-sm needs-admin" data-act="start" data-vm="' +
+        : '<button class="btn btn-default btn-sm needs-owner" data-act="start" data-vm="' +
           esc(v.name) +
           '">' +
           ic("play") +
@@ -224,21 +224,21 @@ export function paintTable(): void {
         t("details") +
         "</button> " +
         (running
-          ? '<button class="btn btn-ghost btn-sm needs-admin" data-act="shutdown" data-vm="' +
+          ? '<button class="btn btn-ghost btn-sm needs-owner" data-act="shutdown" data-vm="' +
             esc(v.name) +
             '" title="' +
             t("stop") +
             '">' +
             ic("power") +
             "</button>"
-          : '<button class="btn btn-ghost btn-sm needs-admin" data-act="start" data-vm="' +
+          : '<button class="btn btn-ghost btn-sm needs-owner" data-act="start" data-vm="' +
             esc(v.name) +
             '" title="' +
             t("start") +
             '">' +
             ic("play") +
             "</button>") +
-        ' <button class="btn btn-ghost btn-sm needs-admin" data-console="' +
+        ' <button class="btn btn-ghost btn-sm needs-owner" data-console="' +
         esc(v.name) +
         '" title="Console">' +
         ic("monitor") +

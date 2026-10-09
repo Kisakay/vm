@@ -2,7 +2,9 @@ import { parseHash, go, setRenderer } from "./nav.js";
 import type { RouteName } from "./types.js";
 import { t } from "./i18n/index.js";
 import { $ } from "./utils.js";
+import { ROLE } from "./store.js";
 import { stopAllTimers } from "./timers.js";
+import { renderSetPassword } from "./auth.js";
 import { vDashboard } from "./views/dashboard.js";
 import { vMachines } from "./views/machines.js";
 import { vCreate } from "./views/create.js";
@@ -12,6 +14,7 @@ import { vSettings } from "./views/settings.js";
 import { vDetail, isDetailOpen, paintDetailHead, stopDetail } from "./views/detail.js";
 import { vNetworks } from "./views/networks.js";
 import { vAudit } from "./views/audit.js";
+import { vUsers } from "./views/users.js";
 
 const TITLES: Record<Exclude<RouteName, "vm">, string> = {
   dashboard: "t_dashboard",
@@ -22,6 +25,7 @@ const TITLES: Record<Exclude<RouteName, "vm">, string> = {
   roadmap: "t_roadmap",
   audit: "t_audit",
   settings: "t_settings",
+  users: "nav_users",
 };
 
 function setTitle(text: string): void {
@@ -45,6 +49,27 @@ export function route(): void {
   stopDetail();
   stopAllTimers();
   const r = parseHash();
+  // Public password page (invite / reset): no auth.
+  if (r.name === "set-password" || r.name.startsWith("set-password?")) {
+    const m = (location.hash || "").match(/token=([0-9a-f]+)/);
+    if (m) {
+      renderSetPassword(m[1]);
+      return;
+    }
+  }
+  // Role guards (the backend enforces them too: this only hides).
+  if (r.name === "users" && ROLE !== "admin") {
+    go("#/dashboard");
+    return;
+  }
+  if (ROLE === "user" && (r.name === "create" || r.name === "isos" || r.name === "networks" || r.name === "audit")) {
+    go("#/dashboard");
+    return;
+  }
+  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users")) {
+    go("#/dashboard");
+    return;
+  }
   document
     .querySelectorAll('.navitem[data-nav]')
     .forEach((a) =>
@@ -61,7 +86,7 @@ export function route(): void {
   }
   const name = r.name as keyof typeof TITLES;
   setTitle(t(TITLES[name]));
-  ({ dashboard: vDashboard, machines: vMachines, create: vCreate, isos: vIsos, networks: vNetworks, roadmap: vRoadmap, audit: vAudit, settings: vSettings })[name]();
+  ({ dashboard: vDashboard, machines: vMachines, create: vCreate, isos: vIsos, networks: vNetworks, roadmap: vRoadmap, audit: vAudit, settings: vSettings, users: vUsers })[name]();
   bindGoLinks();
 }
 

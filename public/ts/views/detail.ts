@@ -81,7 +81,7 @@ function vmHead(name: string): string {
     "</span>" +
     g +
     "</div></div>" +
-    '<button class="btn btn-default needs-admin" data-console>' +
+    '<button class="btn btn-default needs-owner" data-console>' +
     ic("monitor") +
     t("d_console") +
     "</button></div>" +
@@ -171,7 +171,7 @@ function paintDetail(): void {
     ' <b id="d-wr-v">–</b></span></div></div>' +
     "</div></div></div>" +
     '<div style="display:grid;gap:14px;align-content:start">' +
-    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("camera") +
     t("d_snaps") +
     "</h2><p class=\"card-d\">" +
@@ -199,14 +199,14 @@ function paintDetail(): void {
     t("bk_hint") +
     "</p></div>" +
     '<div class="card-c"><div style="display:flex;gap:8px;margin-bottom:6px">'
-    + '<button class="btn btn-outline btn-sm needs-admin" id="bk-go">' +
+    + '<button class="btn btn-outline btn-sm needs-owner" id="bk-go">' +
     ic("database") +
     t("bk_create") +
     "</button></div>" +
     '<div id="bk-list"><p class="card-d">' +
     t("msg_load") +
     "</p></div></div></div>" +
-    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("calendar-clock") +
     t("sched_title") +
     '</h2><p class="card-d">' +
@@ -351,17 +351,17 @@ function paintDetailActions(name: string): void {
   if (!v || !box) return;
   const running = /running/i.test(v.state);
   box.innerHTML = running
-    ? '<button class="btn btn-outline btn-sm needs-admin" data-a="shutdown">' +
+    ? '<button class="btn btn-outline btn-sm needs-owner" data-a="shutdown">' +
       ic("power") +
       t("stop") +
-      '</button><button class="btn btn-outline btn-sm needs-admin" data-a="reboot">' +
+      '</button><button class="btn btn-outline btn-sm needs-owner" data-a="reboot">' +
       ic("rotate-ccw") +
       t("reboot") +
       '</button><button class="btn btn-destructive btn-sm needs-admin" data-a="destroy">' +
       ic("ban") +
       t("force") +
       "</button>"
-    : '<button class="btn btn-default btn-sm needs-admin" data-a="start">' + ic("play") + t("start") + "</button>";
+    : '<button class="btn btn-default btn-sm needs-owner" data-a="start">' + ic("play") + t("start") + "</button>";
   box.querySelectorAll("[data-a]").forEach((b) => {
     b.addEventListener("click", () => act(name, b.getAttribute("data-a") || ""));
   });
@@ -543,13 +543,13 @@ async function refreshBackups(): Promise<void> {
               '</span><span class="badge">' +
               fmtB(b.size) +
               '</span><span style="flex:1"></span>' +
-              '<button class="btn btn-ghost btn-sm needs-admin" data-restore="' +
+              '<button class="btn btn-ghost btn-sm needs-owner" data-restore="' +
               esc(b.name) +
               '" title="' +
               t("bk_restore") +
               '">' +
               ic("rotate-ccw") +
-              '</button><button class="btn btn-ghost btn-sm needs-admin" data-bkdel="' +
+              '</button><button class="btn btn-ghost btn-sm needs-owner" data-bkdel="' +
               esc(b.name) +
               '" title="' +
               t("d_del") +

@@ -31,6 +31,9 @@ export interface VM {
   id: string;
   os: OsInfo;
   graphics: Graphics | null;
+  /** Provided for the admin: owner + backup quota. */
+  owner?: string | null;
+  quota?: number;
 }
 
 export interface IsoFile {
@@ -111,7 +114,16 @@ export interface EnvInfo {
   totpRequired: boolean;
 }
 
-export type Role = "admin" | "reader";
+export type Role = "admin" | "reader" | "user";
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  role: string;
+  active: number;
+  created_at: number;
+  vms: string[];
+}
 
 export interface BackupInfo {
   name: string;
@@ -183,4 +195,5 @@ export type RouteName =
   | "roadmap"
   | "audit"
   | "settings"
+  | "users"
   | "vm";

@@ -1,5 +1,5 @@
 import { ic, esc } from "../utils.js";
-import { VM_CACHE, ISO_CACHE, ENV_INFO } from "../store.js";
+import { VM_CACHE, ISO_CACHE, ENV_INFO, ROLE } from "../store.js";
 import { api, fetchVMs, fetchISOs } from "../api.js";
 import { view, skelCards, statCard, kv, toast } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
@@ -30,14 +30,18 @@ export async function vDashboard(): Promise<void> {
       ic("server") +
       "Infos</h2></div>" +
       '<div class="card-c" id="d-hv"></div>' +
-      '<div class="card-f"><button class="btn btn-outline btn-sm" data-go="#/create">' +
+      '<div class="card-f"><button class="btn btn-outline btn-sm needs-admin" data-go="#/create">' +
       ic("plus") +
       t("quick_create") +
-      '</button><button class="btn btn-outline btn-sm" data-go="#/isos">' +
+      '</button><button class="btn btn-outline btn-sm hide-user" data-go="#/isos">' +
       ic("disc-3") +
       t("quick_isos") +
       "</button></div></div></div>"
   );
+  if (ROLE === "user") {
+    // No host stats for user accounts (backend 403): hide the card.
+    document.getElementById("d-host")?.closest(".card")?.remove();
+  }
   try {
     await Promise.all([fetchVMs(), fetchISOs()]);
     paintDashStats();
@@ -78,7 +82,7 @@ export async function vDashboard(): Promise<void> {
         /* retry on next tick */
       }
     });
-    startHostTimer(paintHost);
+    if (ROLE !== "user") startHostTimer(paintHost);
   } catch (e) {
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
   }

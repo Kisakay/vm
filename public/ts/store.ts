@@ -10,6 +10,8 @@ export let ISO_CACHE: IsoFile[] = [];
 export let ENV_INFO: EnvInfo = { mode: "?", host: null, console: false, totpRequired: false };
 export let ROLE: Role = "admin";
 export let SESSION: string | null = null;
+/** Email of the logged-in account ("user" sessions, returned by /api/auth/verify). */
+export let EMAIL: string | null = null;
 export let SELECT: Record<string, boolean> = {};
 export let MACH_Q = "";
 export let MACH_VIEW: "grid" | "table" = "grid";
@@ -70,16 +72,22 @@ export function getBearer(): string {
 
 export function setRole(r: Role): void {
   ROLE = r;
-  document.body.classList.toggle("reader", r !== "admin");
+  document.body.classList.toggle("reader", r === "reader");
+  document.body.classList.toggle("user", r === "user");
   paintRoleBadge();
 }
 
-/** "Read-only" badge (recalled on language change). */
+/** Role badge (recalled on language change). */
 export function paintRoleBadge(): void {
   const b = document.getElementById("role-badge");
   if (!b) return;
   b.style.display = ROLE !== "admin" ? "" : "none";
-  b.textContent = ROLE !== "admin" ? t("role_reader") : "";
+  b.textContent = ROLE === "user" ? EMAIL || t("role_user") : ROLE !== "admin" ? t("role_reader") : "";
+}
+
+export function setEmail(e: string | null): void {
+  EMAIL = e;
+  paintRoleBadge();
 }
 
 export function setSession(s: string | null): void {

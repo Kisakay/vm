@@ -13,6 +13,10 @@ interface PalItem {
   run: () => void;
   /** Visible to admins only (hidden in read-only). */
   admin?: boolean;
+  /** Actions on one's own VMs (admin + user accounts, hidden for reader). */
+  owner?: boolean;
+  /** Hidden from user accounts (e.g. views forbidden by the backend). */
+  noUser?: boolean;
 }
 
 let idx = 0;
@@ -24,7 +28,7 @@ function allItems(): PalItem[] {
     { icon: "plus", label: t("quick_create"), hint: t("pal_view"), run: () => go("#/create"), admin: true },
     { icon: "layout-dashboard", label: t("nav_dashboard"), hint: t("pal_view"), run: () => go("#/dashboard") },
     { icon: "monitor", label: t("nav_machines"), hint: t("pal_view"), run: () => go("#/machines") },
-    { icon: "disc-3", label: t("nav_isos"), hint: t("pal_view"), run: () => go("#/isos") },
+    { icon: "disc-3", label: t("nav_isos"), hint: t("pal_view"), run: () => go("#/isos"), noUser: true },
     { icon: "milestone", label: t("nav_roadmap"), hint: t("pal_view"), run: () => go("#/roadmap") },
     { icon: "settings", label: t("nav_settings"), hint: t("pal_view"), run: () => go("#/settings") },
     { icon: "sun", label: t("set_theme"), hint: t("pal_action"), run: () => toggleTheme() },
@@ -40,11 +44,12 @@ function allItems(): PalItem[] {
       hint: (v.cpu || "?") + "c · " + mib(v.maxMemKiB || 0) + "M",
       run: () => go("#/vm/" + encodeURIComponent(n)),
     });
-    if (running && admin) {
-      list.push({ icon: "monitor", label: t("d_console") + " : " + n, hint: "VNC/SPICE", run: () => openConsole(n), admin: true });
+    if (running && (admin || ROLE === "user")) {
+      list.push({ icon: "monitor", label: t("d_console") + " : " + n, hint: "VNC/SPICE", run: () => openConsole(n), owner: true });
     }
   });
-  return admin ? list : list.filter((i) => !i.admin);
+  if (ROLE === "user") return list.filter((i) => !i.admin && !i.noUser);
+  return admin ? list : list.filter((i) => !i.admin && !i.owner);
 }
 
 export function openPalette(): void {

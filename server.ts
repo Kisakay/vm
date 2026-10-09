@@ -1097,7 +1097,9 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
 
       try {
         if (p === "/api/auth/verify" && req.method === "GET") {
-          return Response.json({ ok: true, role, email: me?.email ?? null });
+          let hasTotp = false;
+          if (me?.userId && udb()) hasTotp = !!getUserById(me.userId)?.totp_secret;
+          return Response.json({ ok: true, role, email: me?.email ?? null, totp: hasTotp });
         }
 
         if (p === "/api/auth/login" && req.method === "POST") {

@@ -147,6 +147,7 @@
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" />
   <path d="m6 6 12 12" /></symbol>
 <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></symbol>
 <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3" />
   <path d="M3 5V19A9 3 0 0 0 21 19V5" />
   <path d="M3 12A9 3 0 0 0 21 12" /></symbol>
@@ -186,7 +187,23 @@
     <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
     <h2>VM Manager</h2>
     <p id="login-sub"></p>
+    <div class="seg" id="login-mode" style="margin-bottom:12px">
+      <button type="button" id="mode-key"></button><button type="button" id="mode-user"></button>
+    </div>
     <form id="login-form" autocomplete="off">
+      <div id="login-user-fields" style="display:none">
+        <div style="text-align:left"><label class="lbl" for="email" id="login-email-lbl"></label></div>
+        <div class="keywrap">
+          <svg class="ic lead"><use href="#i-users"/></svg>
+          <input id="email" type="email" class="inp mono" spellcheck="false" autocomplete="username">
+        </div>
+        <div style="text-align:left;margin-top:12px"><label class="lbl" for="password" id="login-pass-lbl"></label></div>
+        <div class="keywrap">
+          <svg class="ic lead"><use href="#i-key-round"/></svg>
+          <input id="password" type="password" class="inp mono" spellcheck="false" autocomplete="current-password">
+        </div>
+      </div>
+      <div id="login-key-fields">
       <div style="text-align:left"><label class="lbl" for="key" id="login-key-lbl"></label></div>
       <div class="keywrap">
         <svg class="ic lead"><use href="#i-key-round"/></svg>
@@ -196,12 +213,16 @@
           <span id="eye-off" style="display:none"><svg class="ic"><use href="#i-eye-off"/></svg></span>
         </button>
       </div>
+      </div>
       <div id="login-err" class="err"></div>
       <div id="totp-row" style="display:none;text-align:left;margin-top:12px">
         <label class="lbl" for="totp" id="login-totp-lbl">Code TOTP</label>
         <input id="totp" type="text" class="inp mono" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="8">
       </div>
       <button class="btn btn-default" type="submit" id="login-btn"></button>
+      <div id="login-forgot-wrap" style="display:none;margin-top:10px;text-align:center">
+        <a href="#" id="login-forgot" style="font-size:12.5px"></a>
+      </div>
     </form>
     <div class="trust"><svg class="ic"><use href="#i-shield-check"/></svg><span id="login-trust"></span></div>
   </div>
@@ -214,15 +235,16 @@
     <a class="navitem" href="#/dashboard" data-nav="dashboard"><svg class="ic"><use href="#i-layout-dashboard"/></svg><span data-t="nav_dashboard"></span></a>
     <a class="navitem" href="#/machines" data-nav="machines"><svg class="ic"><use href="#i-monitor"/></svg><span data-t="nav_machines"></span></a>
     <a class="navitem needs-admin" href="#/create" data-nav="create"><svg class="ic"><use href="#i-plus"/></svg><span data-t="nav_create"></span></a>
-    <a class="navitem" href="#/isos" data-nav="isos"><svg class="ic"><use href="#i-disc-3"/></svg><span data-t="nav_isos"></span></a>
-    <a class="navitem" href="#/networks" data-nav="networks"><svg class="ic"><use href="#i-network"/></svg><span data-t="nav_nets"></span></a>
+    <a class="navitem hide-user" href="#/isos" data-nav="isos"><svg class="ic"><use href="#i-disc-3"/></svg><span data-t="nav_isos"></span></a>
+    <a class="navitem hide-user" href="#/networks" data-nav="networks"><svg class="ic"><use href="#i-network"/></svg><span data-t="nav_nets"></span></a>
     <div class="navlbl" id="nav-follow"></div>
     <a class="navitem" href="#/roadmap" data-nav="roadmap"><svg class="ic"><use href="#i-milestone"/></svg><span data-t="nav_roadmap"></span></a>
     <a class="navitem needs-admin" href="#/audit" data-nav="audit"><svg class="ic"><use href="#i-scroll-text"/></svg><span data-t="nav_audit"></span></a>
+    <a class="navitem needs-admin" href="#/users" data-nav="users"><svg class="ic"><use href="#i-users"/></svg><span data-t="nav_users"></span></a>
     <a class="navitem" href="#/settings" data-nav="settings"><svg class="ic"><use href="#i-settings"/></svg><span data-t="nav_settings"></span></a>
     <div class="sidefoot">
       <span class="badge" style="justify-content:flex-start"><span id="env-ic" style="display:inline-flex"><svg class="ic"><use href="#i-laptop"/></svg></span><span id="env-text">…</span></span>
-      <a class="navitem" href="#" id="nav-changekey"><svg class="ic"><use href="#i-key-round"/></svg><span data-t="nav_changekey"></span></a>
+      <a class="navitem hide-user" href="#" id="nav-changekey"><svg class="ic"><use href="#i-key-round"/></svg><span data-t="nav_changekey"></span></a>
       <a class="navitem" href="#" id="nav-logout"><svg class="ic"><use href="#i-log-out"/></svg><span data-t="nav_logout"></span></a>
     </div>
   </aside>
@@ -243,7 +265,7 @@
 <div id="bulkbar"><b id="bulk-n">0</b><span style="color:var(--mut)" id="bulk-lbl"></span>
   <button class="btn btn-default btn-sm" id="bulk-start"></button>
   <button class="btn btn-outline btn-sm" id="bulk-stop"></button>
-  <button class="btn btn-destructive btn-sm" id="bulk-del"></button>
+  <button class="btn btn-destructive btn-sm hide-user" id="bulk-del"></button>
   <button class="btn btn-ghost btn-sm" id="bulk-clear">✕</button>
 </div>
 

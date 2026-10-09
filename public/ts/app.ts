@@ -1,12 +1,12 @@
 import { $, input } from "./utils.js";
-import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadSession, setRole, setSession } from "./store.js";
+import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadSession, setRole, setSession, setEmail } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal } from "./ui.js";
 import { initTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
-import { doLogin, toggleShow, logout, changeKey, enterApp } from "./auth.js";
+import { doLogin, toggleShow, logout, changeKey, enterApp, setLoginMode, paintLoginMode, forgotPassword, renderSetPassword } from "./auth.js";
 import { refresh, confirmDelete, bulkAct, askDel } from "./actions.js";
 import { SELECT } from "./store.js";
 import { paintMachines } from "./views/machines.js";
@@ -16,6 +16,9 @@ function bindStatic(): void {
   const form = document.getElementById("login-form");
   form?.addEventListener("submit", (e) => void doLogin(e as unknown as SubmitEvent));
   document.getElementById("show-btn")?.addEventListener("click", toggleShow);
+  document.getElementById("mode-key")?.addEventListener("click", () => setLoginMode("key"));
+  document.getElementById("mode-user")?.addEventListener("click", () => setLoginMode("user"));
+  document.getElementById("login-forgot")?.addEventListener("click", (e) => void forgotPassword(e));
   document.getElementById("palbtn")?.addEventListener("click", openPalette);
   document.getElementById("theme-btn")?.addEventListener("click", toggleTheme);
   document.getElementById("lang-btn")?.addEventListener("click", toggleLang);
@@ -62,10 +65,17 @@ async function bootInner(): Promise<void> {
   loadPersistedView();
   loadSession();
   paintStatic();
+  paintLoginMode();
   bindStatic();
   initRouter();
   initPalette(getKey);
   setOnUnauthorized(() => logout());
+  // Public invite / reset link: no need to be logged in.
+  const spm = (location.hash || "").match(/^#\/set-password\?token=([0-9a-f]+)/);
+  if (spm) {
+    renderSetPassword(spm[1]);
+    return;
+  }
   try {
     const h = (await (await fetch("/health")).json()) as {
       mode: string;
@@ -101,8 +111,9 @@ async function bootInner(): Promise<void> {
   }
   if (!getKey() && !sessionStorage.getItem("vm_sess")) return;
   try {
-    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" };
+    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" | "user"; email?: string | null };
     setRole(v.role || "admin");
+    setEmail(v.email ?? null);
     enterApp();
   } catch {
     sessionStorage.removeItem("vm_key");
