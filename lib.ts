@@ -1,6 +1,6 @@
 // Pure parsers (testable) for virsh output. No side effects.
-export interface NetStat { name: string; rxBytes: number; txBytes: number; rxPkts: number; txPkts: number }
-export interface BlockStat { name: string; rdBytes: number; wrBytes: number }
+export interface NetStat { name: string; dev: string; rxBytes: number; txBytes: number; rxPkts: number; txPkts: number }
+export interface BlockStat { name: string; dev: string; path: string; rdBytes: number; wrBytes: number }
 export interface DomStats {
   cpuTimeNs: number; vcpus: number;
   memCurrentKib: number; memMaxKib: number;
@@ -22,22 +22,27 @@ export function parseDomstats(out: string): DomStats {
   const nets: Record<string, NetStat> = {};
   const blocks: Record<string, BlockStat> = {};
   for (const [k, v] of Object.entries(kv)) {
-    let m = k.match(/^(net\.\d+)\.(rx\.bytes|tx\.bytes|rx\.pkts|tx\.pkts)$/);
+    let m = k.match(/^(net\.\d+)\.(rx\.bytes|tx\.bytes|rx\.pkts|tx\.pkts|name)$/);
     if (m) {
-      const n = (nets[m[1]] ??= { name: m[1], rxBytes: 0, txBytes: 0, rxPkts: 0, txPkts: 0 });
+      const n = (nets[m[1]] ??= { name: m[1], dev: "", rxBytes: 0, txBytes: 0, rxPkts: 0, txPkts: 0 });
       if (m[2] === "rx.bytes") n.rxBytes = num(v);
-      if (m[2] === "tx.bytes") n.txBytes = num(v);
-      if (m[2] === "rx.pkts") n.rxPkts = num(v);
-      if (m[2] === "tx.pkts") n.txPkts = num(v);
+      else if (m[2] === "tx.bytes") n.txBytes = num(v);
+      else if (m[2] === "rx.pkts") n.rxPkts = num(v);
+      else if (m[2] === "tx.pkts") n.txPkts = num(v);
+      else if (v && n.dev === "") n.dev = v;
       continue;
     }
-    m = k.match(/^(block\.\d+)\.(rd\.bytes|wr\.bytes)$/);
+    m = k.match(/^(block\.\d+)\.(rd\.bytes|wr\.bytes|name|path)$/);
     if (m) {
-      const b = (blocks[m[1]] ??= { name: m[1], rdBytes: 0, wrBytes: 0 });
+      const b = (blocks[m[1]] ??= { name: m[1], dev: "", path: "", rdBytes: 0, wrBytes: 0 });
       if (m[2] === "rd.bytes") b.rdBytes = num(v);
-      else b.wrBytes = num(v);
+      else if (m[2] === "wr.bytes") b.wrBytes = num(v);
+      else if (m[2] === "name" && b.dev === "") b.dev = v;
+      else if (m[2] === "path") b.path = v;
     }
   }
+  for (const n of Object.values(nets)) if (!n.dev) n.dev = n.name;
+  for (const b of Object.values(blocks)) if (!b.dev) b.dev = b.name;
   return {
     cpuTimeNs: num(kv["cpu.time"]),
     vcpus: num(kv["vcpu.current"]) || num(kv["vcpu.maximum"]) || 1,

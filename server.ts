@@ -658,10 +658,12 @@ async function listVMs() {
 // ---------- console (ephemeral tokens, TTL; no more single use: noVNC reconnects) ----------
 const consoleTokens = new Map<string, { host: string; port: number; expires: number }>();
 const statTickets = new Map<string, { name: string; expires: number }>();
+const serialTickets = new Map<string, { name: string; expires: number }>();
 setInterval(() => {
   const now = Date.now();
   for (const [t, s] of consoleTokens) if (s.expires < now) consoleTokens.delete(t);
   for (const [t, s] of statTickets) if (s.expires < now) statTickets.delete(t);
+  for (const [t, s] of serialTickets) if (s.expires < now) serialTickets.delete(t);
   for (const [t, s] of sessions) if (s.expires < now) sessions.delete(t);
 }, 60_000);
 
@@ -755,6 +757,11 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       }
     }
 
+    // Vendored xterm.js client (serial terminal): public, no secret.
+    if (p === "/xterm/" || p.startsWith("/xterm/")) {
+      return servePublicFile(decodeURIComponent(p.slice("/xterm/".length)), "xterm");
+    }
+
     // WebSocket → TCP bridge (VNC or SPICE, pure byte relay). Auth = token
     // ephemeral in query (the browser cannot set a header in WS).
     // TTL only, not single use: clients reconnect (reconnect=true).
@@ -767,6 +774,21 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         data: { target: { host: sess.host, port: sess.port } },
         headers: { "Sec-WebSocket-Protocol": "binary" },
       });
+      if (!upgraded) return new Response("upgrade failed", { status: 500 });
+      return undefined as unknown as Response;
+    }
+
+    // Serial console: ephemeral ticket (POST /api/vms/:name/serial-ticket),
+    // then wss://…/ws/serial?name=X&ticket=Y. Relays `virsh console --force`.
+    if (p === "/ws/serial") {
+      const token = url.searchParams.get("ticket") ?? "";
+      const qn = url.searchParams.get("name") ?? "";
+      const sess = token ? serialTickets.get(token) : undefined;
+      if (!sess || sess.expires < Date.now() || sess.name !== qn || !NAME_RE.test(qn)) {
+        return new Response("forbidden", { status: 403 });
+      }
+      serialTickets.delete(token);
+      const upgraded = srv.upgrade(req, { data: { serialName: qn } });
       if (!upgraded) return new Response("upgrade failed", { status: 500 });
       return undefined as unknown as Response;
     }
@@ -1468,6 +1490,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
     async open(ws) {
       const d = ws.data as any;
       if (d.statName) { startStatLoop(ws as any); return; }
+      if (d.serialName) { startSerial(ws as any, d.serialName); return; }
       const t = d.target;
       if (!t) { try { ws.close(1008, "no target"); } catch {} return; }
       try {
@@ -1485,6 +1508,15 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       }
     },
     message(ws, msg) {
+      const dd = ws.data as any;
+      if (dd.serialProc) {
+        try {
+          const sink = dd.serialProc.stdin as any;
+          if (typeof msg === "string") sink.write(msg);
+          else sink.write(msg instanceof Uint8Array ? msg : new Uint8Array(msg as ArrayBuffer));
+        } catch {}
+        return;
+      }
       const sock = ws.data.sock;
       if (!sock) return;
       try {
@@ -1492,11 +1524,55 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         else sock.write(msg instanceof Uint8Array ? msg : new Uint8Array(msg as ArrayBuffer));
       } catch {}
     },
-    close(ws) { try { (ws.data as any).stopStat?.(); } catch {} try { (ws.data as any).sock?.end(); } catch {} },
+    close(ws) { try { (ws.data as any).stopStat?.(); } catch {} try { (ws.data as any).sock?.end(); } catch {} try { (ws.data as any).serialProc?.kill(); } catch {} },
   },
 });
 
-// Stats push loop (2 s) for a /ws/stats client. Stops on close.
+// Serial console: `virsh console --force` relayed on the socket.
+// Ctrl+] (0x1d) detaches on the virsh side → the proc exits → we close the WS.
+async function startSerial(ws: any, name: string): Promise<void> {
+  const dec = new TextDecoder();
+  let proc: any;
+  try {
+    proc = Bun.spawn(virshCmd(["console", "--force", name]), {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  } catch (e: any) {
+    try { ws.send("\r\n[could not start virsh console: " + (e?.message ?? e) + "]\r\n"); } catch {}
+    try { ws.close(); } catch {}
+    return;
+  }
+  ws.data.serialProc = proc;
+  let errText = "";
+  (async () => {
+    try {
+      errText = await new Response(proc.stderr).text();
+    } catch {}
+  })();
+  (async () => {
+    try {
+      for await (const chunk of proc.stdout) {
+        try {
+          ws.send(dec.decode(chunk as Uint8Array, { stream: true }));
+        } catch {
+          break;
+        }
+      }
+    } catch {}
+  })();
+  const code = await proc.exited.catch(() => -1);
+  try { ws.data.serialProc = null; } catch {}
+  // Fast exit + stderr = the VM probably has no serial console.
+  if (errText.trim()) {
+    try { ws.send("\r\n[virsh console: " + errText.trim().split("\n").slice(0, 3).join(" | ") + "]\r\n"); } catch {}
+  } else if (code !== 0) {
+    try { ws.send("\r\n[console closed (exit " + code + "); Ctrl+] to detach]\r\n"); } catch {}
+  }
+  try { ws.close(); } catch {}
+  try { proc.kill(); } catch {}
+}
 async function startStatLoop(ws: any) {
   const name: string = ws.data.statName;
   let alive = true;

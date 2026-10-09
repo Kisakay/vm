@@ -222,33 +222,35 @@ function paintCatalogue(): void {
   box.innerHTML = OFFICIAL.map((o, i) => {
     const done = o.file && [...ISO_CACHE].some((f) => f.path.endsWith("/" + o.file));
     const action = !o.url
-      ? '<a class="btn btn-outline btn-sm" href="' +
+      ? '<a class="btn btn-outline btn-sm" style="width:100%" href="' +
         o.site +
         '" target="_blank" rel="noopener">' +
         ic("globe") +
         t("cat_site") +
         "</a>"
       : done
-        ? '<span class="badge badge-ok">' + ic("check") + t("cat_here") + "</span>"
-        : '<button class="btn btn-outline btn-sm needs-admin" data-dl="' +
+        ? '<span class="badge badge-ok" style="justify-content:center">' + ic("check") + t("cat_here") + "</span>"
+        : '<button class="btn btn-outline btn-sm needs-admin" style="width:100%" data-dl="' +
           i +
           '">' +
           ic("download") +
           t("cat_dl") +
           "</button>";
     return (
-      '<div class="card"><div class="card-c" style="display:flex;gap:12px;align-items:center">' +
+      '<div class="card" style="display:flex;flex-direction:column"><div class="card-c" style="display:flex;gap:12px;align-items:center">' +
       brandTile(o.slug, 44) +
       '<div style="flex:1;min-width:0"><b style="font-size:13.5px">' +
       esc(o.name) +
       "</b>" +
       (o.file ? '<div class="mono" style="font-size:11px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(o.file) + "</div>" : "") +
       "</div>" +
-      action +
       "</div>" +
-      '<div class="card-f" style="padding-top:0" id="dl-' +
+      '<div class="card-f" style="margin-top:auto;display:grid;gap:8px">' +
+      '<div id="dl-' +
       i +
-      '" hidden></div></div>'
+      '" hidden></div>' +
+      action +
+      "</div></div>"
     );
   }).join("");
   box.querySelectorAll("[data-dl]").forEach((b) => {
@@ -311,9 +313,53 @@ async function pollDownloads(): Promise<void> {
 function renderDownloads(list: IsoDownload[]): void {
   const box = document.getElementById("cat-list");
   if (!box) return;
+  // Per-card progress (slot dl-i); global fallback for downloads outside the catalogue.
+  const byFile = new Map<string, number>();
+  OFFICIAL.forEach((o, i) => {
+    if (o.file) byFile.set(o.file, i);
+  });
+  const other: IsoDownload[] = [];
+  for (const d of list) {
+    const i = byFile.get(d.name);
+    const slot = i !== undefined ? document.getElementById("dl-" + i) : null;
+    const btn = box.querySelector('[data-dl="' + i + '"]') as HTMLButtonElement | null;
+    if (i === undefined || !slot) {
+      other.push(d);
+      continue;
+    }
+    if (d.done && d.ok) {
+      slot.hidden = true;
+      slot.innerHTML = "";
+      continue;
+    }
+    const pct = d.total > 0 ? Math.round((d.received / d.total) * 100) : -1;
+    const status = d.done
+      ? "✕ " + esc(d.error || "?")
+      : pct >= 0
+        ? pct + " % · " + fmtB(d.received) + " / " + fmtB(d.total)
+        : fmtB(d.received) + " …";
+    const w = d.done ? 0 : pct >= 0 ? pct : 30;
+    slot.hidden = false;
+    slot.innerHTML =
+      '<div style="display:flex;justify-content:space-between;font-size:12px"><span style="color:var(--mut)">' +
+      status +
+      "</span></div>" +
+      '<div class="prog" style="display:block;margin-top:6px"><i style="width:' +
+      w +
+      '%"></i></div>';
+    if (btn) {
+      if (!d.done) {
+        btn.setAttribute("disabled", "");
+        btn.innerHTML = ic("download") + (pct >= 0 ? pct + " %" : "…");
+      } else {
+        btn.removeAttribute("disabled");
+        btn.innerHTML = ic("download") + t("cat_dl");
+      }
+    }
+  }
   const old = document.getElementById("dl-active");
   if (old) old.remove();
-  const vis = list.filter((x) => !x.done || Date.now() - x.started < 120000);
+  const vis = other.filter((x) => !x.done || Date.now() - x.started < 120000);
   if (!vis.length) return;
   const card = document.createElement("div");
   card.className = "card";

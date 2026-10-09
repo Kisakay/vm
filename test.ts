@@ -35,8 +35,8 @@ eq(st.cpuTimeNs, 123456789000, "cpu.time");
 eq(st.vcpus, 2, "vcpus");
 eq(st.memCurrentKib, 4194304, "balloon.current");
 eq(st.memMaxKib, 4194304, "balloon.maximum");
-eq(st.net, [{ name: "net.0", rxBytes: 104857600, txBytes: 52428800, rxPkts: 80000, txPkts: 60000 }], "net");
-eq(st.block, [{ name: "block.0", rdBytes: 1073741824, wrBytes: 2147483648 }], "block");
+eq(st.net, [{ name: "net.0", dev: "vnet3", rxBytes: 104857600, txBytes: 52428800, rxPkts: 80000, txPkts: 60000 }], "net");
+eq(st.block, [{ name: "block.0", dev: "vda", path: "", rdBytes: 1073741824, wrBytes: 2147483648 }], "block");
 eq(parseDomstats("Domain: 'x'\n  cpu.time=5\n"), { cpuTimeNs: 5, vcpus: 1, memCurrentKib: 0, memMaxKib: 0, net: [], block: [] }, "partial domstats");
 eq(parseDomstats(""), { cpuTimeNs: 0, vcpus: 1, memCurrentKib: 0, memMaxKib: 0, net: [], block: [] }, "empty domstats");
 
