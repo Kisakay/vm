@@ -213,15 +213,23 @@ function paintDetail(): void {
     t("sched_hint") +
     "</p></div>" +
     '<div class="card-c"><div id="sched-list"></div>'
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" class="needs-admin">'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end" class="needs-admin">'
+    + '<label style="display:grid;gap:4px;font-size:12px;color:var(--mut)">' + t("sched_what")
     + '<select id="sched-action" class="inp mono" style="width:130px"><option value="start">' +
     t("start") +
     '</option><option value="shutdown">' +
     t("stop") +
     '</option><option value="reboot">' +
     t("reboot") +
-    '</option></select>'
-    + '<input id="sched-at" class="inp mono" type="time" value="03:00" style="width:110px">'
+    '</option><option value="snapshot">' +
+    t("sched_snapshot") +
+    '</option><option value="backup">' +
+    t("sched_backup") +
+    "</option></select></label>"
+    + '<label style="display:grid;gap:4px;font-size:12px;color:var(--mut)">' + t("sched_when")
+    + '<input id="sched-at" class="inp mono" type="time" value="03:00" style="width:110px"></label>'
+    + '<label id="sched-keep-wrap" style="display:grid;gap:4px;font-size:12px;color:var(--mut)">' + t("sched_keep")
+    + '<input id="sched-keep" class="inp mono" type="number" min="1" max="30" value="7" style="width:80px"></label>'
     + '<button class="btn btn-outline btn-sm" id="sched-add">' +
     ic("plus") +
     t("sched_add") +
@@ -624,6 +632,7 @@ async function refreshSched(): Promise<void> {
               s.days
                 .map((d) => DOW[d] || d)
                 .join(" ") +
+              ((s.action === "snapshot" || s.action === "backup") && s.keep ? " · ×" + s.keep : "") +
               (s.enabled === false ? " · off" : "") +
               '</span><span style="flex:1"></span>' +
               '<button class="btn btn-ghost btn-sm needs-admin" data-schedel="' +
@@ -674,8 +683,11 @@ async function addSchedule(): Promise<void> {
     at: s.at,
     days: s.days,
     enabled: s.enabled,
+    ...(s.keep !== undefined ? { keep: s.keep } : {}),
   }));
-  cur.push({ id: "", action, at, days, enabled: true });
+  const keepEl = document.getElementById("sched-keep") as HTMLInputElement | null;
+  const keep = keepEl ? Math.max(1, Math.min(30, Number(keepEl.value) || 7)) : 7;
+  cur.push({ id: "", action, at, days, enabled: true, ...((action === "snapshot" || action === "backup") ? { keep } : {}) });
   try {
     await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/schedule", {
       method: "PUT",

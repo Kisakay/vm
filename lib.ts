@@ -238,14 +238,16 @@ export function extractXmlName(xml: string): string | null {
   return m ? m[1] : null;
 }
 
-export interface ScheduleEntry { id: string; action: string; at: string; days: number[]; enabled: boolean }
+export interface ScheduleEntry { id: string; action: string; at: string; days: number[]; enabled: boolean; keep?: number }
 
 // Entries due at the current minute (simple HH:MM format + days 0-6, no cron).
+// Actions: start|shutdown|reboot (+ scheduled snapshot|backup, keep = retention).
+export const SCHED_ACTIONS = ["start", "shutdown", "reboot", "snapshot", "backup"];
 export function scheduleDue(entries: ScheduleEntry[], now: Date): ScheduleEntry[] {
   const hh = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
   const dow = now.getDay();
   return entries.filter(
-    (e) => e.enabled !== false && e.at === hh && Array.isArray(e.days) && e.days.includes(dow) && ["start", "shutdown", "reboot"].includes(e.action)
+    (e) => e.enabled !== false && e.at === hh && Array.isArray(e.days) && e.days.includes(dow) && SCHED_ACTIONS.includes(e.action)
   );
 }
 

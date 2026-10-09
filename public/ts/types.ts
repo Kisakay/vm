@@ -124,6 +124,7 @@ export interface SchedEntry {
   at: string;
   days: number[];
   enabled: boolean;
+  keep?: number;
 }
 
 export interface VirtNet {

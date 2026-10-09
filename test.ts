@@ -97,11 +97,16 @@ const SCHED = [
   { id: "b", action: "shutdown", at: "20:00", days: [1, 2, 3, 4, 5], enabled: true },
   { id: "c", action: "reboot", at: "08:00", days: [0, 6], enabled: true },
   { id: "d", action: "start", at: "08:00", days: [1], enabled: false },
+  { id: "e", action: "snapshot", at: "03:00", days: [1, 2, 3, 4, 5, 6, 0], enabled: true, keep: 7 },
+  { id: "f", action: "backup", at: "04:00", days: [0], enabled: true, keep: 3 },
+  { id: "g", action: "format", at: "08:00", days: [1], enabled: true },
 ];
 // Monday 2026-10-12 08:00
 eq(scheduleDue(SCHED, new Date(2026, 9, 12, 8, 0)).map((e) => e.id), ["a"], "schedule Monday 8h");
 eq(scheduleDue(SCHED, new Date(2026, 9, 12, 20, 0)).map((e) => e.id), ["b"], "schedule Monday 20h");
 eq(scheduleDue(SCHED, new Date(2026, 9, 11, 8, 0)).map((e) => e.id), ["c"], "schedule Sunday 8am");
+eq(scheduleDue(SCHED, new Date(2026, 9, 12, 3, 0)).map((e) => e.id), ["e"], "schedule daily snapshot");
+eq(scheduleDue(SCHED, new Date(2026, 9, 11, 4, 0)).map((e) => e.id), ["f"], "schedule weekly backup");
 
 // RFC 6238, SHA-1 vector: ASCII secret "12345678901234567890", T=59s → 94287082 (8 digits)
 const RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";

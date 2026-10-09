@@ -443,6 +443,18 @@ setInterval(() => {
         if (schedDone.get(key) === stamp) continue;
         schedDone.set(key, stamp);
         void (async () => {
+          if (e.action === "snapshot") {
+            await runAutoSnapshot(vm, e.keep ?? 7);
+            return;
+          }
+          if (e.action === "backup") {
+            // qcow2 backup = VM must be powered off; if it is running, runBackup
+            // records it as an explicit failure (snapshots are the live path).
+            const id = newJob(`scheduled backup ${vm}`);
+            audit("schedule", vm, `scheduled backup started (job ${id})`);
+            await runBackup(vm, id);
+            return;
+          }
           const r = await run(virshCmd([e.action, vm]));
           audit("schedule", vm, `${e.action} (${e.at}) -> ${r.code === 0 ? "ok" : r.err}`);
           notify("vm.scheduled", { vm, action: e.action, ok: r.code === 0 });
@@ -617,6 +629,44 @@ async function runRestore(name: string, file: string, id: string): Promise<void>
     notify("vm.restored", { vm: name, file, ok: true });
   } catch (e: any) {
     fail(e?.message ?? String(e));
+  }
+}
+
+// ---------- automatic snapshots (scheduled) ----------
+// Named auto-YYYYMMDD-HHMM (sortable), disk only + atomic: safe when hot.
+// Retention: we NEVER touch anything but auto-* (manual ones are sacred).
+async function runAutoSnapshot(name: string, keep: number): Promise<void> {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const snap = `auto-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+  const ex = await run(virshCmd(["dominfo", name]));
+  if (ex.code !== 0) {
+    audit("snapshot", name, "scheduled skipped: unknown VM");
+    return;
+  }
+  const r = await run(virshCmd(["snapshot-create-as", name, snap, "--disk-only", "--atomic", "--description", "auto (scheduled)"]));
+  if (r.code !== 0) {
+    audit("snapshot", name, `scheduled ${snap} failed: ${r.err}`);
+    notify("vm.snapshot", { vm: name, snapshot: snap, ok: false, error: r.err });
+    return;
+  }
+  audit("snapshot", name, `scheduled ${snap} ok`);
+  notify("vm.snapshot", { vm: name, snapshot: snap, ok: true, scheduled: true });
+  // Retention: keeps the `keep` most recent, deletes the older auto-*.
+  try {
+    const ls = await run(virshCmd(["snapshot-list", name]));
+    if (ls.code !== 0) return;
+    const auto = parseSnapshotList(ls.out)
+      .map((s) => s.name)
+      .filter((n) => n.startsWith("auto-"))
+      .sort()
+      .reverse();
+    for (const old of auto.slice(Math.max(1, keep))) {
+      const del = await run(virshCmd(["snapshot-delete", name, old]));
+      audit("snapshot-delete", name, `${old} (rotation auto) -> ${del.code === 0 ? "ok" : del.err}`);
+    }
+  } catch (e: any) {
+    audit("snapshot-delete", name, "rotation auto impossible: " + (e?.message ?? e));
   }
 }
 
@@ -1378,10 +1428,12 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
               const action = String(e.action ?? "");
               const at = String(e.at ?? "");
               const days = Array.isArray(e.days) ? e.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
-              if (!["start", "shutdown", "reboot"].includes(action)) return bad("invalid action (start|shutdown|reboot)", 400);
+              if (!["start", "shutdown", "reboot", "snapshot", "backup"].includes(action)) return bad("invalid action (start|shutdown|reboot|snapshot|backup)", 400);
               if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) return bad("invalid time (HH:MM)", 400);
               if (!days.length) return bad("days required (0=Sun … 6=Sat)", 400);
-              clean.push({ id: /^[A-Za-z0-9_-]{1,32}$/.test(String(e.id ?? "")) ? String(e.id) : randomBytes(4).toString("hex"), action, at, days, enabled: e.enabled !== false });
+              const keepRaw = e.keep === undefined ? (action === "snapshot" ? 7 : action === "backup" ? 3 : undefined) : Number(e.keep);
+              if (keepRaw !== undefined && (!Number.isInteger(keepRaw) || keepRaw < 1 || keepRaw > 30)) return bad("invalid keep (1-30)", 400);
+              clean.push({ id: /^[A-Za-z0-9_-]{1,32}$/.test(String(e.id ?? "")) ? String(e.id) : randomBytes(4).toString("hex"), action, at, days, enabled: e.enabled !== false, ...(keepRaw !== undefined ? { keep: keepRaw } : {}) });
             }
             const all = readSchedules();
             all[name] = clean;
@@ -1472,11 +1524,15 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             const snap = String(b.name ?? "");
             if (!snap || !NAME_RE.test(snap)) return bad("invalid snapshot name (a-z, 0-9, _ - .)", 400);
             const desc = String(b.description ?? "");
-            const args = virshCmd(["snapshot-create-as", name, snap]);
+            // --atomic: all or nothing (a partial hot snapshot leaves orphan overlays).
+            const args = virshCmd(["snapshot-create-as", name, snap, "--atomic"]);
             if (desc) args.push("--description", desc);
             if (b.diskOnly !== false) args.push("--disk-only");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "snapshot creation failed", 500);
+            // Check that the snapshot really exists (a partial --atomic must never go unnoticed).
+            const chk = await run(virshCmd(["snapshot-info", name, snap]));
+            if (chk.code !== 0) return bad("snapshot created but unreadable: " + (chk.err || "verification failed"), 500);
             audit("snapshot", name, snap, req);
             notify("vm.snapshot", { vm: name, snapshot: snap });
             return Response.json({ ok: true, message: `snapshot '${snap}' created` });
