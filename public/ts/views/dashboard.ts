@@ -125,7 +125,9 @@ export async function paintHost(): Promise<void> {
     const j = (await api("/api/host/stats")) as HostStats;
     const totalMiB = Math.round((j.mem.total || 0) / 1024);
     const freeMiB = Math.round((j.mem.free || 0) / 1024);
-    const usedMiB = Math.max(0, totalMiB - freeMiB);
+    // Like `free`: cache/buffers is reclaimable, not real usage.
+    const cacheMiB = Math.round(((j.mem.buffers || 0) + (j.mem.cached || 0)) / 1024);
+    const usedMiB = Math.max(0, totalMiB - freeMiB - cacheMiB);
     const pct = totalMiB ? (usedMiB / totalMiB) * 100 : 0;
     const cpu = j.cpuPct || 0;
     const cores = String((j.info && (j.info.CPU || j.info["CPU(s)"])) || "?");
@@ -134,7 +136,11 @@ export async function paintHost(): Promise<void> {
       bar(t("hv_cpu") + " · " + esc(cores) + " " + t("hv_cores"), cpu.toFixed(1) + " %", cpu) +
       bar(
         t("hv_mem"),
-        (usedMiB / 1024).toFixed(1) + " / " + (totalMiB / 1024).toFixed(1) + " GiB",
+        (usedMiB / 1024).toFixed(1) +
+          " / " +
+          (totalMiB / 1024).toFixed(1) +
+          " GiB" +
+          (cacheMiB > 0 ? " <small>(+" + (cacheMiB / 1024).toFixed(1) + " cache)</small>" : ""),
         pct
       );
     if (j.pool) {
