@@ -251,6 +251,11 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
       const rel = decodeURIComponent(p.slice("/console/".length));
       if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return bad("invalid path", 400);
+      // noVNC >= 1.5 requests these files if they exist, warning otherwise:
+      // we reply {} to avoid 404 noise (no forced setting).
+      if (rel === "defaults.json" || rel === "mandatory.json") {
+        return new Response("{}", { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" } });
+      }
       const ext = rel.slice(rel.lastIndexOf("."));
       const f = Bun.file(NOVNC_DIR + "/" + rel);
       if (!(await f.exists())) return bad("not found", 404);
@@ -548,8 +553,14 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             const base = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
             const u = new URL(base);
             const port = u.port || (u.protocol === "https:" ? "443" : "80");
+            const enc = u.protocol === "https:" ? "true" : "false";
+            // noVNC does NOT pass the page's query to the WS handshake: the token
+            // travels INSIDE the `path` param (standard URL resolution → /websockify?token=…).
+            // The custom SPICE console.html reads its own separate ?token=.
             const page = g.type === "vnc" ? "/console/vnc.html" : "/spice/console.html";
-            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=websockify&token=${token}&encrypt=${u.protocol === "https:" ? "true" : "false"}&autoconnect=true&reconnect=true`;
+            const pathQ = g.type === "vnc" ? `websockify?token=${token}` : "websockify";
+            const tokQ = g.type === "vnc" ? "" : `&token=${token}`;
+            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=${pathQ}${tokQ}&encrypt=${enc}&autoconnect=true&reconnect=true`;
             return Response.json({ ok: true, url: urlOut, client: g.type, expiresIn: Math.round(CONSOLE_TOKEN_TTL_MS / 1000) });
           }
 

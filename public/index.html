@@ -48,7 +48,7 @@ h1 .ic,h2 .ic{width:18px;height:18px}
 .btn-icon{width:36px;padding:0}
 /* cards / fields */
 .card{background:var(--card);border:1px solid var(--border-soft);border-radius:14px;box-shadow:var(--shadow)}
-.card-h{padding:22px 22px 0} .card-c{padding:14px 22px} .card-f{padding:0 22px 20px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card-h{padding:20px 20px 0} .card-c{padding:16px 20px} .card-f{padding:16px 20px 20px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .card-t{margin:0;font-size:15.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
 .card-t .ic{color:var(--mut)}
 .card-d{margin:5px 0 0;font-size:13px;color:var(--mut)}
@@ -158,18 +158,22 @@ table.tbl tr:hover td{background:var(--hover)}
 .dhead .grow{flex:1;min-width:200px}
 .dhead h2{margin:0;font-size:21px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
 .dhead h2 .ic{color:var(--mut);width:22px;height:22px}
-.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:640px){.charts{grid-template-columns:1fr}}
-.chart{border:1px solid var(--border-soft);border-radius:10px;padding:13px 15px 9px;background:var(--bg2)}
+.charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.chart{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px 10px;background:var(--bg2);
+  display:flex;flex-direction:column;min-width:0}
 .chart .chead{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}
-.chart .cval{font-size:21px;font-weight:650;letter-spacing:-.01em;margin:1px 0 4px}
+.chart .cval{font-size:22px;font-weight:650;letter-spacing:-.01em;margin:3px 0 6px;min-height:31px}
 .chart .cval small{font-size:11.5px;color:var(--faint);font-weight:500}
-.chart svg{display:block;width:100%;height:118px}
-.chart .xlab{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:1px}
-.legend{display:flex;gap:12px;font-size:11.5px;color:var(--mut);margin-top:3px}
+.chart .cbody svg{display:block;width:100%;height:140px}
+.chart .xlab{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:2px}
+.chart .cfoot{margin-top:6px;min-height:20px;display:flex;align-items:center}
+.legend{display:flex;gap:12px;font-size:11.5px;color:var(--mut)}
 .dotk{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
-.cfgrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);flex-wrap:wrap}
-.cfgrow .inp{height:30px;width:76px;padding:0 8px;font-size:12.5px}
+.cfg-field{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--border-soft)}
+.cfg-field:first-of-type{border-top:0}
+.cfg-field>span{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:8px}
+.cfg-field .inp{height:36px}
+.dangerzone{margin-top:14px;padding-top:14px;border-top:1px solid var(--border-soft)}
 .snaprow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border-soft);font-size:13px}
 .snaprow:first-of-type{border-top:0}
 /* ISO + upload */
@@ -642,7 +646,7 @@ function smoothPath(pts){
 }
 function chartSVG(id, series, o){
   o=o||{};
-  var W=380, H=132, L=40, R=10, T=8, B=20, HN=(o.window||HIST_N)-1;
+  var W=380, H=152, L=44, R=10, T=10, B=20, HN=(o.window||HIST_N)-1;
   var max=o.max||0;
   series.forEach(function(s){ s.values.forEach(function(v){ if(v>max) max=v; }); });
   if(max<=0) max=1;
@@ -653,18 +657,24 @@ function chartSVG(id, series, o){
   var out='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img">';
   out+='<defs>';
   series.forEach(function(s,k){ out+='<linearGradient id="gg-'+id+'-'+k+'" x1="0" y1="0" x2="0" y2="1">'
-    +'<stop offset="0" stop-color="'+s.color+'" stop-opacity="0.35"/><stop offset="1" stop-color="'+s.color+'" stop-opacity="0.02"/></linearGradient>'; });
+    +'<stop offset="0" stop-color="'+s.color+'" stop-opacity="0.45"/><stop offset="1" stop-color="'+s.color+'" stop-opacity="0.03"/></linearGradient>'; });
   out+='</defs>';
-  [1,0.5,0].forEach(function(f){
+  [1,0.66,0.33,0].forEach(function(f){
     var y=(T+ih*f).toFixed(1);
     out+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" style="stroke:var(--grid)" stroke-width="1"/>';
-    out+='<text x="'+(L-5)+'" y="'+(+y+3).toFixed(1)+'" text-anchor="end" font-size="9" style="fill:var(--faint)">'+esc(fmt(max*(1-f)))+'</text>';
+    out+='<text x="'+(L-6)+'" y="'+(+y+3.5).toFixed(1)+'" text-anchor="end" font-size="10" style="fill:var(--faint)">'+esc(fmt(max*(1-f)))+'</text>';
+  });
+  (o.lines||[]).forEach(function(ln){
+    if(ln.v<=0||ln.v>=max) return;
+    var y=Y(ln.v).toFixed(1);
+    out+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="'+ln.color+'" stroke-width="1" stroke-dasharray="4 3" opacity="0.8"/>';
+    out+='<text x="'+(W-R-3)+'" y="'+(+y-4).toFixed(1)+'" text-anchor="end" font-size="9" fill="'+ln.color+'">'+esc(ln.label)+'</text>';
   });
   var n=series[0].values.length;
   if(n>=2){
     var t1=o.secsPerPt?fmtDur((n-1)*o.secsPerPt):'';
-    out+='<text x="'+L+'" y="'+(H-5)+'" font-size="9" style="fill:var(--faint)">-'+t1+'</text>';
-    out+='<text x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end" font-size="9" style="fill:var(--faint)">now</text>';
+    out+='<text x="'+L+'" y="'+(H-5)+'" font-size="10" style="fill:var(--faint)">-'+t1+'</text>';
+    out+='<text x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end" font-size="10" style="fill:var(--faint)">now</text>';
   }
   series.forEach(function(s,k){
     if(s.values.length<2) return;
@@ -672,10 +682,11 @@ function chartSVG(id, series, o){
     var d=smoothPath(pts);
     var last=pts[pts.length-1];
     out+='<path d="'+d+'L'+last[0].toFixed(1)+' '+(T+ih)+' L'+pts[0][0].toFixed(1)+' '+(T+ih)+' Z" fill="url(#gg-'+id+'-'+k+')" stroke="none"/>';
-    out+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
-    out+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="3" fill="'+s.color+'"><title>'+esc(s.label+': '+fmt(s.values[s.values.length-1]))+'</title></circle>';
+    out+='<path d="'+d+'" fill="none" stroke="'+s.color+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+    out+='<circle cx="'+last[0].toFixed(1)+'" cy="'+last[1].toFixed(1)+'" r="3.5" fill="'+s.color+'" stroke="var(--bg)" stroke-width="1.5"><title>'+esc(s.label+': '+fmt(s.values[s.values.length-1]))+'</title></circle>';
   });
-  if(n<2) out+='<text x="'+((W+L-R)/2)+'" y="'+(T+ih/2)+'" text-anchor="middle" font-size="11" style="fill:var(--faint)">waiting for data…</text>';
+  if(n<2) out+='<circle cx="'+((W+L-R)/2)+'" cy="'+(T+ih/2-8)+'" r="9" fill="none" style="stroke:var(--faint)" stroke-width="1.5" stroke-dasharray="3 3"/>'
+    +'<text x="'+((W+L-R)/2)+'" y="'+(T+ih/2+14)+'" text-anchor="middle" font-size="11" style="fill:var(--faint)">waiting for data…</text>';
   return out+'</svg>';
 }
 function pushHist(a,v){ a.push(v); if(a.length>HIST_N) a.shift(); }
@@ -1068,12 +1079,12 @@ function paintDetail(){
   $('#view-inner').innerHTML = '<div id="d-top">'+vmHead(v)+'</div>'
   + '<div class="cols2" style="margin-top:16px"><div class="card"><div class="card-h"><h2 class="card-t">'+ic('activity')+'Live metrics <span style="color:var(--faint);font-weight:400;font-size:12px">· real-time socket</span></h2></div>'
   + '<div class="card-c"><div class="charts">'
-  + '<div class="chart"><div class="chead">'+ic('activity')+'CPU</div><div class="cval" id="d-cpu-v">–</div><div id="d-cpu-g"></div></div>'
-  + '<div class="chart"><div class="chead">'+ic('memory-stick')+'Memory</div><div class="cval" id="d-mem-v">–</div><div id="d-mem-g"></div></div>'
-  + '<div class="chart"><div class="chead">'+ic('globe')+'Network</div><div class="cval" id="d-net-v">–</div><div id="d-net-g"></div>'
-  + '<div class="legend"><span><span class="dotk" style="background:#6ee7b7"></span>rx</span><span><span class="dotk" style="background:#7dd3fc"></span>tx</span></div></div>'
-  + '<div class="chart"><div class="chead">'+ic('hard-drive')+'Disk</div><div class="cval" id="d-disk-v">–</div><div id="d-disk-g"></div>'
-  + '<div class="legend"><span><span class="dotk" style="background:#6ee7b7"></span>read</span><span><span class="dotk" style="background:#7dd3fc"></span>write</span></div></div>'
+  + '<div class="chart"><div class="chead">'+ic('activity')+'CPU</div><div class="cval" id="d-cpu-v">–</div><div class="cbody" id="d-cpu-g"></div><div class="cfoot"></div></div>'
+  + '<div class="chart"><div class="chead">'+ic('memory-stick')+'Memory</div><div class="cval" id="d-mem-v">–</div><div class="cbody" id="d-mem-g"></div><div class="cfoot"></div></div>'
+  + '<div class="chart"><div class="chead">'+ic('globe')+'Network</div><div class="cval" id="d-net-v">–</div><div class="cbody" id="d-net-g"></div>'
+  + '<div class="cfoot legend"><span><span class="dotk" style="background:#6ee7b7"></span>rx <b id="d-rx-v">–</b></span><span><span class="dotk" style="background:#7dd3fc"></span>tx <b id="d-tx-v">–</b></span></div></div>'
+  + '<div class="chart"><div class="chead">'+ic('hard-drive')+'Disk</div><div class="cval" id="d-disk-v">–</div><div class="cbody" id="d-disk-g"></div>'
+  + '<div class="cfoot legend"><span><span class="dotk" style="background:#6ee7b7"></span>read <b id="d-rd-v">–</b></span><span><span class="dotk" style="background:#7dd3fc"></span>write <b id="d-wr-v">–</b></span></div></div>'
   + '</div></div></div>'
   + '<div style="display:grid;gap:14px;align-content:start">'
   + '<div class="card"><div class="card-h"><h2 class="card-t">'+ic('camera')+'Snapshots</h2>'
@@ -1172,20 +1183,25 @@ function ingestSample(d){
   pushHist(D.h.rd, lr.rd/1024); pushHist(D.h.wr, lr.wr/1024);
   if(!DETAIL||DETAIL.name!==D.name||!$('#d-cpu-v')) return;
   $('#d-cpu-v').innerHTML=(cpuPct===null?'–':cpuPct.toFixed(1)+' <small>% · '+s.vcpus+' vCPU</small>');
-  $('#d-cpu-g').innerHTML=chartSVG('cpu',[{values:D.h.cpu,color:'#6ee7b7',label:'CPU'}],{max:100,fmt:function(v){return v.toFixed(0)+' %';},secsPerPt:2});
+  $('#d-cpu-g').innerHTML=chartSVG('cpu',[{values:D.h.cpu,color:'#6ee7b7',label:'CPU'}],{max:100,fmt:function(v){return v.toFixed(0)+' %';},secsPerPt:2,lines:[{v:80,color:'#fcd34d',label:'80 %'}]});
   $('#d-mem-v').innerHTML=memMiB+' <small>/ '+memMaxMiB+' MiB</small>';
-  $('#d-mem-g').innerHTML=chartSVG('mem',[{values:D.h.mem,color:'#7dd3fc',label:'RAM'}],{max:memMaxMiB,fmt:function(v){return Math.round(v)+' M';},secsPerPt:2});
+  $('#d-mem-g').innerHTML=chartSVG('mem',[{values:D.h.mem,color:'#7dd3fc',label:'RAM'}],{max:memMaxMiB,fmt:function(v){return Math.round(v)+' M';},secsPerPt:2,lines:[{v:memMaxMiB,color:'#7dd3fc',label:'max'}]});
   var nt=(D.h.rx[D.h.rx.length-1]||0)+(D.h.tx[D.h.tx.length-1]||0);
   $('#d-net-v').innerHTML=fmtRate(nt*1000/8*8/1000, true);
   $('#d-net-g').innerHTML=chartSVG('net',[{values:D.h.rx,color:'#6ee7b7',label:'rx'},{values:D.h.tx,color:'#7dd3fc',label:'tx'}],{fmt:function(v){return fmtRate(v,true);},secsPerPt:2});
+  setTxt('#d-rx-v', fmtRate(D.h.rx[D.h.rx.length-1]||0, true));
+  setTxt('#d-tx-v', fmtRate(D.h.tx[D.h.tx.length-1]||0, true));
   var dk=(D.h.rd[D.h.rd.length-1]||0)+(D.h.wr[D.h.wr.length-1]||0);
   $('#d-disk-v').innerHTML=fmtRate(dk,false);
   $('#d-disk-g').innerHTML=chartSVG('disk',[{values:D.h.rd,color:'#6ee7b7',label:'read'},{values:D.h.wr,color:'#7dd3fc',label:'write'}],{fmt:function(v){return fmtRate(v,false);},secsPerPt:2});
+  setTxt('#d-rd-v', fmtRate(D.h.rd[D.h.rd.length-1]||0, false));
+  setTxt('#d-wr-v', fmtRate(D.h.wr[D.h.wr.length-1]||0, false));
 }
 function fmtRate(v, bits){
   if(bits){ if(v>=1000) return (v/1000).toFixed(1)+' <small>Mbit/s</small>'; return v.toFixed(0)+' <small>kbit/s</small>'; }
   if(v>=1024) return (v/1024).toFixed(1)+' <small>Mo/s</small>'; return v.toFixed(0)+' <small>Ko/s</small>';
 }
+function setTxt(sel, html){ var el=$(sel); if(el) el.innerHTML=html; }
 /* ----- roadmap ----- */
 var ROADMAP=[
   {s:'done',t:'Complete panel',d:'Sidebar, router, dashboard, creation wizard, ISO library, ⌘K palette, activity log.'},
