@@ -1,4 +1,4 @@
-import { $, ic, input } from "./utils.js";
+import { ic, input } from "./utils.js";
 import { api } from "./api.js";
 import { t } from "./i18n/index.js";
 import { route } from "./router.js";
@@ -74,9 +74,11 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
     input("key").value = "";
     if (totpInput) totpInput.value = "";
     if (totpRow) totpRow.style.display = "none";
-    const er = $("login-err");
-    er.classList.remove("show");
-    er.innerHTML = "";
+    const er = document.getElementById("login-err");
+    if (er) {
+      er.classList.remove("show");
+      er.innerHTML = "";
+    }
     enterApp();
   } catch (err) {
     loginFail(err instanceof Error ? err.message : String(err));
@@ -104,8 +106,17 @@ export function changeKey(): void {
 }
 
 export function enterApp(): void {
-  $("#login").style.display = "none";
-  $("#app").style.display = "block";
+  const login = document.getElementById("login");
+  const app = document.getElementById("app");
+  if (!login || !app) {
+    showFatal(
+      "The interface files are mixed (old cache). Clear the browser cache (Ctrl+Shift+R) then reload.",
+      "Interface files are mismatched (stale cache). Clear the browser cache (Ctrl+Shift+R), then reload."
+    );
+    return;
+  }
+  login.style.display = "none";
+  app.style.display = "block";
   document.title = "VM Manager";
   if (!location.hash) {
     location.hash = "#/dashboard";
