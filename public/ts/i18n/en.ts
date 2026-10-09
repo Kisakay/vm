@@ -100,6 +100,7 @@ export const en: Dict = {
   msg_console_open2: "— opening…",
   msg_create_fail: "Creation failed",
   msg_del_fail: "Delete failed",
+  msg_del_disk_kept: "disk possibly kept - check the pool",
   msg_deleted: "machine(s) deleted",
   msg_err: "Error",
   msg_invalid_name: "a-z, 0-9, _ - .",

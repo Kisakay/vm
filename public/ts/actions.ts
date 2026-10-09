@@ -93,7 +93,11 @@ export async function confirmDelete(): Promise<void> {
   let ko = 0;
   for (const n of DEL_TARGETS) {
     try {
-      await api("/api/vms/" + encodeURIComponent(n) + "?deleteStorage=true", { method: "DELETE" });
+      const j = (await api("/api/vms/" + encodeURIComponent(n) + "?deleteStorage=true", { method: "DELETE" })) as {
+        message?: string;
+        warnings?: string[];
+      };
+      if (j.warnings?.length) toast("⚠ " + n, t("msg_del_disk_kept") + " : " + j.warnings.join(" ; "), false);
       ok++;
     } catch (e) {
       ko++;

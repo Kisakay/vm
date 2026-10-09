@@ -2098,7 +2098,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             try {
               unassignVm(name);
             } catch {}
-            return Response.json({ ok: warnings.length === 0, message: `VM '${name}' deleted`, warnings });
+            return Response.json({ ok: true, message: `VM '${name}' deleted`, warnings });
           }
         }
 
