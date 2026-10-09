@@ -46,6 +46,24 @@ table.tbl tr:hover td{background:var(--hover)}
 .sliderow{display:grid;grid-template-columns:130px 1fr 90px;gap:12px;align-items:center;padding:8px 0}
 .sliderow output{font-family:ui-monospace,monospace;font-size:13px;text-align:right}
 .recap{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px;display:grid;gap:6px;background:var(--bg2)}
+.owner-list{display:grid;gap:8px}
+.owner-search{position:relative}
+.owner-search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
+.owner-search .inp{padding-left:32px}
+.owner-opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:none;color:var(--txt);cursor:pointer;font-size:13.5px}
+.owner-opt:hover{border-color:var(--mut)}
+.owner-opt.on{border-color:var(--primary);background:var(--hover)}
+.owner-opt:focus-visible{outline:2px solid var(--mut);outline-offset:1px}
+.owner-av{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:14px;color:#fff;background:var(--av,#6366f1)}
+.owner-meta{flex:1;min-width:0;display:grid}
+.owner-meta b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.owner-meta small{color:var(--faint);font-size:11.5px}
+.owner-check{width:20px;height:20px;flex:none;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;color:transparent}
+.owner-check .ic{width:12px;height:12px}
+.owner-opt.on .owner-check{background:var(--primary);border-color:var(--primary);color:var(--primary-txt)}
+.owner-quota{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:10px}
+.owner-quota .inp{width:110px}
+.owner-quota.off{opacity:.45}
 .backlink{display:inline-flex;align-items:center;gap:7px;color:var(--mut);background:none;border:0;cursor:pointer;font-size:13px;padding:4px 0}
 .backlink:hover{color:var(--txt)}
 .dhead{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}

@@ -175,26 +175,42 @@ function paintWizard(): void {
       (WZ.users.length
         ? '<div><label class="lbl">' +
           t("w_owner") +
-          '</label><div style="display:flex;gap:8px;flex-wrap:wrap">' +
-          '<select id="w-owner" class="inp mono" style="flex:1;min-width:180px">' +
-          '<option value="">' +
-          t("w_owner_none") +
-          "</option>" +
-          WZ.users
-            .map((u) => '<option value="' + esc(u.id) + '"' + (WZ && WZ.owner === u.id ? " selected" : "") + ">" + esc(u.email) + "</option>")
-            .join("") +
-          "</select>" +
-          '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="' +
+          "</label>" +
+          (WZ.users.length > 5
+            ? '<div class="owner-search" style="margin-bottom:8px">' +
+              ic("search") +
+              '<input id="w-owner-q" class="inp" placeholder="' +
+              t("w_owner_search") +
+              '" autocomplete="off"></div>'
+            : "") +
+          '<div class="owner-list" id="w-owner-list" role="radiogroup" aria-label="' +
+          t("w_owner") +
+          '">' +
+          ownerOpt("", t("w_owner_none"), t("w_owner_none_sub"), !WZ?.owner) +
+          WZ.users.map((u) => ownerOpt(u.id, u.email, u.email, WZ?.owner === u.id)).join("") +
+          "</div>" +
+          '<div class="owner-quota' +
+          (WZ.owner ? "" : " off") +
+          '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
           t("w_quota") +
-          '" title="' +
+          "</label>" +
+          '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
           t("w_quota_hint") +
           '" value="' +
           esc(WZ.quota) +
-          '" style="width:110px"></div>' +
-          '<p class="card-d">' +
+          '"' +
+          (WZ.owner ? "" : " disabled") +
+          "></div>" +
+          '<p class="card-d" style="margin:8px 0 0">' +
           t("w_owner_hint") +
-          "</p></div>"
-        : "") +
+          "</p></div></div>"
+        : '<div><label class="lbl">' +
+          t("w_owner") +
+          '</label><p class="card-d">' +
+          t("w_owner_nousers") +
+          ' <a href="#/users">' +
+          t("w_owner_create") +
+          "</a></p></div>") +
       '<div class="recap" style="margin-top:10px">' +
       '<div><b class="mono">' +
       esc(WZ.name) +
@@ -209,7 +225,9 @@ function paintWizard(): void {
       " " +
       memU().disk +
       (WZ.pool ? " · " + esc(WZ.pool) : "") +
+      '<span id="w-recap-owner">' +
       (WZ.owner ? " · → " + esc(WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "") +
+      "</span>" +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
       esc(WZ.iso) +
@@ -309,8 +327,30 @@ function paintWizard(): void {
     document.getElementById("w-pool")?.addEventListener("change", (e) => {
       if (WZ) WZ.pool = (e.target as HTMLSelectElement).value;
     });
-    document.getElementById("w-owner")?.addEventListener("change", (e) => {
-      if (WZ) WZ.owner = (e.target as HTMLSelectElement).value;
+    document.querySelectorAll("#w-owner-list .owner-opt").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (!WZ) return;
+        WZ.owner = b.getAttribute("data-oid") || "";
+        // Targeted re-render: radio states + quota + summary, without losing the rest.
+        document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
+          const on = o.getAttribute("data-oid") === WZ?.owner || (!WZ?.owner && o.getAttribute("data-oid") === "");
+          o.classList.toggle("on", !!on);
+          o.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        const qr = document.getElementById("w-quota-row");
+        const qi = document.getElementById("w-quota") as HTMLInputElement | null;
+        if (qr) qr.classList.toggle("off", !WZ.owner);
+        if (qi) qi.disabled = !WZ.owner;
+        paintRecapOwner();
+      });
+    });
+    document.getElementById("w-owner-q")?.addEventListener("input", (e) => {
+      // Live filtering without re-render (keeps focus in the field).
+      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
+        const txt = (o.textContent || "").toLowerCase();
+        (o as HTMLElement).style.display = !q || txt.includes(q) ? "" : "none";
+      });
     });
     document.getElementById("w-quota")?.addEventListener("input", (e) => {
       if (WZ) WZ.quota = (e.target as HTMLInputElement).value;
@@ -319,9 +359,50 @@ function paintWizard(): void {
   }
 }
 
+/** Updates the assignment note in the summary (without a full re-render). */
+function paintRecapOwner(): void {
+  const el = document.getElementById("w-recap-owner");
+  if (!el || !WZ) return;
+  el.textContent = WZ.owner ? " · → " + (WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "";
+}
+
 function shortIsoName(p: string): string {
   const i = p.lastIndexOf("/");
   return i === -1 ? p : p.slice(i + 1);
+}
+
+/** Stable avatar color per email (HSL hue derived from a simple hash). */
+function avatarColor(email: string): string {
+  let h = 0;
+  for (let i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0;
+  return "hsl(" + (h % 360) + " 55% 45%)";
+}
+
+/** One option of the account selector (accessible custom radio). */
+function ownerOpt(id: string, label: string, sub: string, on: boolean): string {
+  const initial = (label.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+  return (
+    '<button type="button" role="radio" aria-checked="' +
+    (on ? "true" : "false") +
+    '" class="owner-opt' +
+    (on ? " on" : "") +
+    '" data-oid="' +
+    esc(id) +
+    '">' +
+    '<span class="owner-av" style="--av:' +
+    avatarColor(label || "admin") +
+    '">' +
+    esc(initial) +
+    "</span>" +
+    '<span class="owner-meta"><b>' +
+    esc(label) +
+    "</b><small>" +
+    esc(sub) +
+    "</small></span>" +
+    '<span class="owner-check">' +
+    ic("check") +
+    "</span></button>"
+  );
 }
 
 function sliderRow(id: string, lbl: string, icon: string, min: number, max: number, step: number, val: number, unit: string): string {
@@ -367,7 +448,17 @@ async function doCreate(): Promise<void> {
     btn.textContent = t("w_creating");
   }
   try {
-    const quota = WZ.quota.trim() === "" ? undefined : Number(WZ.quota);
+    // Quota only if an account is assigned (the backend ignores it otherwise).
+    const quotaRaw = WZ.owner ? WZ.quota.trim() : "";
+    const quota = quotaRaw === "" ? undefined : Number(quotaRaw);
+    if (quota !== undefined && (!Number.isInteger(quota) || quota < 0 || quota > 100)) {
+      toast(t("w_quota"), t("w_quota_hint"), false);
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = ic("check") + t("w_go");
+      }
+      return;
+    }
     const j = (await api("/api/vms", {
       method: "POST",
       body: JSON.stringify({

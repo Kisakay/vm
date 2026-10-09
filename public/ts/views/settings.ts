@@ -59,6 +59,19 @@ export function vSettings(): void {
       ic("trash-2") +
       t("set_clear_btn") +
       "</button></div>" +
+      (ROLE === "admin"
+        ? '<div class="setrow"><div class="grow"><b>' +
+          t("set_smtp") +
+          "</b><p>" +
+          t("set_smtp_d") +
+          '</p><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+          '<input id="smtp-to" class="inp mono" type="email" placeholder="test@example.com" style="flex:1;min-width:200px">' +
+          '<button class="btn btn-outline btn-sm" id="smtp-go">' +
+          ic("send") +
+          t("set_smtp_go") +
+          "</button></div>" +
+          '<div id="smtp-res" style="margin-top:8px"></div></div></div>'
+        : "") +
       "</div></div>" +
       (ROLE === "user" ? accountCard() : "") +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
@@ -82,6 +95,35 @@ export function vSettings(): void {
       /* storage unavailable */
     }
     toast(t("msg_cleared"));
+  });
+  document.getElementById("smtp-go")?.addEventListener("click", async () => {
+    const toEl = document.getElementById("smtp-to") as HTMLInputElement | null;
+    const res = document.getElementById("smtp-res");
+    const btn = document.getElementById("smtp-go") as HTMLButtonElement | null;
+    if (!toEl || !res) return;
+    const to = toEl.value.trim().toLowerCase();
+    if (!to) {
+      res.innerHTML = '<span class="badge">' + t("set_smtp_empty") + "</span>";
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "…";
+    }
+    res.innerHTML = '<span class="badge">' + t("set_smtp_sending") + "</span>";
+    try {
+      await api("/api/smtp-test", { method: "POST", body: JSON.stringify({ to }) });
+      res.innerHTML = '<span class="badge badge-ok">' + ic("check") + t("set_smtp_ok") + "</span>";
+      toast(t("set_smtp_ok"), to);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      res.innerHTML = '<span class="badge" style="border-color:var(--danger-bd);color:var(--danger-txt)">' + ic("x") + esc(msg) + "</span>";
+      toast(t("set_smtp_fail"), msg, false);
+    }
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = ic("send") + t("set_smtp_go");
+    }
   });
   const l = lang();
   if (fr) {
