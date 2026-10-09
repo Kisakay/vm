@@ -1,9 +1,64 @@
 import { ic, esc } from "../utils.js";
 import { ISO_CACHE } from "../store.js";
-import { fetchISOs } from "../api.js";
+import { getBearer } from "../store.js";
+import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
 import { t, fmtB } from "../i18n/index.js";
 import { go } from "../nav.js";
+import type { IsoDownload } from "../types.js";
+
+export interface OfficialIso {
+  slug: string;
+  name: string;
+  file: string;
+  url: string | null;
+  site?: string;
+}
+
+/** Official catalogue (stable URLs when possible; -latest > pinned version). */
+export const OFFICIAL: OfficialIso[] = [
+  { slug: "debian", name: "Debian 13", file: "debian-13.7.0-amd64-netinst.iso", url: "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso" },
+  { slug: "ubuntu", name: "Ubuntu 24.04 LTS", file: "ubuntu-24.04.5-live-server-amd64.iso", url: "https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso" },
+  { slug: "rockylinux", name: "Rocky Linux 9", file: "Rocky-9-latest-x86_64-minimal.iso", url: "https://download.rockylinux.org/pub/rocky/9/isos/x86_64/Rocky-9-latest-x86_64-minimal.iso" },
+  { slug: "almalinux", name: "AlmaLinux 9", file: "AlmaLinux-9-latest-x86_64-minimal.iso", url: "https://repo.almalinux.org/almalinux/9/isos/x86_64/AlmaLinux-9-latest-x86_64-minimal.iso" },
+  { slug: "fedora", name: "Fedora Server 41", file: "Fedora-Server-netinst-x86_64-41-1.4.iso", url: "https://download.fedoraproject.org/pub/fedora/linux/releases/41/Server/x86_64/iso/Fedora-Server-netinst-x86_64-41-1.4.iso" },
+  { slug: "archlinux", name: "Arch Linux", file: "archlinux-x86_64.iso", url: "https://geo.mirror.pkgbuild.com/iso/latest/archlinux-x86_64.iso" },
+  { slug: "centos", name: "CentOS Stream 9", file: "CentOS-Stream-9-latest-x86_64-dvd1.iso", url: null, site: "https://www.centos.org/download/" },
+  { slug: "windows", name: "Windows 11", file: "", url: null, site: "https://www.microsoft.com/software-download/windows11" },
+  { slug: "windows", name: "Windows 10", file: "", url: null, site: "https://www.microsoft.com/software-download/windows10" },
+];
+
+const BRAND_COLORS: Record<string, string> = {
+  debian: "#A81D33",
+  ubuntu: "#E95420",
+  rockylinux: "#10B981",
+  almalinux: "#FF6400",
+  fedora: "#51A2DA",
+  archlinux: "#1793D1",
+  centos: "#932279",
+  windows: "#0078D4",
+  nixos: "#7EBAE4",
+};
+
+export function brandTile(slug: string | null, size = 40): string {
+  if (!slug || !(slug in BRAND_COLORS)) {
+    return '<div class="tile" style="width:' + size + 'px;height:' + size + 'px">' + ic("disc-3") + "</div>";
+  }
+  const c = BRAND_COLORS[slug];
+  return (
+    '<div class="tile" style="width:' +
+    size +
+    "px;height:" +
+    size +
+    "px;background:" +
+    c +
+    '22;color:' +
+    c +
+    '"><svg class="ic ic-fill" style="width:20px;height:20px"><use href="#b-' +
+    slug +
+    '"/></svg></div>'
+  );
+}
 
 let UPL_XHR: XMLHttpRequest | null = null;
 
@@ -33,6 +88,13 @@ export async function vIsos(): Promise<void> {
       '<br><span class="mono">ssh -L 13501:localhost:13501 user@server</span> → <span class="mono">http://localhost:13501</span></span></div>' +
       "</div></div>" +
       '<div class="toolbar"><h2 class="card-t" style="font-size:15px">' +
+      ic("rocket") +
+      t("cat_title") +
+      '</h2><span style="flex:1"></span><span class="card-d">' +
+      t("cat_hint") +
+      "</span></div>" +
+      '<div class="grid" id="cat-list" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))"></div>' +
+      '<div class="toolbar"><h2 class="card-t" style="font-size:15px">' +
       ic("disc-3") +
       t("iso_lib") +
       '</h2><span style="flex:1"></span>' +
@@ -40,9 +102,9 @@ export async function vIsos(): Promise<void> {
       ic("refresh-cw") +
       t("iso_rescan") +
       "</button></div>" +
-      '<div class="card"><div class="card-c" id="iso-list" style="display:grid;gap:4px;padding-top:18px">' +
+      '<div class="grid" id="iso-list" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' +
       t("msg_load") +
-      "</div></div>"
+      "</div>"
   );
   const dz = document.getElementById("drop");
   const fi = document.getElementById("up-file") as HTMLInputElement | null;
@@ -71,7 +133,9 @@ export async function vIsos(): Promise<void> {
     if (f) uploadIso(f);
   });
   document.getElementById("iso-rescan")?.addEventListener("click", refreshIsosView);
+  paintCatalogue();
   await refreshIsosView();
+  void pollDownloads();
 }
 
 export function uploadIso(file: File): void {
@@ -102,8 +166,7 @@ export function uploadIso(file: File): void {
   const xhr = new XMLHttpRequest();
   UPL_XHR = xhr;
   xhr.open("POST", "/api/isos/upload");
-  const key = sessionStorage.getItem("vm_key") || "";
-  xhr.setRequestHeader("Authorization", "Bearer " + key);
+  xhr.setRequestHeader("Authorization", "Bearer " + getBearer());
   xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = (e) => {
@@ -153,34 +216,169 @@ export function uploadIso(file: File): void {
   xhr.send(file);
 }
 
+function paintCatalogue(): void {
+  const box = document.getElementById("cat-list");
+  if (!box) return;
+  box.innerHTML = OFFICIAL.map((o, i) => {
+    const done = o.file && [...ISO_CACHE].some((f) => f.path.endsWith("/" + o.file));
+    const action = !o.url
+      ? '<a class="btn btn-outline btn-sm" href="' +
+        o.site +
+        '" target="_blank" rel="noopener">' +
+        ic("globe") +
+        t("cat_site") +
+        "</a>"
+      : done
+        ? '<span class="badge badge-ok">' + ic("check") + t("cat_here") + "</span>"
+        : '<button class="btn btn-outline btn-sm needs-admin" data-dl="' +
+          i +
+          '">' +
+          ic("download") +
+          t("cat_dl") +
+          "</button>";
+    return (
+      '<div class="card"><div class="card-c" style="display:flex;gap:12px;align-items:center">' +
+      brandTile(o.slug, 44) +
+      '<div style="flex:1;min-width:0"><b style="font-size:13.5px">' +
+      esc(o.name) +
+      "</b>" +
+      (o.file ? '<div class="mono" style="font-size:11px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(o.file) + "</div>" : "") +
+      "</div>" +
+      action +
+      "</div>" +
+      '<div class="card-f" style="padding-top:0" id="dl-' +
+      i +
+      '" hidden></div></div>'
+    );
+  }).join("");
+  box.querySelectorAll("[data-dl]").forEach((b) => {
+    b.addEventListener("click", () => startFetch(Number(b.getAttribute("data-dl"))));
+  });
+  void pollDownloads();
+}
+
+async function startFetch(i: number): Promise<void> {
+  const o = OFFICIAL[i];
+  if (!o || !o.url) return;
+  try {
+    await api("/api/isos/fetch", {
+      method: "POST",
+      body: JSON.stringify({ url: o.url, filename: o.file }),
+    });
+    toast(t("cat_started"), o.file);
+    logA("fetch ISO " + o.file);
+    void pollDownloads();
+  } catch (e) {
+    toast(t("cat_fail"), e instanceof Error ? e.message : String(e), false);
+  }
+}
+
+let dlPoll: number | null = null;
+
+async function pollDownloads(): Promise<void> {
+  let list: IsoDownload[] = [];
+  try {
+    const j = (await api("/api/isos/downloads")) as { downloads: IsoDownload[] };
+    list = j.downloads || [];
+  } catch {
+    return; // endpoint missing (old backend): silent
+  }
+  renderDownloads(list);
+  const active = list.filter((d) => !d.done);
+  if (active.length && dlPoll === null) {
+    dlPoll = window.setInterval(() => {
+      if (document.hidden) return;
+      if (!document.getElementById("cat-list")) {
+        if (dlPoll !== null) clearInterval(dlPoll);
+        dlPoll = null;
+        return;
+      }
+      void pollDownloads();
+    }, 2000);
+  }
+  if (!active.length && dlPoll !== null) {
+    clearInterval(dlPoll);
+    dlPoll = null;
+  }
+  const fresh = list.filter((d) => d.done && d.ok && !(d as { seen?: boolean }).seen);
+  if (fresh.length) {
+    fresh.forEach((d) => ((d as { seen?: boolean }).seen = true));
+    toast(t("iso_done"), fresh.map((d) => d.name).join(", "));
+    refreshIsosView();
+  }
+}
+
+function renderDownloads(list: IsoDownload[]): void {
+  const box = document.getElementById("cat-list");
+  if (!box) return;
+  const old = document.getElementById("dl-active");
+  if (old) old.remove();
+  const vis = list.filter((x) => !x.done || Date.now() - x.started < 120000);
+  if (!vis.length) return;
+  const card = document.createElement("div");
+  card.className = "card";
+  card.id = "dl-active";
+  card.innerHTML =
+    '<div class="card-c" style="display:grid;gap:10px">' +
+    vis
+      .map((x) => {
+        const pct = x.total > 0 ? Math.round((x.received / x.total) * 100) : -1;
+        const right = x.done
+          ? x.ok
+            ? "✓ " + fmtB(x.received)
+            : "✕ " + esc(x.error)
+          : pct >= 0
+            ? pct + " % · " + fmtB(x.received) + " / " + fmtB(x.total)
+            : fmtB(x.received);
+        const w = x.done ? (x.ok ? 100 : 0) : pct >= 0 ? pct : 30;
+        return (
+          '<div><div style="display:flex;justify-content:space-between;font-size:12.5px"><span class="mono">' +
+          esc(x.name) +
+          "</span><span>" +
+          right +
+          "</span></div>" +
+          '<div class="prog" style="display:block;margin-top:6px"><i style="width:' +
+          w +
+          '%"></i></div></div>'
+        );
+      })
+      .join("") +
+    "</div>";
+  box.prepend(card);
+}
+
 export async function refreshIsosView(): Promise<void> {
   try {
     await fetchISOs();
+    paintCatalogue();
     const box = document.getElementById("iso-list");
     if (!box) return;
     if (!ISO_CACHE.length) {
       box.innerHTML = '<p class="card-d">' + t("iso_none") + "</p>";
       return;
     }
-    box.innerHTML = ISO_CACHE.map(
-      (f) =>
-        '<div class="isorow-card" style="border:1px solid var(--border-soft);border-radius:10px">' +
-        '<div class="tile">' +
-        ic("disc-3") +
-        '</div><div class="grow"><b class="mono">' +
+    box.innerHTML = ISO_CACHE.map((f) => {
+      const dd = (f as { distro?: { slug?: string; label?: string } | null }).distro;
+      return (
+        '<div class="card"><div class="card-c" style="display:flex;gap:12px;align-items:center">' +
+        brandTile(dd?.slug ?? null, 44) +
+        '<div style="flex:1;min-width:0"><b class="mono" style="font-size:13.5px">' +
         esc(shortIso(f.path)) +
-        "</b><code>" +
+        "</b>" +
+        (dd ? '<div style="font-size:12px;color:var(--mut)">' + esc(dd.label) + "</div>" : "") +
+        '<code style="display:block;font-size:11px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
         esc(f.path) +
         "</code></div>" +
-        '<span class="badge">' +
+        '<div style="display:grid;gap:8px;justify-items:end"><span class="badge">' +
         fmtB(f.size) +
         '</span><button class="btn btn-outline btn-sm needs-admin" data-iso="' +
         esc(f.path) +
         '">' +
         ic("plus") +
         t("iso_use") +
-        "</button></div>"
-    ).join("");
+        "</button></div></div></div>"
+      );
+    }).join("");
     box.querySelectorAll("[data-iso]").forEach((b) => {
       b.addEventListener("click", () => {
         try {
@@ -192,8 +390,8 @@ export async function refreshIsosView(): Promise<void> {
       });
     });
   } catch (e) {
-    const box = document.getElementById("iso-list");
-    if (box) box.innerHTML = '<p class="card-d">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    const box2 = document.getElementById("iso-list");
+    if (box2) box2.innerHTML = '<p class="card-d">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
   }
 }
 

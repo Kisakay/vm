@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro } from "./lib.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -81,6 +81,13 @@ eq(parseProcNetDev(NETDEV),
 eq(parseNetList(" Name      State    Autostart   Persistent\n------------------------------------------------\n default   active   yes         yes\n iso-net   inactive no          yes\n"),
   [{ name: "default", state: "active", autostart: true, persistent: true },
    { name: "iso-net", state: "inactive", autostart: false, persistent: true }], "net-list");
+
+eq(detectIsoDistro("debian-12.10.0-amd64-netinst.iso"), { slug: "debian", label: "Debian 12.10.0", version: "12.10.0" }, "iso debian");
+eq(detectIsoDistro("ubuntu-24.04.2-live-server-amd64.iso"), { slug: "ubuntu", label: "Ubuntu 24.04.2", version: "24.04.2" }, "iso ubuntu");
+eq(detectIsoDistro("Rocky-9.5-x86_64-minimal.iso"), { slug: "rockylinux", label: "Rocky Linux 9.5", version: "9.5" }, "iso rocky");
+eq(detectIsoDistro("Win11_French_x64.iso"), { slug: "windows", label: "Windows 11", version: "11" }, "iso windows");
+eq(detectIsoDistro("archlinux-2025.10.01-x86_64.iso"), { slug: "archlinux", label: "Arch Linux 2025.10.01", version: "2025.10.01" }, "iso arch");
+eq(detectIsoDistro("random-tool.iso"), null, "unknown iso");
 
 eq(extractXmlName("<domain type='kvm'><name>win10</name><os/></domain>"), "win10", "xml name");
 eq(extractXmlName("<domain/>"), null, "xml without name");

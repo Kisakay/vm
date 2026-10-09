@@ -15,7 +15,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, detectIsoDistro } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
@@ -62,6 +62,8 @@ const STATS_RETENTION_DAYS = Number(process.env.STATS_RETENTION_DAYS ?? 7);
 const AUDIT_FILE = process.env.AUDIT_FILE ?? "";
 // Scheduling (JSON file).
 const SCHEDULE_FILE = process.env.SCHEDULE_FILE ?? "./data/schedules.json";
+// Direct download of official ISOs: allowed hosts only (anti-SSRF).
+const FETCH_ALLOW = (process.env.FETCH_ALLOW_HOSTS ?? "cdimage.debian.org,releases.ubuntu.com,cdimages.ubuntu.com,download.rockylinux.org,repo.almalinux.org,download.fedoraproject.org,geo.mirror.pkgbuild.com,mirror.pkgbuild.com").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 // Effective URI: the base + the SSH options (key, known_hosts) passed to libvirt.
 // Without it, virsh's internal ssh would use neither your key nor your known_hosts.
@@ -226,6 +228,92 @@ function newJob(label: string): string {
     if (first) jobs.delete(first);
   }
   return id;
+}
+
+// ---------- remote ISO downloads (streamed, progress in memory) ----------
+interface FetchJob { id: string; name: string; url: string; received: number; total: number; started: number; done: boolean; ok: boolean; error: string }
+const fetches = new Map<string, FetchJob>();
+
+async function contentLength(targetUrl: string): Promise<number> {
+  try {
+    const r = await run(["curl", "-sSLf", "-I", "--max-time", "20", targetUrl]);
+    if (r.code !== 0) return 0;
+    const m = r.out.match(/^content-length:\s*(\d+)/im);
+    return m ? Number(m[1]) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function runFetch(id: string, targetUrl: string, finalP: string): Promise<void> {
+  const f = fetches.get(id);
+  const fail = (error: string) => {
+    const cur = fetches.get(id);
+    if (cur) {
+      cur.done = true;
+      cur.error = error;
+    }
+    audit("iso-fetch", f?.name ?? id, "failed: " + error);
+    notify("iso.fetched", { file: f?.name, ok: false, error });
+  };
+  if (!f) return;
+  const partP = finalP + ".part";
+  try {
+    f.total = await contentLength(targetUrl);
+    if (REMOTE) {
+      const dl = Bun.spawn(["curl", "-sSLf", "--max-time", "0", targetUrl], { stdout: "pipe", stderr: "ignore" });
+      const up = Bun.spawn([...sshBase(), REMOTE_SSH, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+      const w = (up as any).stdin;
+      if (!w) throw new Error("ssh stdin unavailable");
+      for await (const chunk of (dl.stdout as any)) {
+        const u = chunk as Uint8Array;
+        f.received += u.length;
+        await w.write(u);
+      }
+      w.end();
+      const [codeDl, codeUp, errUp] = await Promise.all([(dl as any).exited, (up as any).exited, new Response((up as any).stderr).text()]);
+      if (codeDl !== 0) {
+        await sshRun(["rm", "-f", partP]);
+        return fail("download: curl exit " + codeDl);
+      }
+      if (codeUp !== 0) {
+        await sshRun(["rm", "-f", partP]);
+        return fail("remote write: " + (errUp || ("exit " + codeUp)));
+      }
+      const mv = await sshRun(["mv", partP, finalP]);
+      if (mv.code !== 0) {
+        await sshRun(["rm", "-f", partP]);
+        return fail("finalization: " + mv.err);
+      }
+    } else {
+      const dl = Bun.spawn(["curl", "-sSLf", "--max-time", "0", targetUrl], { stdout: "pipe", stderr: "ignore" });
+      const w = Bun.file(partP).writer();
+      try {
+        for await (const chunk of (dl.stdout as any)) {
+          const u = chunk as Uint8Array;
+          f.received += u.length;
+          await w.write(u);
+        }
+        w.end();
+        const codeDl = await (dl as any).exited;
+        if (codeDl !== 0) {
+          try { unlinkSync(partP); } catch {}
+          return fail("download: curl exit " + codeDl);
+        }
+        renameSync(partP, finalP);
+      } catch (e: any) {
+        try { w.end(); } catch {}
+        try { unlinkSync(partP); } catch {}
+        throw e;
+      }
+    }
+    f.done = true;
+    f.ok = true;
+    audit("iso-fetch", f.name, `${f.received} o ok`);
+    notify("iso.fetched", { file: f.name, ok: true, size: f.received });
+  } catch (e: any) {
+    fail(e?.message ?? String(e));
+  }
 }
 
 // ---------- persisted metrics (local sqlite, zero deps) ----------
@@ -567,6 +655,9 @@ const MIME: Record<string, string> = {
   ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
 };
 
+// No browser cache on the frontend (otherwise updates are invisible: old JS + old HTML).
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+
 // Static file under public/<dir> (shared anti-traversal guard).
 async function servePublicFile(rel: string, dir: string) {
   if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\") || rel.includes("\0")) {
@@ -575,7 +666,7 @@ async function servePublicFile(rel: string, dir: string) {
   const ext = rel.slice(rel.lastIndexOf("."));
   const f = Bun.file(import.meta.dir + "/public/" + dir + "/" + rel);
   if (!(await f.exists())) return bad("not found", 404);
-  return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+  return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", ...NO_STORE } });
 }
 
 // TypeScript → browser JS transpiler (no typecheck here: `bun run typecheck`).
@@ -590,7 +681,10 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
     const url = new URL(req.url);
     const p = url.pathname;
 
-    if (p === "/" || p === "/index.html") return new Response(Bun.file(import.meta.dir + "/public/index.html"));
+    if (p === "/" || p === "/index.html") {
+      const f = Bun.file(import.meta.dir + "/public/index.html");
+      return new Response(f, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
+    }
     if (p === "/health") {
       return Response.json({ ok: true, mode: REMOTE ? "remote" : "local", host: remoteHost(), console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
     }
@@ -603,12 +697,12 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       // noVNC >= 1.5 requests these files if they exist, warning otherwise:
       // we reply {} to avoid 404 noise (no forced setting).
       if (rel === "defaults.json" || rel === "mandatory.json") {
-        return new Response("{}", { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" } });
+        return new Response("{}", { headers: { "Content-Type": "application/json", ...NO_STORE } });
       }
       const ext = rel.slice(rel.lastIndexOf("."));
       const f = Bun.file(NOVNC_DIR + "/" + rel);
       if (!(await f.exists())) return bad("not found", 404);
-      return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+      return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", ...NO_STORE } });
     }
 
     // Vendored SPICE client (spice-html5) + custom console.html page: public, no secret.
@@ -618,7 +712,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       const ext = rel.slice(rel.lastIndexOf("."));
       const f = Bun.file(import.meta.dir + "/public/spice/" + rel);
       if (!(await f.exists())) return bad("not found", 404);
-      return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=3600" } });
+      return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", ...NO_STORE } });
     }
 
     // Front-end assets: CSS as is + TypeScript transpiled on the fly
@@ -638,7 +732,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           js = tsTranspiler.transformSync(src);
           tsCache.set(rel, js);
         }
-        return new Response(js, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+        return new Response(js, { headers: { "Content-Type": "text/javascript; charset=utf-8", ...NO_STORE } });
       } catch {
         return bad("not found", 404);
       }
@@ -747,17 +841,27 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         if (p === "/api/isos" && req.method === "GET") {
           if (REMOTE) {
             // ISOs live on the hypervisor: listing via SSH (virsh does not list files).
-            const out: Array<{ path: string; size: number }> = [];
+            const out: Array<{ path: string; size: number; distro: unknown }> = [];
             for (const d of REMOTE_ISO_DIRS) {
               const r = await sshRun(["ls", "-l", "--block-size=1", d]);
-              if (r.code === 0 && r.out) out.push(...parseLsL(r.out, d));
+              if (r.code === 0 && r.out) {
+                for (const f of parseLsL(r.out, d)) {
+                  const base = f.path.split("/").pop() ?? f.path;
+                  out.push({ ...f, distro: detectIsoDistro(base) });
+                }
+              }
             }
             return Response.json({ ok: true, isos: out });
           }
-          const out: Array<{ path: string; size: number }> = [];
+          const out: Array<{ path: string; size: number; distro: unknown }> = [];
           for (const d of LOCAL_ISO_DIRS) {
             const r = await run(["ls", "-l", "--block-size=1", d]);
-            if (r.code === 0 && r.out) out.push(...parseLsL(r.out, d));
+            if (r.code === 0 && r.out) {
+              for (const f of parseLsL(r.out, d)) {
+                const base = f.path.split("/").pop() ?? f.path;
+                out.push({ ...f, distro: detectIsoDistro(base) });
+              }
+            }
           }
           return Response.json({ ok: true, isos: out });
         }
@@ -809,6 +913,50 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             net: { primary: primary?.name ?? null, rxRate, txRate, ifaces },
             uptime: up,
           });
+        }
+
+        if (p === "/api/isos/downloads" && req.method === "GET") {
+          const now = Date.now();
+          for (const [id, f] of fetches) {
+            if (f.done && now - f.started > 3600_000) fetches.delete(id);
+          }
+          return Response.json({
+            ok: true,
+            downloads: [...fetches.values()].map((f) => ({
+              id: f.id, name: f.name, url: f.url, received: f.received, total: f.total,
+              started: f.started, done: f.done, ok: f.ok, error: f.error,
+            })).reverse(),
+          });
+        }
+
+        if (p === "/api/isos/fetch" && req.method === "POST") {
+          const b = (await req.json().catch(() => ({}))) as any;
+          const targetUrl = String(b.url ?? "").trim();
+          let fname: string;
+          try {
+            fname = sanitizeIsoName(String(b.filename ?? targetUrl.split("?")[0].split("/").pop() ?? ""));
+          } catch (e: any) {
+            return bad(e.message, 400);
+          }
+          let host = "";
+          try {
+            const u = new URL(targetUrl);
+            if (u.protocol !== "https:") return bad("https only", 400);
+            host = u.hostname.toLowerCase();
+          } catch {
+            return bad("invalid URL", 400);
+          }
+          if (!FETCH_ALLOW.includes(host)) return bad("mirror not allowed (see FETCH_ALLOW_HOSTS)", 403);
+          const targetDir = REMOTE ? REMOTE_ISO_DIRS[0] : ISO_DIR;
+          if (!targetDir) return bad("no ISO directory configured", 500);
+          const finalP = targetDir + "/" + fname;
+          const ex = REMOTE ? await sshRun(["test", "-e", finalP]) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
+          if (ex.code === 0) return bad("this ISO already exists", 409);
+          const id = randomBytes(8).toString("hex");
+          fetches.set(id, { id, name: fname, url: targetUrl, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
+          audit("iso-fetch", fname, targetUrl, req);
+          void runFetch(id, targetUrl, finalP);
+          return Response.json({ ok: true, job: id, message: `download of '${fname}' started` });
         }
 
         if (p === "/api/isos/upload" && req.method === "POST") {

@@ -92,7 +92,6 @@ The `vm-manager` service listens on `127.0.0.1:13501`. The `vm` command
 is installed system-wide (direct virsh locally, `vm api …` through the API).
 
 ## Built-in noVNC console
-
 Each VM **started with VNC** has a *noVNC Console* button (detail modal):
 the backend generates an ephemeral token (single use, 90 s) and opens the
 noVNC client served locally (`/console/`, no external resource). The
@@ -130,6 +129,8 @@ websockify, no token on disk.
 | GET | `/api/vms` | list + state, CPU, RAM, OS, graphics |
 | GET | `/api/isos` | ISOs `{path, size}` on the hypervisor |
 | POST | `/api/isos/upload` | octet-stream + `X-Filename` (streamed, 409 if it exists) |
+| POST | `/api/isos/fetch` | `{url, filename?}`; downloads from an official mirror (allowlist) |
+| GET | `/api/isos/downloads` | progress of downloads in progress |
 | GET | `/api/auth/verify` | tests your key → `{role}` |
 | POST | `/api/auth/login` | `{totp?}` → 12h session (if TOTP enabled) |
 | DELETE | `/api/auth/session` | revokes the current session |

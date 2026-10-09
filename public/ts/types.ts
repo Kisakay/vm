@@ -36,6 +36,19 @@ export interface VM {
 export interface IsoFile {
   path: string;
   size: number;
+  distro?: { slug: string; label: string; version: string } | null;
+}
+
+export interface IsoDownload {
+  id: string;
+  name: string;
+  url: string;
+  received: number;
+  total: number;
+  started: number;
+  done: boolean;
+  ok: boolean;
+  error: string;
 }
 
 export interface Snapshot {

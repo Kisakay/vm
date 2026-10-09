@@ -145,7 +145,37 @@ export function parseDomblklist(out: string): DiskDev[] {
   return rows;
 }
 
-export interface IsoFile { path: string; size: number };
+export interface IsoFile { path: string; size: number }
+
+export interface IsoDistro { slug: string; label: string; version: string }
+
+// Guesses the distro from an ISO file name (gallery).
+export function detectIsoDistro(filename: string): IsoDistro | null {
+  const low = filename.toLowerCase();
+  const ver = (re: RegExp): string => {
+    const m = low.match(re);
+    return m ? (m[1] || "").replace(/[-_]/g, ".") : "";
+  };
+  const rules: Array<{ re: RegExp; slug: string; label: string; vre: RegExp }> = [
+    { re: /debian/, slug: "debian", label: "Debian", vre: /debian[-_ ]?(\d+[\.\d]*)/ },
+    { re: /ubuntu/, slug: "ubuntu", label: "Ubuntu", vre: /ubuntu[-_ ]?(\d+[\.\d]*)/ },
+    { re: /rocky/, slug: "rockylinux", label: "Rocky Linux", vre: /rocky[-_ ]?(\d+[\.\d]*)/ },
+    { re: /alma/, slug: "almalinux", label: "AlmaLinux", vre: /alma(?:linux)?[-_ ]?(\d+[\.\d]*)/ },
+    { re: /fedora/, slug: "fedora", label: "Fedora", vre: /fedora[-_ ]?(?:server[-_ ]?)?(\d+)/ },
+    { re: /archlinux|arch-/, slug: "archlinux", label: "Arch Linux", vre: /(\d{4}\.\d{2}(?:\.\d+)?)/ },
+    { re: /centos|centos-stream/, slug: "centos", label: "CentOS", vre: /centos(?:-stream)?[-_ ]?(\d+)/ },
+    { re: /nixos/, slug: "nixos", label: "NixOS", vre: /nixos[-_ ]?(\d+[\.\d]*)/ },
+    { re: /win(?:dows)?[-_ ]?(11|10|8\.1|8|7|xp|2025|2022|2019|2016)/, slug: "windows", label: "Windows", vre: /win(?:dows)?[-_ ]?(11|10|8\.1|8|7|xp|2025|2022|2019|2016)/ },
+    { re: /windows|win10|win11|win7|win8/, slug: "windows", label: "Windows", vre: /(11|10|8\.1|8|7)/ },
+  ];
+  for (const r of rules) {
+    if (r.re.test(low)) {
+      const v = ver(r.vre);
+      return { slug: r.slug, label: v ? `${r.label} ${v}` : r.label, version: v };
+    }
+  }
+  return null;
+}
 
 // parse `ls -l --block-size=1` (regular .iso files, names with spaces OK,
 // day/month order varies with the locale).

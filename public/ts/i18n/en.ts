@@ -240,4 +240,11 @@ export const en: Dict = {
   volink_copied: "Link copied (valid 10 min)",
   xml_fail: "XML failed",
   xml_saved: "XML downloaded",
+  cat_title: "Official catalogue",
+  cat_hint: "Direct download to the hypervisor (official mirrors).",
+  cat_dl: "Download",
+  cat_site: "Official site",
+  cat_here: "already here",
+  cat_started: "Download started",
+  cat_fail: "Download failed",
 };

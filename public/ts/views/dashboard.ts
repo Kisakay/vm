@@ -173,7 +173,23 @@ export async function paintHost(): Promise<void> {
       fmtR(rxK) +
       " ↑" +
       fmtR(txK) +
-      "</b></div></div>";
+      "</b></div>";
+    // All interfaces as is, sorted by throughput.
+    const ifs = [...((j.net && j.net.ifaces) || [])].sort((a, b) => b.rxRate + b.txRate - (a.rxRate + a.txRate));
+    if (ifs.length) {
+      html += '<div style="margin-top:8px;display:grid;gap:3px">';
+      for (const f of ifs.slice(0, 12)) {
+        html +=
+          '<div style="display:flex;justify-content:space-between;font-size:12px;gap:8px"><span class="mono" style="color:var(--mut);overflow:hidden;text-overflow:ellipsis">' +
+          esc(f.name) +
+          '</span><span style="white-space:nowrap">↓' +
+          fmtR((f.rxRate * 8) / 1000) +
+          " ↑" +
+          fmtR((f.txRate * 8) / 1000) +
+          "</span></div>";
+      }
+      html += "</div>";
+    }
     html += "</div>";
     if (j.uptime) {
       html +=
