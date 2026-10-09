@@ -21,7 +21,7 @@ import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
 import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -272,6 +272,40 @@ async function sendReset(email: string, raw: string): Promise<void> {
   } catch (e: any) {
     console.error("[smtp] reset impossible (" + email + "): " + (e?.message ?? e));
   }
+}
+
+// P3: the admin creates VMs for users -> optional owner (email or id) + backup quota
+// at creation. checkOwner validates (error -> Response), applyOwner assigns.
+function checkOwner(
+  b: any,
+  out: { user: { id: string; email: string } | null; quota: number | null }
+): Response | null {
+  const o = String(b?.owner ?? "").trim().toLowerCase();
+  out.user = null;
+  out.quota = null;
+  if (!o) return null;
+  if (!udb()) return bad("accounts disabled", 503);
+  const u = o.includes("@") ? getUserByEmail(o) : getUserById(o);
+  if (!u || !u.active) return bad("recipient account not found or disabled", 400);
+  out.user = { id: u.id, email: u.email };
+  if (b?.backupQuota !== undefined) {
+    const q = Number(b.backupQuota);
+    if (!Number.isInteger(q) || q < 0 || q > 100) return bad("invalid quota (0-100)", 400);
+    out.quota = q;
+  }
+  return null;
+}
+
+function applyOwner(
+  vm: string,
+  out: { user: { id: string; email: string } | null; quota: number | null },
+  note: string,
+  req?: Request
+): void {
+  if (!out.user) return;
+  assignVm(vm, out.user.id);
+  if (out.quota !== null) setVmQuota(vm, out.quota);
+  audit("assign", vm, `${note} -> ${out.user.email}${out.quota !== null ? ` quota=${out.quota}` : ""}`, req);
 }
 
 // Account routes WITHOUT prior auth (user login, invitation, reset): behind the
@@ -1035,15 +1069,21 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       const role = roleOf(bearerOf(req));
       if (!role) return bad("unauthorized", 401);
       // Reader = GET only (the backend enforces, the frontend hides too).
-      // Exception: the own settings of a "user" session stay on POST.
+      // "user" sessions: their POSTs land here, each route then applies
+      // VM ownership + scope (P3 choke-point + per-route guards).
       const me = sessionOf(bearerOf(req));
-      const SELF_POST =
-        p === "/api/auth/totp-setup" ||
-        p === "/api/auth/totp-enable" ||
-        p === "/api/auth/totp-disable" ||
-        p === "/api/auth/password";
-      if (role !== "admin" && req.method !== "GET" && !(role === "user" && SELF_POST && me?.userId)) {
+      const isUserSession = role === "user" && !!me?.userId;
+      if (role !== "admin" && req.method !== "GET" && !isUserSession) {
         return bad("read-only role", 403);
+      }
+      // P3: "user" accounts cannot touch creation, ISOs,
+      // networks, or host stats. The per-VM scope is filtered further down.
+      if (role === "user") {
+        if (p === "/api/vms" && req.method === "POST") return bad("admin required", 403);
+        if (p === "/api/vms/define") return bad("admin required", 403);
+        if (p === "/api/isos" || p.startsWith("/api/isos/")) return bad("admin required", 403);
+        if (p === "/api/networks" || p.startsWith("/api/networks/")) return bad("admin required", 403);
+        if (p === "/api/host/stats") return bad("admin required", 403);
       }
       // TOTP required except for sessions (checked at login).
       const isSession = sessions.has(bearerOf(req) ?? "");
@@ -1206,7 +1246,13 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         }
 
         if (p === "/api/vms" && req.method === "GET") {
-          return Response.json({ ok: true, vms: await listVMs() });
+          const all = await listVMs();
+          if (role === "user") {
+            if (!me?.userId || !udb()) return bad("user session required", 403);
+            const mine = new Set(ownedVms(me.userId));
+            return Response.json({ ok: true, vms: all.filter((v) => mine.has(v.name)) });
+          }
+          return Response.json({ ok: true, vms: all });
         }
 
         if (p === "/api/isos" && req.method === "GET") {
@@ -1412,6 +1458,11 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           const exists = await run(virshCmd(["dominfo", name]));
           if (exists.code === 0) return bad(`VM '${name}' already exists`, 409);
 
+          // P3: immediate assignment to the recipient account (the admin creates for users).
+          const own: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
+          const ownErr = checkOwner(b, own);
+          if (ownErr) return ownErr;
+
           if (REMOTE) {
             // Remote mode: the volume is created via libvirt on the hypervisor's pool,
             // then virt-install drives the creation remotely (--connect). The ISO must
@@ -1441,6 +1492,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             }
             audit("create", name, `${vcpus}c/${memMiB}M/${disk} pool=${LIBVIRT_POOL} @${remoteHost()}`, req);
             notify("vm.created", { vm: name, cpu: vcpus, memory: memMiB, disk });
+            applyOwner(name, own, "created", req);
             return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${LIBVIRT_POOL})` });
           }
 
@@ -1468,6 +1520,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           }
           audit("create", name, `${vcpus}c/${memMiB}M/${disk} local`, req);
           notify("vm.created", { vm: name, cpu: vcpus, memory: memMiB, disk });
+          applyOwner(name, own, "created", req);
           return Response.json({ ok: true, message: `VM '${name}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` });
         }
 
@@ -1477,6 +1530,9 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           if (!xml.includes("<domain") || xml.length > 1_000_000) return bad("invalid libvirt XML (max 1 MB)", 400);
           const dname = extractXmlName(xml);
           if (!dname || !NAME_RE.test(dname)) return bad("invalid domain name in the XML", 400);
+          const ownD: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
+          const ownDErr = checkOwner(b, ownD);
+          if (ownDErr) return ownDErr;
           const tmp = tmpdir() + "/vm-define-" + randomBytes(6).toString("hex") + ".xml";
           try {
             writeFileSync(tmp, xml);
@@ -1489,6 +1545,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           }
           audit("define", dname, "XML imported", req);
           notify("vm.define", { vm: dname });
+          applyOwner(dname, ownD, "defined", req);
           return Response.json({ ok: true, message: `VM '${dname}' defined from the XML` });
         }
 
@@ -1564,10 +1621,43 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           const rest = m[2] ?? "";
           if (!NAME_RE.test(name)) return bad("invalid VM name");
 
+          // P3: a "user" session only touches its assigned VMs, and only:
+          // power (start/shutdown/reboot/suspend/resume), console, stats, backups (quota).
+          // Forbidden: config, schedule, migration, snapshots, quota, deletion.
+          if (role === "user") {
+            if (!me?.userId || !udb()) return bad("user session required", 403);
+            if (vmOwner(name) !== me.userId) return bad("VM not assigned to this account", 403);
+            if (
+              rest === "/config" ||
+              rest === "/schedule" ||
+              rest === "/migrate" ||
+              rest === "/quota" ||
+              rest === "/snapshots" ||
+              rest.startsWith("/snapshots/") ||
+              (rest === "" && req.method === "DELETE")
+            ) {
+              return bad("admin required", 403);
+            }
+          }
+
+          if (rest === "/quota" && req.method === "PUT") {
+            if (role !== "admin") return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const b = (await req.json().catch(() => ({}))) as any;
+            const maxQ = Number(b.max);
+            if (!Number.isInteger(maxQ) || maxQ < 0 || maxQ > 100) return bad("invalid quota (0-100)", 400);
+            setVmQuota(name, maxQ);
+            audit("quota", name, `max backups=${maxQ}`, req);
+            return Response.json({ ok: true, quota: maxQ });
+          }
+
           if (rest === "/action" && req.method === "POST") {
             const b = (await req.json().catch(() => ({}))) as any;
             const action = String(b.action ?? "");
             if (!ACTIONS.has(action)) return bad("unknown action (start, shutdown, reboot, destroy, suspend, resume, autostart, noautostart)");
+            if (role === "user" && (action === "destroy" || action === "autostart" || action === "noautostart")) {
+              return bad("admin required", 403);
+            }
             const map: Record<string, string[]> = {
               start: virshCmd(["start", name]),
               shutdown: virshCmd(["shutdown", name]),
@@ -1743,6 +1833,14 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           }
 
           if (rest === "/backups" && req.method === "POST") {
+            if (role === "user") {
+              const q = vmQuota(name);
+              const existing = await listBackups(name);
+              if (!existing.ok) return bad(existing.error, 500);
+              if (existing.rows.length >= q) {
+                return bad(`backup quota reached (${existing.rows.length}/${q}); ask the admin`, 403);
+              }
+            }
             const id = newJob(`backup ${name}`);
             audit("backup", name, "requested", req);
             notify("vm.backup", { vm: name, queued: true });
@@ -1827,6 +1925,9 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
             audit("delete", name, delStorage ? "+disk" : "", req);
             notify("vm.deleted", { vm: name });
+            try {
+              unassignVm(name);
+            } catch {}
             return Response.json({ ok: true, message: `VM '${name}' deleted` });
           }
         }
