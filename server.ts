@@ -84,6 +84,25 @@ function remoteHost(): string | null {
   return m ? m[1] : LIBVIRT_URI;
 }
 
+// Remote ISO folder: first of REMOTE_ISO_DIRS that is (or becomes) writable.
+// Otherwise an actionable error with the exact command to run on the hypervisor.
+async function remoteWritableIsoDir(): Promise<{ ok: boolean; dir?: string; error?: string }> {
+  for (const d of REMOTE_ISO_DIRS) {
+    const mk = await sshRun(["mkdir", "-p", d]);
+    if (mk.code !== 0) continue;
+    const w = await sshRun(["test", "-w", d]);
+    if (w.code === 0) return { ok: true, dir: d };
+  }
+  const tried = REMOTE_ISO_DIRS.join(", ") || "(none configured)";
+  const user = (REMOTE_SSH.split("@")[0] || "user").trim() || "user";
+  return {
+    ok: false,
+    error:
+      `no writable ISO directory on the hypervisor (tried: ${tried}). ` +
+      `On the hypervisor, as root: mkdir -p /var/lib/libvirt/isos && chown ${user}:libvirtd /var/lib/libvirt/isos && chmod 775 /var/lib/libvirt/isos`,
+  };
+}
+
 const NAME_RE = /^[a-zA-Z0-9._-]+$/;
 const ACTIONS = new Set(["start", "shutdown", "reboot", "destroy", "suspend", "resume", "autostart", "noautostart"]);
 
@@ -988,7 +1007,14 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
             return bad("invalid URL", 400);
           }
           if (!FETCH_ALLOW.includes(host)) return bad("mirror not allowed (see FETCH_ALLOW_HOSTS)", 403);
-          const targetDir = REMOTE ? REMOTE_ISO_DIRS[0] : ISO_DIR;
+          let targetDir: string;
+          if (REMOTE) {
+            const wd = await remoteWritableIsoDir();
+            if (!wd.ok) return bad(wd.error ?? "no writable ISO folder", 500);
+            targetDir = wd.dir as string;
+          } else {
+            targetDir = ISO_DIR;
+          }
           if (!targetDir) return bad("no ISO directory configured", 500);
           const finalP = targetDir + "/" + fname;
           const ex = REMOTE ? await sshRun(["test", "-e", finalP]) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
@@ -1008,7 +1034,14 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
           let fname: string;
           try { fname = sanitizeIsoName(rawName); } catch (e: any) { return bad(e.message, 400); }
           if (!req.body) return bad("empty body", 400);
-          const targetDir = REMOTE ? REMOTE_ISO_DIRS[0] : ISO_DIR;
+          let targetDir: string;
+          if (REMOTE) {
+            const wd = await remoteWritableIsoDir();
+            if (!wd.ok) return bad(wd.error ?? "no writable ISO folder", 500);
+            targetDir = wd.dir as string;
+          } else {
+            targetDir = ISO_DIR;
+          }
           if (!targetDir) return bad("no ISO directory configured", 500);
           const finalP = targetDir + "/" + fname;
           const partP = finalP + ".part";
