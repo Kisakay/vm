@@ -3,6 +3,7 @@ import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
 import { t, fmtB, memU } from "../i18n/index.js";
 import { go } from "../nav.js";
+import { brandTile } from "./isos.js";
 import type { IsoFile, PoolInfo } from "../types.js";
 
 export interface WizardState {
@@ -118,37 +119,37 @@ function paintWizard(): void {
       "</div></div></div>";
   }
   if (s === 2 && WZ) {
-    const opts = WZ.isos.length
-      ? WZ.isos
-          .map(
-            (f) =>
-              '<option value="' +
-              esc(f.path) +
-              '"' +
-              (WZ && WZ.iso === f.path ? " selected" : "") +
-              ">" +
-              esc(shortIsoName(f.path)) +
-              " - " +
-              esc(f.path) +
-              " (" +
-              fmtB(f.size) +
-              ")</option>"
-          )
-          .join("")
-      : '<option value="">—</option>';
     body =
       '<div class="card-c" style="display:grid;gap:14px">' +
       "<div><label class=\"lbl\">" +
       t("w_iso") +
-      '</label><div style="display:flex;gap:8px">' +
-      '<select id="w-iso" class="inp mono" style="flex:1">' +
-      opts +
-      "</select>" +
+      '</label><div style="display:flex;gap:8px;align-items:start">' +
+      '<div style="flex:1;min-width:0">' +
+      (WZ.isos.length > 5
+        ? '<div class="owner-search" style="margin-bottom:8px">' +
+          ic("search") +
+          '<input id="w-iso-q" class="inp" placeholder="' +
+          t("w_iso_search") +
+          '" autocomplete="off"></div>'
+        : "") +
+      (WZ.isos.length
+        ? '<div class="owner-list" id="w-iso-list" role="radiogroup" aria-label="' +
+          t("w_iso") +
+          '">' +
+          WZ.isos.map((f) => isoOpt(f, WZ?.iso === f.path)).join("") +
+          "</div>"
+        : '<p class="card-d">' +
+          t("w_iso_none") +
+          ' <a href="#/isos">' +
+          t("w_iso_goto") +
+          "</a></p>") +
+      "</div>" +
       '<button type="button" class="btn btn-outline btn-icon" id="w-rescan" title="' +
       t("w_rescan") +
       '">' +
       ic("refresh-cw") +
-      "</button></div></div>" +
+      "</button></div>" +
+      "</div>" +
       '<div><label class="lbl">' +
       t("w_manual") +
       '</label><input id="w-iso-man" class="inp mono" placeholder="' +
@@ -230,7 +231,8 @@ function paintWizard(): void {
       "</span>" +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
-      esc(WZ.iso) +
+      esc(WZ.isoManual || shortIsoName(WZ.iso)) +
+      (WZ.isoManual ? "" : " · " + esc(WZ.isos.find((f) => f.path === WZ?.iso)?.distro?.label ?? "")) +
       "</div>" +
       "</div></div>";
   }
@@ -291,7 +293,6 @@ function paintWizard(): void {
     });
     document.getElementById("w-back")?.addEventListener("click", () => {
       if (!WZ) return;
-      WZ.iso = input("w-iso").value || WZ.iso;
       WZ.isoManual = input("w-iso-man").value;
       WZ.step = 1;
       paintWizard();
@@ -299,14 +300,39 @@ function paintWizard(): void {
     document.getElementById("w-next")?.addEventListener("click", () => {
       if (!WZ) return;
       const man = input("w-iso-man").value.trim();
-      WZ.iso = man || input("w-iso").value;
       WZ.isoManual = man;
+      if (man) WZ.iso = man;
       if (!WZ.iso) {
         toast(t("w_need_iso"), t("w_need_iso_d"), false);
         return;
       }
       WZ.step = 3;
       paintWizard();
+    });
+    document.querySelectorAll("#w-iso-list .owner-opt").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (!WZ) return;
+        WZ.iso = b.getAttribute("data-isopath") || "";
+        // The manual path always wins if filled (cleared on selection).
+        const man = document.getElementById("w-iso-man") as HTMLInputElement | null;
+        if (man) {
+          man.value = "";
+          WZ.isoManual = "";
+        }
+        document.querySelectorAll("#w-iso-list .owner-opt").forEach((o) => {
+          const on = o.getAttribute("data-isopath") === WZ?.iso;
+          o.classList.toggle("on", !!on);
+          o.setAttribute("aria-checked", on ? "true" : "false");
+        });
+      });
+    });
+    document.getElementById("w-iso-q")?.addEventListener("input", (e) => {
+      // Live filtering without re-render (keeps focus in the field).
+      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      document.querySelectorAll("#w-iso-list .owner-opt").forEach((o) => {
+        const txt = (o.textContent || "").toLowerCase();
+        (o as HTMLElement).style.display = !q || txt.includes(q) ? "" : "none";
+      });
     });
   }
   if (s === 3) {
@@ -379,8 +405,7 @@ function avatarColor(email: string): string {
 }
 
 /** One option of the account selector (accessible custom radio). */
-function ownerOpt(id: string, label: string, sub: string, on: boolean): string {
-  const initial = (label.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+function ownerOpt(id: string, label: string, sub: string, on: boolean): string {  const initial = (label.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
   return (
     '<button type="button" role="radio" aria-checked="' +
     (on ? "true" : "false") +
@@ -399,6 +424,34 @@ function ownerOpt(id: string, label: string, sub: string, on: boolean): string {
     "</b><small>" +
     esc(sub) +
     "</small></span>" +
+    '<span class="owner-check">' +
+    ic("check") +
+    "</span></button>"
+  );
+}
+
+/** ISO option: distro logo + name + version + path + size (mirror of ownerOpt). */
+function isoOpt(f: IsoFile, on: boolean): string {
+  const d = f.distro;
+  return (
+    '<button type="button" role="radio" aria-checked="' +
+    (on ? "true" : "false") +
+    '" class="owner-opt' +
+    (on ? " on" : "") +
+    '" data-isopath="' +
+    esc(f.path) +
+    '">' +
+    brandTile(d?.slug ?? null, 38) +
+    '<span class="owner-meta"><b class="mono">' +
+    esc(shortIsoName(f.path)) +
+    "</b><small style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">" +
+    esc(d?.label ?? t("iso_unknown")) +
+    " · " +
+    esc(f.path) +
+    "</small></span>" +
+    '<span class="badge">' +
+    fmtB(f.size) +
+    "</span>" +
     '<span class="owner-check">' +
     ic("check") +
     "</span></button>"
