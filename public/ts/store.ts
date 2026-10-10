@@ -1,4 +1,4 @@
-import type { VM, IsoFile, EnvInfo, Role, Hypervisor } from "./types.js";
+import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile } from "./types.js";
 import { t } from "./i18n/index.js";
 
 /** Mutable global app state (stored here to avoid import cycles). */
@@ -128,6 +128,35 @@ export function paintRoleBadge(): void {
   if (!b) return;
   b.style.display = ROLE !== "admin" ? "" : "none";
   b.textContent = ROLE === "user" ? EMAIL || t("role_user") : ROLE !== "admin" ? t("role_reader") : "";
+  paintProfile();
+}
+
+/** Displayed profile (avatar + name, recalled on language change / login). */
+export let PROFILE: Profile = { first_name: "", last_name: "", avatar: "" };
+
+export function setProfile(p: Partial<Profile> | null): void {
+  PROFILE = {
+    first_name: p?.first_name ?? "",
+    last_name: p?.last_name ?? "",
+    avatar: p?.avatar ?? "",
+  };
+  paintProfile();
+}
+
+function paintProfile(): void {
+  const img = document.getElementById("profile-avatar") as HTMLImageElement | null;
+  const nm = document.getElementById("profile-name");
+  const full = (PROFILE.first_name + " " + PROFILE.last_name).trim();
+  if (nm) nm.textContent = full || EMAIL || "";
+  if (img) {
+    if (PROFILE.avatar) {
+      img.src = "/api/avatar/me";
+      img.style.display = "";
+    } else {
+      img.removeAttribute("src");
+      img.style.display = "none";
+    }
+  }
 }
 
 export function setEmail(e: string | null): void {

@@ -472,3 +472,23 @@ export function parseSshPubkey(input: string): ParsedSshKey {
   if (raw.length < 12 || raw.length > 2048) throw new Error("inconsistent key size");
   return { type, b64, fingerprint: sshFingerprintBytesSync(raw) };
 }
+
+/** Profile name (first/last name): 1–64 chars after trim. Returns null if OK, otherwise the reason. */
+export function validateProfileName(v: string): string | null {
+  const s = (v ?? "").trim();
+  if (!s) return "required";
+  if (s.length > 64) return "64 characters maximum";
+  // Angle brackets & co: rendering escapes anyway (esc()), but we refuse
+  // control characters and line breaks (single-line fields).
+  if (/[\x00-\x1f\x7f]/.test(s)) return "control characters forbidden";
+  return null;
+}
+
+/** Image type by magic bytes (png/jpeg/webp). Null if unknown; SVG refused (XSS). */
+export function avatarKindFromBytes(b: Uint8Array): "png" | "jpeg" | "webp" | null {
+  if (!b || b.length < 12) return null;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return "png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpeg";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
+  return null;
+}

@@ -117,10 +117,14 @@ export interface EnvInfo {
 }
 
 export interface Hypervisor {
+  id: string;
   name: string;
   host: string | null;
   remote: boolean;
   pool: string;
+  active?: number;
+  uri?: string;
+  ssh?: string;
 }
 
 export type Role = "admin" | "reader" | "user";
@@ -132,6 +136,17 @@ export interface UserAccount {
   active: number;
   created_at: number;
   vms: string[];
+  first_name: string;
+  last_name: string;
+  avatar: string;
+  updated_at: number;
+}
+
+/** Displayed profile (sidebar, settings). */
+export interface Profile {
+  first_name: string;
+  last_name: string;
+  avatar: string;
 }
 
 export interface PoolInfo {
@@ -213,5 +228,7 @@ export type RouteName =
   | "audit"
   | "settings"
   | "users"
+  | "hypervisors"
+  | "onboarding"
   | "vm"
   | "serial";

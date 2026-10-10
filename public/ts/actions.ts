@@ -63,19 +63,66 @@ export async function setCfg(name: string, cpu: number, memory: string): Promise
   }
 }
 
+export interface ConsoleLink {
+  url: string;
+  client: string;
+  expiresIn: number;
+}
+
+/** POST /console: exchanges an ephemeral ticket for the noVNC/SPICE URL. */
+export async function fetchConsole(name: string): Promise<ConsoleLink> {
+  return (await api("/api/vms/" + encodeURIComponent(name) + "/console", { method: "POST" })) as ConsoleLink;
+}
+
 export async function openConsole(name: string): Promise<void> {
   try {
-    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/console", { method: "POST" })) as {
-      url: string;
-      client: string;
-      expiresIn: number;
-    };
+    const j = await fetchConsole(name);
     toast(t("msg_console_ok") + " (" + j.client + ")", t("msg_console_open") + " " + j.expiresIn + "s " + t("msg_console_open2"));
     logA("console → " + name);
     window.open(j.url, "_blank", "noopener");
   } catch (e) {
     toast(t("msg_console_fail"), e instanceof Error ? e.message : String(e), false);
   }
+}
+
+// Freshness duration of a prefetched href (90 s token on the server side).
+const CONSOLE_HREF_TTL_MS = 60_000;
+
+/** Real console link button: <a target=_blank> with a real href.
+ * - href prefetched on hover (middle click / copy link / screen reader);
+ * - left click: fresh href → native navigation, otherwise synchronous POST inside the
+ *   gesture (`about:blank` tab opened BEFORE the await → never blocked as a popup).
+ */
+export function bindConsoleLink(el: HTMLAnchorElement, name: string): void {
+  let at = 0;
+  const fresh = () => at > 0 && Date.now() - at < CONSOLE_HREF_TTL_MS && el.href && !el.href.endsWith("#");
+  el.addEventListener("mouseenter", () => {
+    if (fresh()) return;
+    fetchConsole(name)
+      .then((j) => { el.href = j.url; at = Date.now(); })
+      .catch(() => {});
+  });
+  el.addEventListener("click", async (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (fresh()) return; // real and fresh href: the browser navigates (new tab)
+    e.preventDefault();
+    const tab = window.open("about:blank", "_blank", "noopener");
+    try {
+      const j = await fetchConsole(name);
+      el.href = j.url;
+      at = Date.now();
+      toast(t("msg_console_ok") + " (" + j.client + ")", t("msg_console_open") + " " + j.expiresIn + "s " + t("msg_console_open2"));
+      logA("console → " + name);
+      if (tab) tab.location.href = j.url;
+      else {
+        const retry = window.open(j.url, "_blank", "noopener");
+        if (!retry) toast(t("msg_console_fail"), t("msg_console_popup"), false);
+      }
+    } catch (err) {
+      try { tab?.close(); } catch {}
+      toast(t("msg_console_fail"), err instanceof Error ? err.message : String(err), false);
+    }
+  });
 }
 
 export function askDel(names: string[]): void {

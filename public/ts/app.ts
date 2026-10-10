@@ -1,5 +1,5 @@
 import { $, input } from "./utils.js";
-import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setHVs, setHv, HVS, HV } from "./store.js";
+import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv, HVS, HV } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal } from "./ui.js";
@@ -8,6 +8,7 @@ import { initRouter } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
 import { doLogin, toggleShow, logout, changeKey, enterApp, setLoginMode, paintLoginMode, forgotPassword, renderSetPassword } from "./auth.js";
 import { refresh, confirmDelete, bulkAct, askDel } from "./actions.js";
+import { renderOnboarding } from "./views/onboarding.js";
 import { SELECT } from "./store.js";
 import { paintMachines } from "./views/machines.js";
 import type { EnvInfo } from "./types.js";
@@ -113,11 +114,21 @@ async function bootInner(): Promise<void> {
   } catch {
     /* backend unreachable: the login will show the error */
   }
-  if (!getKey() && !sessionStorage.getItem("vm_sess")) return;
+  if (!getKey() && !sessionStorage.getItem("vm_sess")) {
+    // First start: onboarding rather than login.
+    try {
+      const ob = (await (await fetch("/api/onboarding")).json()) as { needed?: boolean };
+      if (ob.needed) renderOnboarding();
+    } catch {
+      /* backend unreachable: the login will show the error */
+    }
+    return;
+  }
   try {
-    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" | "user"; email?: string | null };
+    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" | "user"; email?: string | null; first_name?: string; last_name?: string; avatar?: string };
     setRole(v.role || "admin");
     setEmail(v.email ?? null);
+    setProfile({ first_name: v.first_name ?? "", last_name: v.last_name ?? "", avatar: v.avatar ?? "" });
     try {
       const hj = (await api("/api/hypervisors")) as { hypervisors: import("./types.js").Hypervisor[] };
       loadPersistedHv();

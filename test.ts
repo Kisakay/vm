@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -167,6 +167,22 @@ for (const badKey of ["", "not-a-key", "ssh-ed25519 !!!", "ssh-foo AAAAC3NzaC1lZ
   try { parseSshPubkey(badKey); } catch { sshThrew++; }
 }
 eq(sshThrew, 5, "invalid ssh keys rejected");
+
+eq(validateProfileName("Søren"), null, "profile name ok");
+eq(validateProfileName("  x  "), null, "profile trim ok");
+eq(validateProfileName(""), "required", "empty profile rejected");
+eq(validateProfileName("a".repeat(65)), "64 characters maximum", "profile too long rejected");
+eq(validateProfileName("a\nb"), "control characters not allowed", "multiline profile rejected");
+
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+const svg = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'></svg> padded...");
+eq(avatarKindFromBytes(png), "png", "avatar png");
+eq(avatarKindFromBytes(jpg), "jpeg", "avatar jpeg");
+eq(avatarKindFromBytes(webp), "webp", "avatar webp");
+eq(avatarKindFromBytes(svg), null, "svg avatar rejected");
+eq(avatarKindFromBytes(new Uint8Array([1, 2, 3])), null, "too short avatar rejected");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

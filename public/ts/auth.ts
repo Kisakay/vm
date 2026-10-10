@@ -2,7 +2,7 @@ import { ic, input } from "./utils.js";
 import { api } from "./api.js";
 import { t } from "./i18n/index.js";
 import { route } from "./router.js";
-import { getKey, setRole, setSession, setEmail, ENV_INFO, ROLE } from "./store.js";
+import { getKey, setRole, setSession, setEmail, setProfile, ENV_INFO, ROLE } from "./store.js";
 import type { Role } from "./types.js";
 import { showFatal } from "./ui.js";
 import { toast } from "./ui.js";
@@ -177,7 +177,7 @@ async function doUserLogin(btn: HTMLButtonElement): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, totp: code || undefined }),
     });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; session?: string; email?: string } | null;
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; session?: string; email?: string; role?: Role; first_name?: string; last_name?: string; avatar?: string } | null;
     if (!r.ok || !j?.ok) {
       if (r.status === 401 && j?.error === "invalid TOTP code" && !needTotp) {
         if (totpRow) totpRow.style.display = "";
@@ -190,7 +190,8 @@ async function doUserLogin(btn: HTMLButtonElement): Promise<void> {
     }
     if (j.session) setSession(j.session);
     setEmail(j.email || email);
-    setRole("user");
+    setRole(j.role === "admin" ? "admin" : "user");
+    setProfile({ first_name: j.first_name ?? "", last_name: j.last_name ?? "", avatar: j.avatar ?? "" });
     const pw = document.getElementById("password") as HTMLInputElement | null;
     if (pw) pw.value = "";
     if (totpInput) totpInput.value = "";
@@ -230,8 +231,9 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
   const needTotp = ENV_INFO.totpRequired && totpRow && totpRow.style.display !== "none";
   try {
     if (!getKey()) sessionStorage.setItem("vm_key", input("key").value.trim());
-    const v = (await api("/api/auth/verify")) as { role: Role; email?: string | null };
+    const v = (await api("/api/auth/verify")) as { role: Role; email?: string | null; first_name?: string; last_name?: string; avatar?: string };
     setEmail(v.email ?? null);
+    setProfile({ first_name: v.first_name ?? "", last_name: v.last_name ?? "", avatar: v.avatar ?? "" });
     if (ENV_INFO.totpRequired && !needTotp) {
       // Phase 1 OK: ask for the code, without entering.
       if (totpRow) totpRow.style.display = "";
@@ -275,6 +277,7 @@ export function logout(): void {
   sessionStorage.removeItem("vm_key");
   sessionStorage.removeItem("vm_sess");
   setEmail(null);
+  setProfile(null);
   location.reload();
 }
 

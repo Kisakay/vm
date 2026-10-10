@@ -16,8 +16,10 @@ import { vSerial, stopSerial } from "./views/serial.js";
 import { vNetworks } from "./views/networks.js";
 import { vAudit } from "./views/audit.js";
 import { vUsers } from "./views/users.js";
+import { vHypervisors } from "./views/hypervisors.js";
+import { renderOnboarding } from "./views/onboarding.js";
 
-const TITLES: Record<Exclude<RouteName, "vm" | "serial">, string> = {
+const TITLES: Record<Exclude<RouteName, "vm" | "serial" | "onboarding">, string> = {
   dashboard: "t_dashboard",
   machines: "t_machines",
   create: "t_create",
@@ -27,6 +29,7 @@ const TITLES: Record<Exclude<RouteName, "vm" | "serial">, string> = {
   audit: "t_audit",
   settings: "t_settings",
   users: "nav_users",
+  hypervisors: "nav_hypervisors",
 };
 
 function setTitle(text: string): void {
@@ -59,16 +62,22 @@ export function route(): void {
       return;
     }
   }
+  // First-start onboarding: public, the view checks `needed` itself.
+  if (r.name === "onboarding") {
+    setTitle(t("ob_title"));
+    renderOnboarding();
+    return;
+  }
   // Role guards (the backend enforces them too: this only hides).
-  if (r.name === "users" && ROLE !== "admin") {
+  if ((r.name === "users" || r.name === "hypervisors") && ROLE !== "admin") {
     go("#/dashboard");
     return;
   }
-  if (ROLE === "user" && (r.name === "create" || r.name === "isos" || r.name === "networks" || r.name === "audit")) {
+  if (ROLE === "user" && (r.name === "create" || r.name === "isos" || r.name === "networks" || r.name === "audit" || r.name === "hypervisors")) {
     go("#/dashboard");
     return;
   }
-  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users" || r.name === "serial")) {
+  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users" || r.name === "serial" || r.name === "hypervisors")) {
     go("#/dashboard");
     return;
   }
@@ -93,7 +102,7 @@ export function route(): void {
   }
   const name = r.name as keyof typeof TITLES;
   setTitle(t(TITLES[name]));
-  ({ dashboard: vDashboard, machines: vMachines, create: vCreate, isos: vIsos, networks: vNetworks, roadmap: vRoadmap, audit: vAudit, settings: vSettings, users: vUsers })[name]();
+  ({ dashboard: vDashboard, machines: vMachines, create: vCreate, isos: vIsos, networks: vNetworks, roadmap: vRoadmap, audit: vAudit, settings: vSettings, users: vUsers, hypervisors: vHypervisors })[name]();
   bindGoLinks();
 }
 

@@ -15,13 +15,13 @@
 // Generate a key: bun run genkey
 
 import { timingSafeEqual, createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, appendFileSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, appendFileSync, mkdirSync, statSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -91,6 +91,7 @@ const RESET_TTL_MS = 3600 * 1000;
 // Remote example: {name:"hv1", uri:"qemu+ssh://root@192.168.50.10/system",
 //   ssh:"root@192.168.50.10", pool:"default"}. Empty = local daemon.
 interface HV {
+  id: string;
   name: string;
   uri: string;
   ssh: string;
@@ -108,7 +109,7 @@ function parseHVs(): HV[] {
           const name = String(e?.name ?? "").trim();
           if (!name || !/^[a-zA-Z0-9._-]+$/.test(name) || out.some((h) => h.name === name)) continue;
           const uri = String(e?.uri ?? "");
-          out.push({ name, uri, ssh: String(e?.ssh ?? ""), pool: String(e?.pool ?? "") || "default", remote: uri !== "" });
+          out.push({ id: "nix:" + name, name, uri, ssh: String(e?.ssh ?? ""), pool: String(e?.pool ?? "") || "default", remote: uri !== "" });
         }
         if (out.length) return out;
         console.error("[hv] HYPERVISORS invalid/empty, legacy fallback");
@@ -117,21 +118,23 @@ function parseHVs(): HV[] {
       console.error("[hv] invalid HYPERVISORS JSON, legacy fallback: " + (e?.message ?? e));
     }
   }
-  return [{ name: "default", uri: LIBVIRT_URI, ssh: REMOTE_SSH, pool: LIBVIRT_POOL, remote: REMOTE }];
+  return [{ id: "legacy", name: "default", uri: LIBVIRT_URI, ssh: REMOTE_SSH, pool: LIBVIRT_POOL, remote: REMOTE }];
 }
-const HVS = parseHVs();
-const DEFAULT_HV = HVS[0];
+let HVS = parseHVs();
+function defaultHv(): HV {
+  return HVS[0];
+}
 if (HVS.length > 1) console.error(`[hv] ${HVS.length} hypervisors: ${HVS.map((h) => h.name).join(", ")}`);
 
 const HV_GLOBAL_ROUTES = ["/api/auth/", "/api/hypervisors", "/api/audit", "/api/jobs/", "/api/users"];
 // Per-request hv resolution: global routes -> default, otherwise ?hv= (400 if unknown).
 function hvFromParam(v: string | null, p: string): HV | null {
-  if (HV_GLOBAL_ROUTES.some((pre) => p.startsWith(pre))) return DEFAULT_HV;
+  if (HV_GLOBAL_ROUTES.some((pre) => p.startsWith(pre))) return defaultHv();
   return hvByName(v);
 }
 
 function hvByName(name: string | null | undefined): HV | null {
-  if (!name) return DEFAULT_HV;
+  if (!name) return defaultHv();
   return HVS.find((h) => h.name === name) ?? null;
 }
 
@@ -140,7 +143,7 @@ function hvByName(name: string | null | undefined): HV | null {
 import { AsyncLocalStorage } from "node:async_hooks";
 const hvStore = new AsyncLocalStorage<HV>();
 function curHV(): HV {
-  return hvStore.getStore() ?? DEFAULT_HV;
+  return hvStore.getStore() ?? defaultHv();
 }
 
 // Remote ISO folder: first of REMOTE_ISO_DIRS that is (or becomes) writable.
@@ -223,6 +226,140 @@ function noteFail(ip: string): void {
   fails.set(ip, s);
 }
 
+// Onboarding: dedicated rate-limit (5 tries/hour/IP) + step tokens (1 h).
+const onboardFails = new Map<string, { n: number; resetAt: number }>();
+function onboardLimited(ip: string): boolean {
+  const now = Date.now();
+  const st = onboardFails.get(ip);
+  return !!st && st.resetAt > now && st.n >= 5;
+}
+function onboardNoteFail(ip: string): void {
+  const now = Date.now();
+  const st = onboardFails.get(ip);
+  const s = st && st.resetAt > now ? st : { n: 0, resetAt: now + 3600_000 };
+  s.n++;
+  onboardFails.set(ip, s);
+}
+const setupTokens = new Map<string, number>();
+function validSetupToken(t: string): boolean {
+  const exp = setupTokens.get(t);
+  if (!exp) return false;
+  if (exp < Date.now()) {
+    setupTokens.delete(t);
+    return false;
+  }
+  return true;
+}
+
+/** Onboarding required? (never done AND no admin in the database). */
+function onboardingNeeded(): boolean {
+  try {
+    if (!udb()) return false;
+    return getMeta("onboarded") !== "1" && countAdmins() === 0;
+  } catch {
+    return false;
+  }
+}
+
+async function onboardingRoute(p: string, req: Request): Promise<Response | null> {
+  const d = udb();
+  if (!d) return bad("accounts disabled", 503);
+  const ip = clientIp(req);
+  if (onboardLimited(ip)) return bad("too many attempts, try again in an hour", 429);
+  const b = (await req.json().catch(() => ({}))) as any;
+
+  if (p === "/api/onboarding/admin") {
+    if (!onboardingNeeded()) {
+      onboardNoteFail(ip);
+      return bad("onboarding already done", 409);
+    }
+    const first = String(b.first_name ?? "");
+    const last = String(b.last_name ?? "");
+    const email = String(b.email ?? "").trim().toLowerCase();
+    if (validateProfileName(first) || validateProfileName(last)) {
+      onboardNoteFail(ip);
+      return bad("invalid first/last name (1-64 characters)", 400);
+    }
+    if (!isValidEmail(email)) {
+      onboardNoteFail(ip);
+      return bad("invalid email", 400);
+    }
+    const pol = passwordPolicy(String(b.password ?? ""));
+    if (pol) {
+      onboardNoteFail(ip);
+      return bad(pol, 400);
+    }
+    if (getUserByEmail(email)) {
+      onboardNoteFail(ip);
+      return bad("account exists", 409);
+    }
+    let u;
+    try {
+      u = createUser(email, "admin");
+    } catch {
+      onboardNoteFail(ip);
+      return bad("account exists", 409);
+    }
+    setUserProfile(u.id, first, last);
+    setUserPassword(u.id, await Bun.password.hash(String(b.password)));
+    deleteUserTokens(u.id);
+    const setup = randomBytes(24).toString("hex");
+    setupTokens.set(setup, Date.now() + 3600_000);
+    audit("onboard-admin", u.email, "first admin created", req);
+    return Response.json({ ok: true, user: { id: u.id, email: u.email }, setupToken: setup });
+  }
+
+  if (p === "/api/onboarding/hypervisor") {
+    const setup = String(b.setupToken ?? "");
+    if (!validSetupToken(setup)) {
+      onboardNoteFail(ip);
+      return bad("invalid or expired setup session", 403);
+    }
+    const v = validateHvInput({
+      name: String(b.name ?? "default"),
+      uri: String(b.uri ?? ""),
+      ssh: String(b.ssh ?? ""),
+      pool: String(b.pool ?? "default"),
+    });
+    if (typeof v === "string") {
+      onboardNoteFail(ip);
+      return bad(v, 400);
+    }
+    try {
+      const ex = getHypervisor("legacy");
+      if (ex) {
+        updateHypervisor("legacy", { name: v.name, uri: v.uri, ssh: v.ssh, pool: v.pool });
+      } else {
+        d.query("INSERT INTO hypervisors(id, name, uri, ssh, pool, active, created_at) VALUES(?,?,?,?,?,?,?)").run(
+          "legacy", v.name, v.uri, v.ssh, v.pool, 0, Date.now()
+        );
+      }
+    } catch (e: any) {
+      return bad("save failed: " + (e?.message ?? e), 500);
+    }
+    const hv: HV = { id: "legacy", name: v.name, uri: v.uri, ssh: v.ssh, pool: v.pool, remote: v.uri !== "" };
+    const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
+    setHypervisorActive("legacy", t.virshOk);
+    reloadHVs();
+    audit("onboard-hv", v.name, `${v.uri || "local"} (virsh:${t.virshOk ? "ok" : "ko"})`, req);
+    return Response.json({ ok: true, test: t });
+  }
+
+  if (p === "/api/onboarding/finish") {
+    const setup = String(b.setupToken ?? "");
+    if (!validSetupToken(setup)) {
+      onboardNoteFail(ip);
+      return bad("invalid or expired setup session", 403);
+    }
+    setupTokens.delete(setup);
+    setMeta("onboarded", "1");
+    audit("onboard", "onboarding", "completed", req);
+    return Response.json({ ok: true });
+  }
+
+  return null;
+}
+
 type Role = "admin" | "reader" | "user";
 const extraKeys: Array<{ role: Role; hash: Buffer }> = [];
 function loadExtraKeys(): void {
@@ -253,6 +390,16 @@ function roleOf(bearer: string | null): Role | null {
       sessions.delete(bearer);
       return null;
     }
+    // Fresh role from the database (immediate demotion/deactivation,
+    // even without explicit revocation). Fallback: stored role if database is down.
+    if (s.userId && udb()) {
+      const u = getUserById(s.userId);
+      if (!u || !u.active) {
+        sessions.delete(bearer);
+        return null;
+      }
+      return u.role === "admin" ? "admin" : "user";
+    }
     return s.role;
   }
   return null;
@@ -262,7 +409,33 @@ function roleOf(bearer: string | null): Role | null {
 // (unpollable otherwise). Revoked at logout, purged when expired.
 // "user" sessions carry userId + email (mail+password accounts).
 const SESSION_TTL_MS = 12 * 3600 * 1000;
-const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number }>();
+const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string }>();
+
+/** Revokes an account's sessions (returns the count). Role change/reset/deletion. */
+function revokeUserSessions(userId: string, exceptToken?: string | null): number {
+  let n = 0;
+  for (const [tok, s] of sessions) {
+    if (s.userId === userId && tok !== exceptToken) {
+      sessions.delete(tok);
+      n++;
+    }
+  }
+  return n;
+}
+
+// Avatars: <userId>.<ext> files (png/jpeg/webp, 512 KB max, magic bytes).
+const AVATAR_DIR = process.env.AVATAR_DIR ?? "/var/lib/vm-manager/avatars";
+const AVATAR_MAX = 512 * 1024;
+function avatarPath(userId: string, ext: string): string {
+  if (!/^[0-9a-f]+$/.test(userId)) throw new Error("invalid avatar");
+  if (ext !== "png" && ext !== "jpg" && ext !== "webp") throw new Error("invalid avatar");
+  return AVATAR_DIR + "/" + userId + "." + ext;
+}
+function avatarFileOf(u: { id: string; avatar: string }): string | null {
+  const m = /^([0-9a-f]+)\.(png|jpg|webp)$/.exec(u.avatar ?? "");
+  if (!m || m[1] !== u.id) return null;
+  return AVATAR_DIR + "/" + m[1] + "." + m[2];
+}
 
 function sessionOf(bearer: string | null): { role: Role; userId?: string; email?: string; expires: number } | null {
   if (!bearer) return null;
@@ -431,9 +604,10 @@ async function publicAccountRoute(p: string, req: Request): Promise<Response | n
       }
     }
     const sess = randomBytes(24).toString("hex");
-    sessions.set(sess, { role: "user", userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS });
+    const dbRole = u.role === "admin" ? "admin" : "user";
+    sessions.set(sess, { role: dbRole, userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
     audit("user-login", u.email, "session 12h", req);
-    return Response.json({ ok: true, session: sess, role: "user", email: u.email, expiresIn: SESSION_TTL_MS / 1000 });
+    return Response.json({ ok: true, session: sess, role: dbRole, email: u.email, first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "", expiresIn: SESSION_TTL_MS / 1000 });
   }
 
   if (p === "/api/auth/set-password") {
@@ -580,7 +754,7 @@ async function runFetch(id: string, targetUrl: string, finalP: string, hv: HV = 
       const mk = await sshRun(["mkdir", "-p", dirname(finalP)], hv);
       if (mk.code !== 0) return fail("remote directory creation: " + (mk.err || ("exit " + mk.code)));
       const dl = Bun.spawn(["curl", "-sSLf", "--max-time", "0", targetUrl], { stdout: "pipe", stderr: "ignore" });
-      const up = Bun.spawn([...sshBase(), hv.ssh, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+      const up = Bun.spawn([...sshBase(hv), hv.ssh, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
       const w = (up as any).stdin;
       if (!w) throw new Error("ssh stdin unavailable");
       for await (const chunk of (dl.stdout as any)) {
@@ -728,7 +902,7 @@ function readSchedules(): SchedFile {
     if (!j || typeof j !== "object") return {};
     const o = j as Record<string, unknown>;
     const first = Object.values(o)[0];
-    if (Array.isArray(first)) return { [DEFAULT_HV.name]: o as Record<string, ScheduleEntry[]> };
+    if (Array.isArray(first)) return { [defaultHv().name]: o as Record<string, ScheduleEntry[]> };
     return o as SchedFile;
   } catch {
     return {};
@@ -747,7 +921,7 @@ setInterval(() => {
     const now = new Date();
     const stamp = now.toISOString().slice(0, 16);
     for (const [hvName, byVm] of Object.entries(all)) {
-      const hv = hvByName(hvName) ?? DEFAULT_HV;
+      const hv = hvByName(hvName) ?? defaultHv();
       if (!byVm || typeof byVm !== "object") continue;
       for (const [vm, list] of Object.entries(byVm)) {
       const dvm = vmDisp(vm);
@@ -802,10 +976,20 @@ function bad(msg: string, status = 400) {
 // All virsh calls go through the URI (local or qemu+ssh://...) of the current
 // hypervisor (request) or an explicit one. The effective URI adds key + known_hosts,
 // otherwise virsh's internal ssh would use neither.
+function sshDir(): string {
+  return dirname(SSH_KEY_FILE || "/var/lib/vm-manager/ssh/id_hv");
+}
+/** Node SSH private key: legacy `id_hv` for legacy, `hv-<id>` otherwise. */
+function hvKeyFile(hv: HV): string {
+  if (!hv.remote) return "";
+  if (hv.id === "legacy" || !SSH_KEY_FILE) return SSH_KEY_FILE;
+  return sshDir() + "/hv-" + hv.id;
+}
 function effectiveUri(hv: HV = curHV()): string {
   if (!hv.remote) return "";
   const params: string[] = [];
-  if (SSH_KEY_FILE) params.push(`keyfile=${SSH_KEY_FILE}`);
+  const kf = hvKeyFile(hv);
+  if (kf) params.push(`keyfile=${kf}`);
   if (SSH_KNOWN_HOSTS_FILE) params.push(`known_hosts=${SSH_KNOWN_HOSTS_FILE}`);
   if (LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") params.push("known_hosts_verify=ignore");
   if (!params.length) return hv.uri;
@@ -838,9 +1022,10 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
   return out;
 }
 
-function sshBase(): string[] {
+function sshBase(hv: HV = curHV()): string[] {
   const a = ["ssh", "-o", "BatchMode=yes", "-o", `StrictHostKeyChecking=${SSH_STRICT}`, "-o", "ConnectTimeout=10"];
-  if (SSH_KEY_FILE) a.push("-i", SSH_KEY_FILE);
+  const kf = hvKeyFile(hv);
+  if (kf) a.push("-i", kf);
   if (SSH_KNOWN_HOSTS_FILE) a.push("-o", `UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE}`);
   return a;
 }
@@ -851,12 +1036,187 @@ function sshBase(): string[] {
 const sq = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 async function sshRun(remoteCmd: string[], hv: HV = curHV()) {
   if (!hv.ssh) throw new Error("REMOTE_SSH not configured (required in remote mode)");
-  return run([...sshBase(), hv.ssh, "--", ...remoteCmd.map(sq)]);
+  return run([...sshBase(hv), hv.ssh, "--", ...remoteCmd.map(sq)]);
 }
 // Shell string run as is (redirections...). Only use with paths already quoted via sq().
 async function sshRaw(shell: string, hv: HV = curHV()) {
   if (!hv.ssh) throw new Error("REMOTE_SSH not configured (required in remote mode)");
-  return run([...sshBase(), hv.ssh, shell]);
+  return run([...sshBase(hv), hv.ssh, shell]);
+}
+
+/** SSH host of the node (from `user@host`, otherwise from the libvirt URI). */
+export function hvHostOf(hv: { ssh: string; uri: string }): string {  const s = (hv.ssh.split("@").pop() ?? "").trim();
+  if (s) return s;
+  const m = hv.uri.match(/@([^/:]+)/) ?? hv.uri.match(/:\/\/([^/:]+)/);
+  return m ? m[1] : "";
+}
+
+/** Node active? (1 by default: env without database, unknown node). */
+function hvActive(h: HV): number {
+  try {
+    if (!udb()) return 1;
+    const r = getHypervisor(h.id);
+    return r ? r.active : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** Non-destructive probe: fingerprint (keyscan) + virsh + ssh. Nothing is written. */
+async function probeHv(uri: string, ssh: string, keyFile: string): Promise<{ fingerprint: string | null; virshOk: boolean; sshOk: boolean; trusted: boolean; error: string }> {
+  let fingerprint: string | null = null;
+  const host = hvHostOf({ ssh, uri });
+  if (host) {
+    const ks = await run(["ssh-keyscan", "-t", "ed25519", host]);
+    const lines = (ks.out || "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    if (ks.code === 0 && lines.length) {
+      const tmp = tmpdir() + "/hvfp-" + randomBytes(6).toString("hex");
+      try {
+        writeFileSync(tmp, lines.join("\n") + "\n");
+        const lf = await run(["ssh-keygen", "-lf", tmp]);
+        const m = (lf.out || "").match(/SHA256:\S+/);
+        if (m) fingerprint = m[0];
+      } catch {} finally {
+        try { unlinkSync(tmp); } catch {}
+      }
+    }
+  }
+  let trusted = false;
+  if (SSH_KNOWN_HOSTS_FILE && host && existsSync(SSH_KNOWN_HOSTS_FILE)) {
+    const f = await run(["ssh-keygen", "-F", host, "-f", SSH_KNOWN_HOSTS_FILE]);
+    trusted = f.code === 0 && !!f.out.trim();
+  }
+  let virshOk = false;
+  let error = "";
+  if (!uri) {
+    const v = await run(["virsh", "list", "--name"]);
+    virshOk = v.code === 0;
+    if (!virshOk) error = v.err || "local libvirt unreachable";
+  } else {
+    const params: string[] = [];
+    if (keyFile && existsSync(keyFile)) params.push(`keyfile=${keyFile}`);
+    if (SSH_KNOWN_HOSTS_FILE) params.push(`known_hosts=${SSH_KNOWN_HOSTS_FILE}`);
+    // Connectivity probe: the fingerprint is verified separately (explicit trust).
+    params.push("known_hosts_verify=ignore");
+    const v = await run(["virsh", "-c", uri + (uri.includes("?") ? "&" : "?") + params.join("&"), "list", "--name"]);
+    virshOk = v.code === 0;
+    if (!virshOk) error = v.err || "virsh unreachable";
+  }
+  let sshOk = true;
+  if (ssh) {
+    const s = await run([
+      "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+      "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+      ...((keyFile && existsSync(keyFile)) ? ["-i", keyFile] : []),
+      ssh, "--", "echo", "ok",
+    ]);
+    sshOk = s.code === 0 && s.out.trim() === "ok";
+    if (!sshOk && !error) error = s.err || "ssh unreachable";
+  }
+  return { fingerprint, virshOk, sshOk, trusted, error };
+}
+
+function validateHvInput(b: any): { name: string; uri: string; ssh: string; pool: string } | string {
+  const name = String(b?.name ?? "").trim();
+  if (!name || !/^[a-zA-Z0-9._-]+$/.test(name) || name.length > 32) return "invalid node name (a-z, 0-9, _ - ., max 32)";
+  const uri = String(b?.uri ?? "").trim();
+  if (uri && !/^qemu(\+ssh|\+tcp)?(;.*)?:\/\//.test(uri) && !uri.startsWith("qemu:///")) {
+    if (!uri.startsWith("qemu")) return "invalid libvirt URI (qemu:///… or qemu+ssh://…)";
+  }
+  const ssh = String(b?.ssh ?? "").trim();
+  if (ssh && !/^[^@\s]+@[^@\s]+$/.test(ssh)) return "invalid ssh (user@host expected)";
+  if (/\+ssh/.test(uri) && !ssh) return "ssh required with a qemu+ssh:// URI";
+  const pool = String(b?.pool ?? "").trim() || "default";
+  if (!/^[a-zA-Z0-9._-]+$/.test(pool)) return "invalid pool (a-z, 0-9, _ - .)";
+  return { name, uri, ssh, pool };
+}
+
+/** Loads nodes from the database. Empty/missing -> env/Nix config (fallback). */
+export function loadHVsFromDb(): HV[] {
+  try {
+    if (!udb()) return [];
+    const rows = listHypervisors();
+    if (!rows.length) return [];
+    return rows.map((r) => ({
+      id: r.id, name: r.name, uri: r.uri, ssh: r.ssh,
+      pool: r.pool || "default", remote: r.uri !== "",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** One-time import of the Nix/env config into the database (zero regression). */
+export function importNixHVs(): void {
+  try {
+    if (!udb() || getMeta("hv_imported") === "1") return;
+    const cur = parseHVs();
+    for (const h of cur) {
+      if (getHypervisorByName(h.name)) continue;
+      try {
+        needDbForImport(h);
+      } catch {}
+    }
+    setMeta("hv_imported", "1");
+  } catch {}
+}
+
+function needDbForImport(h: HV): void {
+  const db = udb();
+  if (!db) return;
+  const id = h.id === "legacy" ? "legacy" : newId();
+  db.query("INSERT INTO hypervisors(id, name, uri, ssh, pool, active, created_at) VALUES(?,?,?,?,?,?,?)").run(
+    id, h.name, h.uri, h.ssh, h.pool, 1, Date.now()
+  );
+}
+
+/** Reloads HVS from the database (called at boot and by /api/hypervisors/reload). */
+export function reloadHVs(): HV[] {
+  const fromDb = loadHVsFromDb();
+  if (fromDb.length) {
+    HVS = fromDb;
+    if (HVS.length > 1) console.error(`[hv] ${HVS.length} hypervisors (base): ${HVS.map((h) => h.name).join(", ")}`);
+  }
+  writeHvSshConfig();
+  return HVS;
+}
+
+/** Multiplexing SSH config of remote nodes (included via static Include, see Nix module). */
+export function writeHvSshConfig(): void {
+  try {
+    const dir = sshDir() + "/config.d";
+    mkdirSync(dir, { recursive: true });
+    const lines = ["# generated by vm-manager (reload HV), do not edit"];
+    for (const h of HVS) {
+      if (!h.remote || !h.ssh) continue;
+      const host = hvHostOf(h);
+      if (!host) continue;
+      lines.push(`Host ${host}`);
+      lines.push(`  ControlMaster auto`);
+      lines.push(`  ControlPath ${sshDir()}/cm-%r@%h-%p`);
+      lines.push(`  ControlPersist 300`);
+      lines.push(`  ConnectTimeout 10`);
+      lines.push(`  BatchMode yes`);
+      const kf = hvKeyFile(h);
+      if (kf) lines.push(`  IdentityFile ${kf}`);
+      if (SSH_KNOWN_HOSTS_FILE) lines.push(`  UserKnownHostsFile ${SSH_KNOWN_HOSTS_FILE}`);
+      lines.push(`  StrictHostKeyChecking ${SSH_STRICT}`);
+    }
+    writeFileSync(dir + "/hv.conf", lines.join("\n") + "\n");
+  } catch (e: any) {
+    console.error("[hv] SSH config write failed: " + (e?.message ?? e));
+  }
+}
+
+/** Purges ControlMaster sockets (stale connections after reload/removal). */
+export function purgeHvControlMasters(): void {
+  try {
+    for (const f of readdirSync(sshDir())) {
+      if (f.startsWith("cm-")) {
+        try { unlinkSync(sshDir() + "/" + f); } catch {}
+      }
+    }
+  } catch {}
 }
 
 // Hypervisor network counters (local: direct /proc, remote: SSH).
@@ -1145,15 +1505,21 @@ async function handleApi(req: Request, url: URL, p: string): Promise<Response> {
       // Accounts: login/invitation/reset without prior auth (IP anti-bruteforce kept).
       if (
         req.method === "POST" &&
-        (p === "/api/auth/user-login" || p === "/api/auth/set-password" || p === "/api/auth/reset-request")
+        (p === "/api/auth/user-login" || p === "/api/auth/set-password" || p === "/api/auth/reset-request" ||
+          p === "/api/onboarding/admin" || p === "/api/onboarding/hypervisor" || p === "/api/onboarding/finish")
       ) {
         const st = fails.get(clientIp(req));
         if (st && st.banUntil > Date.now()) return bad("too many attempts, try again later", 429);
         try {
+          if (p.startsWith("/api/onboarding/")) return (await onboardingRoute(p, req)) ?? bad("not found", 404);
           return (await publicAccountRoute(p, req)) ?? bad("not found", 404);
         } catch (e: any) {
           return bad(e?.message ?? "error", 500);
         }
+      }
+      // Onboarding: public state (the router redirects to #/onboarding if required).
+      if (p === "/api/onboarding" && req.method === "GET") {
+        return Response.json({ ok: true, needed: onboardingNeeded() });
       }
       if (!isAuthorized(req)) {
         const st = fails.get(clientIp(req));
@@ -1199,15 +1565,169 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
       try {
         if (p === "/api/auth/verify" && req.method === "GET") {
           let hasTotp = false;
-          if (me?.userId && udb()) hasTotp = !!getUserById(me.userId)?.totp_secret;
-          return Response.json({ ok: true, role, email: me?.email ?? null, totp: hasTotp });
+          let prof: { first_name?: string; last_name?: string; avatar?: string } = {};
+          if (me?.userId && udb()) {
+            const u = getUserById(me.userId);
+            hasTotp = !!u?.totp_secret;
+            if (u) prof = { first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "" };
+          }
+          return Response.json({ ok: true, role, email: me?.email ?? null, totp: hasTotp, ...prof });
         }
 
         if (p === "/api/hypervisors" && req.method === "GET") {
           return Response.json({
             ok: true,
-            hypervisors: HVS.map((h) => ({ name: h.name, host: remoteHost(h), remote: h.remote, pool: h.pool })),
+            hypervisors: HVS.map((h) => {
+              // Detailed URI/SSH: admin only (not for readers/accounts).
+              let full: { uri?: string; ssh?: string } = {};
+              if (role === "admin") {
+                try {
+                  const r = udb() ? getHypervisor(h.id) : null;
+                  if (r) full = { uri: r.uri, ssh: r.ssh };
+                } catch {}
+              }
+              return { id: h.id, name: h.name, host: remoteHost(h), remote: h.remote, pool: h.pool, active: hvActive(h), ...full };
+            }),
           });
+        }
+
+
+        // P3: creation (inactive + generated key, activation via test+trust).
+        if (p === "/api/hypervisors" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const v = validateHvInput(b);
+          if (typeof v === "string") return bad(v, 400);
+          if (getHypervisorByName(v.name)) return bad("node name already in use", 409);
+          let row;
+          try {
+            row = createHypervisor(v.name, v.uri, v.ssh, v.pool);
+          } catch {
+            return bad("node name already in use", 409);
+          }
+          if (v.uri) {
+            try {
+              mkdirSync(sshDir(), { recursive: true });
+              const kg = await run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", sshDir() + "/hv-" + row.id, "-C", "vm-manager-" + v.name]);
+              if (kg.code !== 0) {
+                deleteHypervisor(row.id);
+                return bad("key generation failed: " + (kg.err || ""), 500);
+              }
+            } catch (e: any) {
+              try { deleteHypervisor(row.id); } catch {}
+              return bad("key generation failed: " + (e?.message ?? e), 500);
+            }
+          }
+          reloadHVs();
+          audit("hv-create", v.name, `${v.uri || "local"} (inactive, awaiting trust)`, req);
+          return Response.json({ ok: true, hypervisor: row });
+        }
+
+        {
+          const hm = p.match(/^\/api\/hypervisors\/([0-9a-f]+)(\/test|\/trust)?$/);
+          if (hm && (req.method === "GET" || req.method === "PUT" || req.method === "DELETE" || req.method === "POST")) {
+            if (role !== "admin") return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const row = getHypervisor(hm[1]);
+            if (!row) return bad("node not found", 404);
+            const hv: HV = { id: row.id, name: row.name, uri: row.uri, ssh: row.ssh, pool: row.pool, remote: row.uri !== "" };
+            if (hm[2] === "/test" && req.method === "POST") {
+              const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
+              return Response.json({ ok: true, test: t });
+            }
+            if (hm[2] === "/trust" && req.method === "POST") {
+              const b = (await req.json().catch(() => ({}))) as any;
+              const want = String(b.fingerprint ?? "").trim();
+              if (!hv.remote) {
+                setHypervisorActive(row.id, true);
+                reloadHVs();
+                audit("hv-trust", row.name, "local (nothing to verify)", req);
+                return Response.json({ ok: true });
+              }
+              if (!want || !want.startsWith("SHA256:")) return bad("SHA256:… fingerprint required (see test)", 400);
+              const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
+              if (!t.fingerprint) return bad("keyscan failed: " + (t.error || "host unreachable"), 502);
+              if (t.fingerprint !== want) return bad(`fingerprint mismatch (expected ${want}, got ${t.fingerprint}); refused`, 400);
+              const host = hvHostOf(hv);
+              try {
+                mkdirSync(sshDir(), { recursive: true });
+                const ks = await run(["ssh-keyscan", "-t", "ed25519", host]);
+                const lines = (ks.out || "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+                if (ks.code !== 0 || !lines.length) return bad("keyscan impossible", 502);
+                let known = "";
+                try { known = SSH_KNOWN_HOSTS_FILE && existsSync(SSH_KNOWN_HOSTS_FILE) ? readFileSync(SSH_KNOWN_HOSTS_FILE, "utf8") : ""; } catch {}
+                const add = lines.filter((l) => !known.includes(l.split(" ").slice(1).join(" ") || l));
+                if (add.length && SSH_KNOWN_HOSTS_FILE) {
+                  appendFileSync(SSH_KNOWN_HOSTS_FILE, add.join("\n") + "\n");
+                }
+              } catch (e: any) {
+                return bad("writing known_hosts failed: " + (e?.message ?? e), 500);
+              }
+              setHypervisorActive(row.id, true);
+              reloadHVs();
+              purgeHvControlMasters();
+              audit("hv-trust", row.name, want, req);
+              notify("hv.trusted", { hv: row.name, fingerprint: want });
+              return Response.json({ ok: true });
+            }
+            if (!hm[2] && req.method === "GET") return Response.json({ ok: true, hypervisor: row });
+            if (!hm[2] && req.method === "PUT") {
+              const b = (await req.json().catch(() => ({}))) as any;
+              // State toggle only (UI toggle).
+              if (b.active !== undefined && b.name === undefined && b.uri === undefined && b.ssh === undefined && b.pool === undefined) {
+                setHypervisorActive(row.id, !!b.active);
+                reloadHVs();
+                purgeHvControlMasters();
+                audit("hv-toggle", row.name, b.active ? "enabled" : "disabled", req);
+                return Response.json({ ok: true, hypervisor: getHypervisor(row.id) });
+              }
+              const patch: { name?: string; uri?: string; ssh?: string; pool?: string } = {};
+              if (b.name !== undefined) patch.name = String(b.name ?? "");
+              if (b.uri !== undefined) patch.uri = String(b.uri ?? "");
+              if (b.ssh !== undefined) patch.ssh = String(b.ssh ?? "");
+              if (b.pool !== undefined) patch.pool = String(b.pool ?? "");
+              const merged = { name: patch.name ?? row.name, uri: patch.uri ?? row.uri, ssh: patch.ssh ?? row.ssh, pool: patch.pool ?? row.pool };
+              const verr = validateHvInput(merged);
+              if (typeof verr === "string") return bad(verr, 400);
+              if (merged.name !== row.name && getHypervisorByName(merged.name)) return bad("node name already in use", 409);
+              try {
+                updateHypervisor(row.id, patch);
+              } catch (e: any) {
+                return bad(e?.message ?? "update failed", 400);
+              }
+              reloadHVs();
+              purgeHvControlMasters();
+              const after = getHypervisor(row.id);
+              audit("hv-update", row.name, JSON.stringify(patch), req);
+              return Response.json({ ok: true, hypervisor: after });
+            }
+            if (!hm[2] && req.method === "DELETE") {
+              // Refused if domains exist on it (no silent cascade).
+              const l = await run(hv.remote ? ["virsh", "-c", effectiveUri(hv), "list", "--all", "--name"] : ["virsh", "list", "--all", "--name"]);
+              const domains = l.code === 0 ? l.out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
+              if (domains.length) return bad(`${domains.length} domain(s) on this node (${domains.slice(0, 5).join(", ")}); empty it first`, 400);
+              const kf = hvKeyFile(hv);
+              if (kf && kf !== SSH_KEY_FILE) {
+                try { unlinkSync(kf); } catch {}
+                try { unlinkSync(kf + ".pub"); } catch {}
+              }
+              deleteHypervisor(row.id);
+              reloadHVs();
+              purgeHvControlMasters();
+              audit("hv-delete", row.name, "node deleted", req);
+              return Response.json({ ok: true });
+            }
+            return bad("not found", 404);
+          }
+        }
+
+        if (p === "/api/hypervisors/reload" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
+          reloadHVs();
+          purgeHvControlMasters();
+          audit("hv-reload", "hypervisors", `${HVS.length} node(s)`, req);
+          return Response.json({ ok: true, hypervisors: HVS.map((h) => ({ id: h.id, name: h.name, active: hvActive(h) })) });
         }
 
         if (p === "/api/auth/login" && req.method === "POST") {
@@ -1221,7 +1741,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             }
           }
           const sess = randomBytes(24).toString("hex");
-          sessions.set(sess, { role, expires: Date.now() + SESSION_TTL_MS });
+          sessions.set(sess, { role, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
           audit("login", role, "session 12h", req);
           return Response.json({ ok: true, session: sess, role, expiresIn: SESSION_TTL_MS / 1000 });
         }
@@ -1320,16 +1840,83 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const email = String(b.email ?? "").trim().toLowerCase();
           if (!isValidEmail(email)) return bad("invalid email", 400);
           if (getUserByEmail(email)) return bad("account exists", 409);
+          const first = String(b.first_name ?? "");
+          const last = String(b.last_name ?? "");
+          if ((first || last) && (validateProfileName(first) || validateProfileName(last))) {
+            return bad("invalid first/last name (1-64 characters)", 400);
+          }
+          const newRole = String(b.role ?? "user");
+          if (newRole !== "user" && newRole !== "admin") return bad("invalid role (user|admin)", 400);
           let u;
           try {
-            u = createUser(email);
+            u = createUser(email, newRole);
           } catch {
             return bad("account exists", 409);
           }
+          if (first || last) setUserProfile(u.id, first, last);
           const raw = createToken(u.id, "invite", INVITE_TTL_MS);
           void sendInvite(u.email, raw);
-          audit("user-create", email, "account created", req);
-          return Response.json({ ok: true, user: { id: u.id, email: u.email }, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
+          audit("user-create", email, `account created (role ${newRole})`, req);
+          return Response.json({ ok: true, user: { id: u.id, email: u.email, role: newRole, first_name: first.trim(), last_name: last.trim() }, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
+        }
+
+        // P2: profile + role editing.
+        if (p.match(/^\/api\/users\/[0-9a-f]+$/) && req.method === "PUT") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const uid = p.slice("/api/users/".length);
+          const u = getUserById(uid);
+          if (!u) return bad("account not found", 404);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const changed: string[] = [];
+          if (b.first_name !== undefined || b.last_name !== undefined) {
+            const first = String(b.first_name ?? u.first_name ?? "");
+            const last = String(b.last_name ?? u.last_name ?? "");
+            if (validateProfileName(first) || validateProfileName(last)) return bad("invalid first/last name (1-64 characters)", 400);
+            setUserProfile(u.id, first, last);
+            changed.push("profile");
+          }
+          if (b.email !== undefined) {
+            const email = String(b.email ?? "").trim().toLowerCase();
+            if (!isValidEmail(email)) return bad("invalid email", 400);
+            const dupe = getUserByEmail(email);
+            if (dupe && dupe.id !== u.id) return bad("email already in use", 409);
+            if (email !== u.email) {
+              setUserEmail(u.id, email);
+              changed.push("email");
+            }
+          }
+          if (b.role !== undefined) {
+            const nr = String(b.role ?? "");
+            if (nr !== "user" && nr !== "admin") return bad("invalid role (user|admin)", 400);
+            if (nr !== u.role) {
+              if (me?.userId === u.id && nr !== "admin") return bad("cannot remove your own admin role", 400);
+              if (u.role === "admin" && nr !== "admin" && countAdmins() <= 1) {
+                return bad("last admin: promote another one first", 400);
+              }
+              setUserRole(u.id, nr);
+              revokeUserSessions(u.id);
+              changed.push("role " + nr);
+            }
+          }
+          if (!changed.length) return Response.json({ ok: true, changed: [] as string[] });
+          audit("user-update", u.email, changed.join(", "), req);
+          return Response.json({ ok: true, changed });
+        }
+
+        // P2: admin reset (new link + session revocation).
+        if (p.match(/^\/api\/users\/[0-9a-f]+\/reset$/) && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const uid = p.slice("/api/users/".length).split("/")[0] ?? "";
+          const u = getUserById(uid);
+          if (!u) return bad("account not found", 404);
+          if (!u.active) return bad("account disabled", 400);
+          const raw = createToken(u.id, "reset", RESET_TTL_MS);
+          const n = revokeUserSessions(u.id);
+          void sendReset(u.email, raw);
+          audit("user-reset-admin", u.email, `link sent, ${n} session(s) revoked`, req);
+          return Response.json({ ok: true, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
         }
 
         if (p.startsWith("/api/users/") && (req.method === "POST" || req.method === "DELETE")) {
@@ -1339,6 +1926,37 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const u = m ? getUserById(m[1]) : null;
           if (!u) return bad("account not found", 404);
           if (req.method === "DELETE") {
+            const q = new URL(req.url).searchParams;
+            // P2: hard delete (?hard=true, transfer required if VMs).
+            if (q.get("hard") === "true") {
+              if (me?.userId === u.id) return bad("cannot delete yourself", 400);
+              if (u.role === "admin" && countAdmins() <= 1) return bad("last admin: promote another one first", 400);
+              const owned = ownedVms(u.id);
+              const transfer = String(q.get("transfer") ?? "");
+              if (owned.length && !transfer) {
+                return bad(`account assigned to ${owned.length} VM(s): specify ?transfer=<userId>`, 400);
+              }
+              if (transfer) {
+                const tgt = getUserById(transfer);
+                if (!tgt || !tgt.active) return bad("transfer recipient not found or disabled", 400);
+                if (tgt.id === u.id) return bad("cannot transfer to yourself", 400);
+                for (const vm of owned) assignVm(vm, tgt.id);
+              } else {
+                for (const vm of owned) unassignVm(vm);
+              }
+              deleteUserTokens(u.id);
+              for (const k of listUserKeys(u.id)) {
+                try { deleteUserKey(u.id, k.id); } catch {}
+              }
+              const av = avatarFileOf(u);
+              if (av) {
+                try { unlinkSync(av); } catch {}
+              }
+              revokeUserSessions(u.id);
+              deleteUserAccount(u.id);
+              audit("user-delete", u.email, owned.length ? `deleted, ${owned.length} VM(s) → ${transfer}` : "deleted", req);
+              return Response.json({ ok: true, transferred: owned.length });
+            }
             setUserActive(u.id, false);
             deleteUserTokens(u.id);
             // Immediate revocation of the account's active sessions.
@@ -1474,6 +2092,132 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (!deleteUserKey(u.id, am[2])) return bad("key not found", 404);
             audit("ssh-key-del", u.email, am[2], req);
             return Response.json({ ok: true });
+          }
+        }
+
+        // ---------- accounts: profile + avatar + sessions ----------
+        if (p === "/api/auth/profile" && req.method === "PUT") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          if (!u) return bad("account not found", 404);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const first = String(b.first_name ?? "");
+          const last = String(b.last_name ?? "");
+          const ef = validateProfileName(first);
+          const el = validateProfileName(last);
+          if (ef || el) return bad("invalid first/last name (1–64 characters)", 400);
+          setUserProfile(u.id, first, last);
+          audit("user-profile", u.email, `${first.trim()} ${last.trim()}`.trim() || "(empty)", req);
+          return Response.json({ ok: true, first_name: first.trim(), last_name: last.trim() });
+        }
+
+        if (p === "/api/auth/avatar" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          if (!u) return bad("account not found", 404);
+          let file: File | null = null;
+          try {
+            const fd = await req.formData();
+            const v = fd.get("avatar");
+            if (v instanceof File) file = v;
+          } catch {
+            return bad("multipart form expected", 400);
+          }
+          if (!file || file.size === 0) return bad("missing file", 400);
+          if (file.size > AVATAR_MAX) return bad("avatar too large (512 KB max)", 400);
+          const kind = avatarKindFromBytes(new Uint8Array(await file.arrayBuffer()));
+          if (!kind) return bad("format rejected (png/jpeg/webp only)", 400);
+          const ext = kind === "jpeg" ? "jpg" : kind;
+          try {
+            mkdirSync(AVATAR_DIR, { recursive: true });
+            const prev = avatarFileOf(u);
+            await Bun.write(avatarPath(u.id, ext), file);
+            if (prev && prev !== avatarPath(u.id, ext)) {
+              try { unlinkSync(prev); } catch {}
+            }
+            setUserAvatar(u.id, `${u.id}.${ext}`);
+          } catch (e: any) {
+            return bad("write failed: " + (e?.message ?? e), 500);
+          }
+          audit("user-avatar", u.email, ext, req);
+          return Response.json({ ok: true, avatar: `${u.id}.${ext}` });
+        }
+
+        if (p === "/api/auth/avatar" && req.method === "DELETE") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          if (!u) return bad("account not found", 404);
+          const prev = avatarFileOf(u);
+          if (prev) {
+            try { unlinkSync(prev); } catch {}
+          }
+          setUserAvatar(u.id, "");
+          audit("user-avatar", u.email, "removed", req);
+          return Response.json({ ok: true });
+        }
+
+        {
+          const am = p.match(/^\/api\/avatar\/([0-9a-f]+|me)$/);
+          if (am && req.method === "GET") {
+            if (!udb()) return bad("accounts disabled", 503);
+            const uid = am[1] === "me" ? me?.userId ?? "" : am[1];
+            const u = uid ? getUserById(uid) : null;
+            const f = u ? avatarFileOf(u) : null;
+            if (!f || !existsSync(f)) return bad("no avatar", 404);
+            const ct = f.endsWith(".png") ? "image/png" : f.endsWith(".webp") ? "image/webp" : "image/jpeg";
+            return new Response(Bun.file(f), {
+              headers: { "Content-Type": ct, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" },
+            });
+          }
+        }
+
+        if (p === "/api/auth/sessions" && req.method === "GET") {
+          if (!me?.userId) return bad("user session required", 403);
+          const cur = bearerOf(req);
+          const list: Array<{ id: string; current: boolean; createdAt: number; ip: string; expires: number }> = [];
+          for (const [tok, s] of sessions) {
+            if (s.userId !== me.userId) continue;
+            if (s.expires < Date.now()) continue;
+            list.push({
+              id: createHash("sha256").update(tok).digest("hex").slice(0, 16),
+              current: tok === cur,
+              createdAt: (s as any).createdAt ?? 0,
+              ip: (s as any).ip ?? "?",
+              expires: s.expires,
+            });
+          }
+          return Response.json({ ok: true, sessions: list });
+        }
+
+        if (p === "/api/auth/sessions" && req.method === "DELETE") {
+          if (!me?.userId) return bad("user session required", 403);
+          const cur = bearerOf(req);
+          const url2 = new URL(req.url);
+          if (url2.searchParams.get("all") === "1") {
+            const n = revokeUserSessions(me.userId, cur);
+            audit("user-sessions", me.email ?? me.userId, `revoked except current (${n})`, req);
+            return Response.json({ ok: true, revoked: n });
+          }
+          return bad("specify a session or ?all=1", 400);
+        }
+
+        {
+          const sm = p.match(/^\/api\/auth\/sessions\/([0-9a-f]{16})$/);
+          if (sm && req.method === "DELETE") {
+            if (!me?.userId) return bad("user session required", 403);
+            const cur = bearerOf(req);
+            for (const [tok, s] of sessions) {
+              if (s.userId !== me.userId) continue;
+              if (createHash("sha256").update(tok).digest("hex").slice(0, 16) !== sm[1]) continue;
+              if (tok === cur) return bad("current session: use Log out", 400);
+              sessions.delete(tok);
+              audit("user-sessions", me.email ?? me.userId, `session revoked (${sm[1]})`, req);
+              return Response.json({ ok: true });
+            }
+            return bad("session not found", 404);
           }
         }
 
@@ -2067,7 +2811,22 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             }
             if (!g) return bad("no graphical console on this VM", 400);
             if (g.type !== "vnc" && g.type !== "spice") return bad(`console ${g.type} not supported`, 400);
-            if (!g.port) return bad("start the VM first (port not allocated)", 400);
+            // Self-contained port: -1/0 = no graphical server. When stopped this is
+            // normal (actionable message); when running it is the boot race
+            // (the port appears a few seconds after the state) → we retry.
+            if (!(g.port > 0)) {
+              const st = await run(virshCmd(["domstate", name]));
+              const running = st.code === 0 && /^running/i.test(st.out.trim());
+              if (!running) return bad("start the VM first (no graphical console while stopped)", 400);
+              for (let i = 0; i < 4; i++) {
+                await new Promise((r) => setTimeout(r, 1500));
+                const fresh = await run(virshCmd(["dumpxml", name]));
+                if (fresh.code !== 0) break;
+                const gf = parseGraphics(fresh.out);
+                if (gf && gf.port > 0) { g = gf; break; }
+              }
+              if (!(g.port > 0)) return bad("graphical console not ready yet; retry in a few seconds", 400);
+            }
             let host = g.listen;
             if (!host || host === "0.0.0.0" || host === "::" || host === "[::]") {
               host = curHV().remote ? (remoteHost() ?? "") : "127.0.0.1";
@@ -2325,7 +3084,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
     if (p === "/health") {
-      return Response.json({ ok: true, version: APP_VERSION, mode: DEFAULT_HV.remote ? "remote" : "local", host: remoteHost(DEFAULT_HV), hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
+      return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", host: remoteHost(defaultHv()), hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
     }
 
     // Static noVNC files (vnc.html + core/vendor/app): public, no secret.
@@ -2495,7 +3254,7 @@ function serialDetach(proc: any): void {
 }
 
 async function startSerial(ws: any, name: string): Promise<void> {
-  const hv: HV = hvByName(ws.data?.hvName) ?? DEFAULT_HV;
+  const hv: HV = hvByName(ws.data?.hvName) ?? defaultHv();
   const dec = new TextDecoder();
   let proc: any;
   // `virsh console` requires a controlling terminal: `script -qec` allocates a
@@ -2544,7 +3303,7 @@ async function startSerial(ws: any, name: string): Promise<void> {
 }
 async function startStatLoop(ws: any) {
   const name: string = ws.data.statName;
-  const hv: HV = hvByName(ws.data.hvName) ?? DEFAULT_HV;
+  const hv: HV = hvByName(ws.data.hvName) ?? defaultHv();
   let alive = true;
   ws.data.stopStat = () => { alive = false; };
   while (alive) {
@@ -2581,6 +3340,25 @@ void (async () => {
     }
   } catch {}
 })();
+
+// Database-driven hypervisors: one-time Nix import, then the database is
+// authoritative; multiplexing SSH config regenerated (included via static Include, see Nix module).
+try {
+  if (udb()) {
+    importNixHVs();
+    reloadHVs();
+  } else {
+    writeHvSshConfig();
+  }
+} catch (e: any) {
+  console.error("[hv] init: " + (e?.message ?? e));
+}
+// Avatars: writable directory (root service + StateDirectory).
+try {
+  mkdirSync(AVATAR_DIR, { recursive: true });
+} catch (e: any) {
+  console.error("[avatar] directory unavailable: " + (e?.message ?? e));
+}
 if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
   console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
 }

@@ -1,5 +1,5 @@
 import { ic, esc } from "../utils.js";
-import { ENV_INFO, ROLE, EMAIL } from "../store.js";
+import { ENV_INFO, ROLE, EMAIL, PROFILE, getBearer, setProfile } from "../store.js";
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
@@ -73,7 +73,7 @@ export function vSettings(): void {
           '<div id="smtp-res" style="margin-top:8px"></div></div></div>'
         : "") +
       "</div></div>" +
-      (ROLE === "user" ? accountCard() : "") +
+      (EMAIL ? accountCard() : "") +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("server") +
       t("set_about") +
@@ -134,14 +134,38 @@ export function vSettings(): void {
     en.classList.toggle("on", l === "en");
     en.addEventListener("click", () => setLang("en"));
   }
-  if (ROLE === "user") bindAccount();
-/** "My account" card (user sessions): password + opt-in TOTP. */
+  if (EMAIL) bindAccount();
+/** "My account" card (account sessions): profile, password, TOTP, SSH, sessions. */
 function accountCard(): string {
   return (
     '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
     ic("users") +
     t("acct_title") +
     '</h2></div><div class="card-c">' +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("prof_title") +
+    "</b><p>" +
+    t("prof_d") +
+    '</p><div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
+    '<img id="ac-avatar" src="/api/avatar/me" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover;display:none" onerror="this.style.display=\'none\'">' +
+    '<label class="btn btn-outline btn-sm" style="cursor:pointer">' +
+    t("prof_avatar") +
+    '<input id="ac-avatar-file" type="file" accept=".png,.jpg,.jpeg,.webp" style="display:none"></label>' +
+    '<button class="btn btn-ghost btn-sm" id="ac-avatar-rm">' +
+    t("prof_avatar_rm") +
+    "</button></div>" +
+    '<p class="card-d">' +
+    t("prof_avatar_d") +
+    '</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+    '<input id="ac-first" class="inp" style="flex:1;min-width:140px" maxlength="64" autocomplete="given-name" placeholder="' +
+    t("prof_first") +
+    '">' +
+    '<input id="ac-last" class="inp" style="flex:1;min-width:140px" maxlength="64" autocomplete="family-name" placeholder="' +
+    t("prof_last") +
+    '"></div></div><button class="btn btn-outline btn-sm" id="ac-prof-save">' +
+    ic("check") +
+    t("prof_save") +
+    "</button></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("acct_email") +
     '</b></div><span class="badge mono">' +
@@ -167,11 +191,100 @@ function accountCard(): string {
     t("msg_load") +
     "</p>" +
     '<div id="ac-totp-box"></div></div><span id="ac-totp-actions"></span></div>' +
-    "</div></div>"
+    "</div></div>" +
+    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    ic("key-round") +
+    t("acct_ssh") +
+    '</h2></div><div class="card-c"><p class="card-d">' +
+    t("acct_ssh_d") +
+    '</p><div id="ac-ssh-list"></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+    '<input id="ac-ssh-key" class="inp mono" style="flex:2;min-width:200px" autocomplete="off" spellcheck="false" placeholder="' +
+    t("acct_ssh_add_ph") +
+    '">' +
+    '<input id="ac-ssh-label" class="inp" style="flex:1;min-width:120px" maxlength="64" placeholder="' +
+    t("acct_ssh_label_ph") +
+    '">' +
+    '<button class="btn btn-default btn-sm" id="ac-ssh-add">' +
+    ic("plus") +
+    t("acct_ssh_add") +
+    "</button></div></div></div>" +
+    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    ic("laptop") +
+    t("acct_sessions") +
+    '</h2></div><div class="card-c"><p class="card-d">' +
+    t("acct_sessions_d") +
+    '</p><div id="ac-sess-list"></div>' +
+    '<button class="btn btn-outline btn-sm" id="ac-sess-all" style="margin-top:8px">' +
+    t("acct_sess_revoke_all") +
+    "</button></div></div>"
   );
 }
 
 function bindAccount(): void {
+  // Profile: pre-fills from /api/auth/verify.
+  api("/api/auth/verify")
+    .then((v: unknown) => {
+      const o = v as { first_name?: string; last_name?: string; avatar?: string };
+      const f = document.getElementById("ac-first") as HTMLInputElement | null;
+      const l = document.getElementById("ac-last") as HTMLInputElement | null;
+      if (f) f.value = o.first_name ?? "";
+      if (l) l.value = o.last_name ?? "";
+      const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
+      if (img && o.avatar) img.style.display = "";
+    })
+    .catch(() => {});
+  document.getElementById("ac-prof-save")?.addEventListener("click", async () => {
+    const f = (document.getElementById("ac-first") as HTMLInputElement | null)?.value ?? "";
+    const l = (document.getElementById("ac-last") as HTMLInputElement | null)?.value ?? "";
+    try {
+      await api("/api/auth/profile", { method: "PUT", body: JSON.stringify({ first_name: f, last_name: l }) });
+      setProfile({ first_name: f.trim(), last_name: l.trim(), avatar: PROFILE.avatar });
+      toast(t("prof_saved"));
+    } catch (e) {
+      toast(t("prof_fail"), e instanceof Error ? e.message : String(e), false);
+    }
+  });
+  document.getElementById("ac-avatar-file")?.addEventListener("change", async (e) => {
+    const inp = e.target as HTMLInputElement | null;
+    const file = inp?.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("avatar", file);
+    try {
+      const r = await fetch("/api/auth/avatar", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + getBearer() },
+        body: fd,
+      });
+      const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; avatar?: string } | null;
+      if (!r.ok || !j?.ok) throw new Error((j && j.error) || "HTTP " + r.status);
+      setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: j.avatar ?? "" });
+      const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
+      if (img) {
+        img.src = "/api/avatar/me?t=" + Date.now();
+        img.style.display = "";
+      }
+      toast(t("prof_saved"));
+    } catch (err) {
+      toast(t("prof_avatar_fail"), err instanceof Error ? err.message : String(err), false);
+    }
+    if (inp) inp.value = "";
+  });
+  document.getElementById("ac-avatar-rm")?.addEventListener("click", async () => {
+    try {
+      await api("/api/auth/avatar", { method: "DELETE" });
+      setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: "" });
+      const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
+      if (img) {
+        img.removeAttribute("src");
+        img.style.display = "none";
+      }
+      toast(t("prof_saved"));
+    } catch (e) {
+      toast(t("prof_avatar_fail"), e instanceof Error ? e.message : String(e), false);
+    }
+  });
   document.getElementById("ac-chpw")?.addEventListener("click", async () => {
     const cur = (document.getElementById("ac-cur") as HTMLInputElement | null)?.value ?? "";
     const nw = (document.getElementById("ac-new") as HTMLInputElement | null)?.value ?? "";
@@ -187,6 +300,144 @@ function bindAccount(): void {
     }
   });
   paintTotpState();
+  paintSshKeys();
+  paintSessions();
+}
+
+interface SshKeyUI {
+  id: string;
+  label: string;
+  key_type: string;
+  fingerprint: string;
+}
+
+async function paintSshKeys(): Promise<void> {
+  const box = document.getElementById("ac-ssh-list");
+  if (!box) return;
+  let keys: SshKeyUI[] = [];
+  try {
+    const j = (await api("/api/auth/ssh-keys")) as { keys: SshKeyUI[] };
+    keys = j.keys || [];
+  } catch {
+    box.innerHTML = '<p class="card-d">' + t("msg_err") + "</p>";
+    return;
+  }
+  box.innerHTML = keys.length
+    ? keys
+        .map(
+          (k) =>
+            '<div class="setrow"><div class="grow"><b>' +
+            esc(k.label) +
+            '</b><p class="mono" style="word-break:break-all">' +
+            esc(k.key_type) +
+            " " +
+            esc(k.fingerprint) +
+            '</p></div><button class="btn btn-ghost btn-sm" data-sshdel="' +
+            esc(k.id) +
+            '" title="' +
+            t("acct_ssh_del") +
+            '">' +
+            ic("trash-2") +
+            "</button></div>"
+        )
+        .join("")
+    : '<p class="card-d">' + t("acct_ssh_none") + "</p>";
+  box.querySelectorAll("[data-sshdel]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await api("/api/auth/ssh-keys/" + encodeURIComponent(b.getAttribute("data-sshdel") || ""), { method: "DELETE" });
+        toast(t("acct_ssh_removed"));
+        paintSshKeys();
+      } catch (e) {
+        toast(t("acct_ssh_fail"), e instanceof Error ? e.message : String(e), false);
+      }
+    })
+  );
+  document.getElementById("ac-ssh-add")?.addEventListener(
+    "click",
+    async () => {
+      const key = (document.getElementById("ac-ssh-key") as HTMLInputElement | null)?.value.trim() ?? "";
+      const label = (document.getElementById("ac-ssh-label") as HTMLInputElement | null)?.value.trim() ?? "";
+      if (!key) return;
+      try {
+        await api("/api/auth/ssh-keys", { method: "POST", body: JSON.stringify({ key, label }) });
+        const ki = document.getElementById("ac-ssh-key") as HTMLInputElement | null;
+        const li = document.getElementById("ac-ssh-label") as HTMLInputElement | null;
+        if (ki) ki.value = "";
+        if (li) li.value = "";
+        toast(t("acct_ssh_added"));
+        paintSshKeys();
+      } catch (e) {
+        toast(t("acct_ssh_fail"), e instanceof Error ? e.message : String(e), false);
+      }
+    },
+    { once: true }
+  );
+}
+
+interface SessUI {
+  id: string;
+  current: boolean;
+  createdAt: number;
+  ip: string;
+  expires: number;
+}
+
+async function paintSessions(): Promise<void> {
+  const box = document.getElementById("ac-sess-list");
+  if (!box) return;
+  let list: SessUI[] = [];
+  try {
+    const j = (await api("/api/auth/sessions")) as { sessions: SessUI[] };
+    list = (j.sessions || []).filter((s) => !s.current);
+  } catch {
+    box.innerHTML = '<p class="card-d">' + t("msg_err") + "</p>";
+    return;
+  }
+  box.innerHTML = list.length
+    ? list
+        .map(
+          (s) =>
+            '<div class="setrow"><div class="grow"><b class="mono">' +
+            esc(s.id) +
+            '</b><p class="mono">' +
+            esc(s.ip) +
+            " · " +
+            esc(new Date(s.createdAt || 0).toLocaleString()) +
+            '</p></div><button class="btn btn-ghost btn-sm" data-sessdel="' +
+            esc(s.id) +
+            '" title="' +
+            t("acct_sess_revoke") +
+            '">' +
+            ic("ban") +
+            "</button></div>"
+        )
+        .join("")
+    : '<p class="card-d">' + t("acct_sess_none") + "</p>";
+  box.querySelectorAll("[data-sessdel]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await api("/api/auth/sessions/" + encodeURIComponent(b.getAttribute("data-sessdel") || ""), { method: "DELETE" });
+        toast(t("acct_sess_revoked"));
+        paintSessions();
+      } catch (e) {
+        toast(t("acct_sess_fail"), e instanceof Error ? e.message : String(e), false);
+      }
+    })
+  );
+  document.getElementById("ac-sess-all")?.addEventListener(
+    "click",
+    async () => {
+      try {
+        await api("/api/auth/sessions?all=1", { method: "DELETE" });
+        toast(t("acct_sess_revoked"));
+        paintSessions();
+      } catch (e) {
+        toast(t("acct_sess_fail"), e instanceof Error ? e.message : String(e), false);
+      }
+    },
+    { once: true }
+  );
 }
 
 async function paintTotpState(): Promise<void> {

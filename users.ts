@@ -13,6 +13,10 @@ export interface UserRow {
   totp_secret: string | null;
   active: number;
   created_at: number;
+  first_name: string;
+  last_name: string;
+  avatar: string;
+  updated_at: number;
 }
 
 export interface TokenRow {
@@ -52,6 +56,13 @@ export function openUsersDb(path: string): Database {
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     kind TEXT NOT NULL, expires INTEGER NOT NULL);`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_tokens_user ON acct_tokens(user_id);`);
+  // Meta keys (onboarding, HV import...).
+  db.exec(`CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
+  // Hypervisor nodes (non-sensitive config; private keys on disk, never here).
+  db.exec(`CREATE TABLE IF NOT EXISTS hypervisors(
+    id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, uri TEXT NOT NULL,
+    ssh TEXT NOT NULL DEFAULT '', pool TEXT NOT NULL DEFAULT 'default',
+    active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);`);
   // Account SSH public keys (serial proxy: `ssh -p 2222 <vm>@…`).
   db.exec(`CREATE TABLE IF NOT EXISTS user_ssh_keys(
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, label TEXT NOT NULL,
@@ -64,7 +75,22 @@ export function openUsersDb(path: string): Database {
   db.exec(`CREATE TABLE IF NOT EXISTS vm_names(
     uuid TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL);`);
   dbPath = path;
+  ensureUserColumns();
   return db;
+}
+
+/** Idempotent additive migrations of `users` (profiles P1, roles P2). */
+function ensureUserColumns(): void {
+  const cols = new Set(
+    (needDb().query("PRAGMA table_info(users)").all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  const add = (name: string, ddl: string) => {
+    if (!cols.has(name)) needDb().exec(`ALTER TABLE users ADD COLUMN ${name} ${ddl}`);
+  };
+  add("first_name", "TEXT NOT NULL DEFAULT ''");
+  add("last_name", "TEXT NOT NULL DEFAULT ''");
+  add("avatar", "TEXT NOT NULL DEFAULT ''");
+  add("updated_at", "INTEGER NOT NULL DEFAULT 0");
 }
 
 function needDb(): Database {
@@ -95,25 +121,30 @@ export function getUserById(id: string): UserRow | null {
   return (needDb().query("SELECT * FROM users WHERE id = ?").get(id) as UserRow | null) ?? null;
 }
 
-export function listUsers(): Array<Pick<UserRow, "id" | "email" | "role" | "active" | "created_at">> {
-  return needDb().query("SELECT id, email, role, active, created_at FROM users ORDER BY created_at").all() as Array<
-    Pick<UserRow, "id" | "email" | "role" | "active" | "created_at">
+export function listUsers(): Array<Pick<UserRow, "id" | "email" | "role" | "active" | "created_at" | "first_name" | "last_name" | "avatar" | "updated_at">> {
+  return needDb().query("SELECT id, email, role, active, created_at, first_name, last_name, avatar, updated_at FROM users ORDER BY created_at").all() as Array<
+    Pick<UserRow, "id" | "email" | "role" | "active" | "created_at" | "first_name" | "last_name" | "avatar" | "updated_at">
   >;
 }
 
-export function createUser(email: string): UserRow {
+export function createUser(email: string, role = "user"): UserRow {
   const now = Date.now();
   const row: UserRow = {
     id: newId(),
     email: email.trim().toLowerCase(),
     pass_hash: null,
-    role: "user",
+    role,
     totp_secret: null,
     active: 1,
     created_at: now,
+    first_name: "",
+    last_name: "",
+    avatar: "",
+    updated_at: now,
   };
-  needDb().query("INSERT INTO users(id, email, pass_hash, role, totp_secret, active, created_at) VALUES(?,?,?,?,?,?,?)").run(
-    row.id, row.email, row.pass_hash, row.role, row.totp_secret, row.active, row.created_at
+  needDb().query("INSERT INTO users(id, email, pass_hash, role, totp_secret, active, created_at, first_name, last_name, avatar, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(
+    row.id, row.email, row.pass_hash, row.role, row.totp_secret, row.active, row.created_at,
+    row.first_name, row.last_name, row.avatar, row.updated_at
   );
   return row;
 }
@@ -128,6 +159,117 @@ export function setUserActive(id: string, active: boolean): void {
 
 export function setUserTotp(id: string, secret: string | null): void {
   needDb().query("UPDATE users SET totp_secret = ? WHERE id = ?").run(secret, id);
+}
+
+/** Profile: first/last name validated by the caller (validateProfileName). */
+export function setUserProfile(id: string, first: string, last: string): void {
+  needDb().query("UPDATE users SET first_name = ?, last_name = ?, updated_at = ? WHERE id = ?").run(
+    first.trim().slice(0, 64), last.trim().slice(0, 64), Date.now(), id
+  );
+}
+
+/** Avatar: file name (never a URL), "" to remove. */
+export function setUserAvatar(id: string, filename: string): void {
+  needDb().query("UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?").run(filename.slice(0, 64), Date.now(), id);
+}
+
+/** Role user|admin. The caller applies the anti-lockout guards. */
+export function setUserRole(id: string, role: string): void {
+  needDb().query("UPDATE users SET role = ?, updated_at = ? WHERE id = ?").run(role, Date.now(), id);
+}
+
+export function setUserEmail(id: string, email: string): void {
+  needDb().query("UPDATE users SET email = ?, updated_at = ? WHERE id = ?").run(email.trim().toLowerCase(), Date.now(), id);
+}
+
+export function countAdmins(): number {
+  const r = needDb().query("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1").get() as { n: number };
+  return r?.n ?? 0;
+}
+
+/** Hard delete: account + tokens + SSH keys. VMs transferred beforehand by the caller. */
+export function deleteUserAccount(id: string): void {
+  needDb().query("DELETE FROM acct_tokens WHERE user_id = ?").run(id);
+  needDb().query("DELETE FROM user_ssh_keys WHERE user_id = ?").run(id);
+  needDb().query("DELETE FROM users WHERE id = ?").run(id);
+}
+
+// ---------- meta (onboarding, imports) ----------
+
+export function getMeta(k: string): string | null {
+  try {
+    const r = needDb().query("SELECT v FROM meta WHERE k = ?").get(k) as { v: string } | null;
+    return r ? r.v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setMeta(k: string, v: string): void {
+  needDb().query("INSERT INTO meta(k, v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(k, v);
+}
+
+// ---------- hypervisor nodes (P3, non-sensitive config) ----------
+
+export interface HypervisorRow {
+  id: string;
+  name: string;
+  uri: string;
+  ssh: string;
+  pool: string;
+  active: number;
+  created_at: number;
+}
+
+export function listHypervisors(): HypervisorRow[] {
+  return needDb().query("SELECT * FROM hypervisors ORDER BY created_at").all() as HypervisorRow[];
+}
+
+export function getHypervisor(id: string): HypervisorRow | null {
+  return (needDb().query("SELECT * FROM hypervisors WHERE id = ?").get(id) as HypervisorRow | null) ?? null;
+}
+
+export function getHypervisorByName(name: string): HypervisorRow | null {
+  return (needDb().query("SELECT * FROM hypervisors WHERE name = ?").get(name) as HypervisorRow | null) ?? null;
+}
+
+export function createHypervisor(name: string, uri: string, ssh: string, pool: string): HypervisorRow {
+  const row: HypervisorRow = {
+    id: newId(), name: name.trim(), uri: uri.trim(), ssh: ssh.trim(),
+    pool: pool.trim() || "default", active: 0, created_at: Date.now(),
+  };
+  needDb().query("INSERT INTO hypervisors(id, name, uri, ssh, pool, active, created_at) VALUES(?,?,?,?,?,?,?)").run(
+    row.id, row.name, row.uri, row.ssh, row.pool, row.active, row.created_at
+  );
+  return row;
+}
+
+export function updateHypervisor(id: string, patch: { name?: string; uri?: string; ssh?: string; pool?: string }): void {
+  const cur = getHypervisor(id);
+  if (!cur) throw new Error("node not found");
+  const next = {
+    name: (patch.name ?? cur.name).trim(),
+    uri: (patch.uri ?? cur.uri).trim(),
+    ssh: (patch.ssh ?? cur.ssh).trim(),
+    pool: (patch.pool ?? cur.pool).trim() || "default",
+  };
+  // Changing URI/SSH requires re-trust (back to inactive).
+  const resetActive = (next.uri !== cur.uri || next.ssh !== cur.ssh) ? 0 : cur.active;
+  try {
+    needDb().query("UPDATE hypervisors SET name = ?, uri = ?, ssh = ?, pool = ?, active = ? WHERE id = ?").run(
+      next.name, next.uri, next.ssh, next.pool, resetActive, id
+    );
+  } catch {
+    throw new Error("node name already in use");
+  }
+}
+
+export function setHypervisorActive(id: string, active: boolean): void {
+  needDb().query("UPDATE hypervisors SET active = ? WHERE id = ?").run(active ? 1 : 0, id);
+}
+
+export function deleteHypervisor(id: string): void {
+  needDb().query("DELETE FROM hypervisors WHERE id = ?").run(id);
 }
 
 // ---------- assignments + quotas ----------
