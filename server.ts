@@ -19,9 +19,9 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -73,6 +73,13 @@ const SCHEDULE_FILE = process.env.SCHEDULE_FILE ?? "./data/schedules.json";
 const FETCH_ALLOW = (process.env.FETCH_ALLOW_HOSTS ?? "cdimage.debian.org,releases.ubuntu.com,cdimages.ubuntu.com,download.rockylinux.org,repo.almalinux.org,download.fedoraproject.org,geo.mirror.pkgbuild.com,mirror.pkgbuild.com").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 // User accounts (email+password, user roles): dedicated sqlite database.
 const USERS_DB = process.env.USERS_DB_FILE ?? "./data/users.db";
+// SSH -> serial proxy: built-in fake sshd (ssh2). 0/empty = disabled.
+//   SERIAL_SSH_PORT=2222 SERIAL_SSH_HOST=127.0.0.1
+//   SERIAL_SSH_HOST_KEY_FILE=/var/lib/vm-manager/ssh/serial_host_ed25519
+// Auth = public key of an active panel account assigned to the VM (SSH user = VM name).
+const SERIAL_SSH_PORT = Number(process.env.SERIAL_SSH_PORT ?? 0);
+const SERIAL_SSH_HOST = process.env.SERIAL_SSH_HOST ?? "127.0.0.1";
+const SERIAL_SSH_HOST_KEY_FILE = process.env.SERIAL_SSH_HOST_KEY_FILE ?? "";
 // Public URL of the app (invitation/reset links in emails).
 const APP_URL = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
 // Outgoing SMTP (invitation + password reset). Empty = mails disabled (the admin copies the URL).
@@ -475,6 +482,24 @@ function audit(action: string, target: string, detail: string, req?: Request): v
     appendFileSync(
       AUDIT_FILE,
       JSON.stringify({ t: new Date().toISOString(), action, target, detail, ip: req ? clientIp(req) : undefined }) + "\n"
+    );
+  } catch (e: any) {
+    console.error("[audit] write failed: " + (e?.message ?? e));
+  }
+}
+
+// Same journal for the SSH proxy (no HTTP Request: IP passed in clear).
+function auditIp(action: string, target: string, detail: string, ip?: string): void {
+  if (!AUDIT_FILE) return;
+  try {
+    try {
+      if (existsSync(AUDIT_FILE) && statSync(AUDIT_FILE).size > 5 * 1024 * 1024) {
+        renameSync(AUDIT_FILE, AUDIT_FILE + ".old");
+      }
+    } catch {}
+    appendFileSync(
+      AUDIT_FILE,
+      JSON.stringify({ t: new Date().toISOString(), action, target, detail, ip }) + "\n"
     );
   } catch (e: any) {
     console.error("[audit] write failed: " + (e?.message ?? e));
@@ -1343,6 +1368,80 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           }
           audit("assign", u.email, `VMs: ${[...want.keys()].join(", ") || "(none)"}`, req);
           return Response.json({ ok: true, vms: ownedVms(u.id) });
+        }
+
+        // SSH keys of accounts (serial proxy `ssh -p 2222 <vm>@…`).
+        // Self-service: the "user" session manages its own keys.
+        if (p === "/api/auth/ssh-keys" && req.method === "GET") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          return Response.json({ ok: true, keys: listUserKeys(me.userId) });
+        }
+        if (p === "/api/auth/ssh-keys" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const b = (await req.json().catch(() => ({}))) as any;
+          let parsed;
+          try {
+            parsed = parseSshPubkey(String(b.key ?? ""));
+          } catch (e: any) {
+            return bad("invalid SSH key: " + (e?.message ?? e), 400);
+          }
+          const cur = listUserKeys(me.userId);
+          if (cur.some((k) => k.key_b64 === parsed.b64)) return bad("key already registered", 409);
+          if (cur.length >= 10) return bad("10 keys maximum per account", 400);
+          const label = String(b.label ?? "").slice(0, 64);
+          try {
+            const row = addUserKey(me.userId, label || "key", parsed.type, parsed.b64, parsed.fingerprint);
+            audit("ssh-key-add", me.email ?? me.userId, `${row.fingerprint} (${row.label})`, req);
+            return Response.json({ ok: true, key: row });
+          } catch {
+            return bad("key already registered", 409);
+          }
+        }
+        {
+          const dm = p.match(/^\/api\/auth\/ssh-keys\/([0-9a-f]+)$/);
+          if (dm && req.method === "DELETE") {
+            if (!me?.userId) return bad("user session required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            if (!deleteUserKey(me.userId, dm[1])) return bad("key not found", 404);
+            audit("ssh-key-del", me.email ?? me.userId, dm[1], req);
+            return Response.json({ ok: true });
+          }
+        }
+        // Admin: read/add/remove an account's keys.
+        {
+          const am = p.match(/^\/api\/users\/([0-9a-f]+)\/ssh-keys(?:\/([0-9a-f]+))?$/);
+          if (am && (req.method === "GET" || req.method === "POST" || req.method === "DELETE")) {
+            if (role !== "admin") return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const u = getUserById(am[1]);
+            if (!u) return bad("account not found", 404);
+            if (req.method === "GET") return Response.json({ ok: true, keys: listUserKeys(u.id) });
+            if (req.method === "POST") {
+              const b = (await req.json().catch(() => ({}))) as any;
+              let parsed;
+              try {
+                parsed = parseSshPubkey(String(b.key ?? ""));
+              } catch (e: any) {
+                return bad("invalid SSH key: " + (e?.message ?? e), 400);
+              }
+              const cur = listUserKeys(u.id);
+              if (cur.some((k) => k.key_b64 === parsed.b64)) return bad("key already registered", 409);
+              if (cur.length >= 10) return bad("10 keys maximum per account", 400);
+              try {
+                const row = addUserKey(u.id, String(b.label ?? "").slice(0, 64) || "key", parsed.type, parsed.b64, parsed.fingerprint);
+                audit("ssh-key-add", u.email, `${row.fingerprint} (${row.label})`, req);
+                return Response.json({ ok: true, key: row });
+              } catch {
+                return bad("key already registered", 409);
+              }
+            }
+            if (!am[2]) return bad("key id required", 400);
+            if (!deleteUserKey(u.id, am[2])) return bad("key not found", 404);
+            audit("ssh-key-del", u.email, am[2], req);
+            return Response.json({ ok: true });
+          }
         }
 
         if (p === "/api/audit" && req.method === "GET") {
@@ -2392,4 +2491,41 @@ async function startStatLoop(ws: any) {
 console.log(`vm-manager on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
 if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
   console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
+}
+
+// SSH → serial proxy (built-in fake sshd, SSH user = VM name, panel accounts pubkey).
+// Inactive by default (SERIAL_SSH_PORT=0). Enabled by NixOS via serialSsh.enable.
+if (SERIAL_SSH_PORT > 0) {
+  if (!SERIAL_SSH_HOST_KEY_FILE || !existsSync(SERIAL_SSH_HOST_KEY_FILE)) {
+    console.error(`[ssh-serial] SERIAL_SSH_PORT=${SERIAL_SSH_PORT} but host key missing (${SERIAL_SSH_HOST_KEY_FILE || "not configured"}); SSH proxy disabled`);
+  } else {
+    const { startSshSerialProxy } = await import("./ssh-serial.ts");
+    startSshSerialProxy({
+      host: SERIAL_SSH_HOST,
+      port: SERIAL_SSH_PORT,
+      hostKeyFile: SERIAL_SSH_HOST_KEY_FILE,
+      banner: "",
+      lookupKeyOwner: (b64: string) => {
+        try {
+          const db = udb();
+          if (!db) return null;
+          const u = findUserBySshKey(b64);
+          return u ? { id: u.id, email: u.email } : null;
+        } catch {
+          return null;
+        }
+      },
+      ownerOfVm: (vm: string) => {
+        try {
+          if (!udb()) return null;
+          return vmOwner(vm);
+        } catch {
+          return null;
+        }
+      },
+      virshArgs: (vm: string) => virshCmd(["console", "--force", vm]),
+      audit: (action, target, detail, ip) => auditIp(action, target, detail, ip),
+      notify,
+    });
+  }
 }

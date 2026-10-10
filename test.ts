@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -155,6 +155,18 @@ eq(stripped.xml.includes("passwd"), false, "passwd removed from the XML");
 eq(stripGraphicsPasswd("<graphics type='vnc' port='5901'/>").stripped, false, "strip no-op without passwd");
 eq(parsePoolList(" Name                 State      Autostart\n-------------------------------------------\n default              active     yes\n images               inactive   no\n"), [{ name: "default", state: "active", autostart: "yes" }, { name: "images", state: "inactive", autostart: "no" }], "pool-list");
 eq(parsePoolList(""), [], "empty pool-list");
+
+const ED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGg1XlgYP2kAjzhxoaQIwgMbr/ovvVQFiFF7biG/L/pP user@laptop";
+const parsed = parseSshPubkey(ED);
+eq(parsed.type, "ssh-ed25519", "ssh type");
+eq(parsed.b64, ED.split(" ")[1], "ssh b64");
+eq(parsed.fingerprint.startsWith("SHA256:") && parsed.fingerprint.length > 10, true, "ssh fingerprint");
+eq(parseSshPubkey(ED + "\n").fingerprint, parsed.fingerprint, "ssh trailing newline ignored");
+let sshThrew = 0;
+for (const badKey of ["", "not-a-key", "ssh-ed25519 !!!", "ssh-foo AAAAC3NzaC1lZDI1NTE5AAAAIAN4", "ssh-ed25519 aGVsbG8="]) {
+  try { parseSshPubkey(badKey); } catch { sshThrew++; }
+}
+eq(sshThrew, 5, "invalid ssh keys rejected");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

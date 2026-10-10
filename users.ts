@@ -52,6 +52,12 @@ export function openUsersDb(path: string): Database {
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     kind TEXT NOT NULL, expires INTEGER NOT NULL);`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_tokens_user ON acct_tokens(user_id);`);
+  // Account SSH public keys (serial proxy: `ssh -p 2222 <vm>@…`).
+  db.exec(`CREATE TABLE IF NOT EXISTS user_ssh_keys(
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, label TEXT NOT NULL,
+    key_type TEXT NOT NULL, key_b64 TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL);`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sshkeys_user ON user_ssh_keys(user_id);`);
   dbPath = path;
   return db;
 }
@@ -197,4 +203,51 @@ export function consumeToken(raw: string): { userId: string; kind: string } | nu
 
 export function deleteUserTokens(userId: string): void {
   needDb().query("DELETE FROM acct_tokens WHERE user_id = ?").run(userId);
+}
+
+// ---------- SSH public keys (serial proxy) ----------
+
+export interface SshKeyRow {
+  id: string;
+  user_id: string;
+  label: string;
+  key_type: string;
+  key_b64: string;
+  fingerprint: string;
+  created_at: number;
+}
+
+export function listUserKeys(userId: string): SshKeyRow[] {
+  return needDb().query(
+    "SELECT id, user_id, label, key_type, key_b64, fingerprint, created_at FROM user_ssh_keys WHERE user_id = ? ORDER BY created_at"
+  ).all(userId) as SshKeyRow[];
+}
+
+export function addUserKey(userId: string, label: string, keyType: string, keyB64: string, fingerprint: string): SshKeyRow {
+  const row: SshKeyRow = {
+    id: newId(),
+    user_id: userId,
+    label: label.trim().slice(0, 64) || "key",
+    key_type: keyType,
+    key_b64: keyB64,
+    fingerprint,
+    created_at: Date.now(),
+  };
+  needDb().query(
+    "INSERT INTO user_ssh_keys(id, user_id, label, key_type, key_b64, fingerprint, created_at) VALUES(?,?,?,?,?,?,?)"
+  ).run(row.id, row.user_id, row.label, row.key_type, row.key_b64, row.fingerprint, row.created_at);
+  return row;
+}
+
+export function deleteUserKey(userId: string, keyId: string): boolean {
+  const r = needDb().query("DELETE FROM user_ssh_keys WHERE id = ? AND user_id = ?").run(keyId, userId);
+  return (r as unknown as { changes: number }).changes > 0;
+}
+
+/** Active owner of a public key (exact match of the base64 blob). Null if unknown/inactive. */
+export function findUserBySshKey(keyB64: string): UserRow | null {
+  const r = needDb().query(
+    "SELECT u.* FROM user_ssh_keys k JOIN users u ON u.id = k.user_id WHERE k.key_b64 = ? AND u.active = 1"
+  ).get(keyB64) as UserRow | null;
+  return r ?? null;
 }

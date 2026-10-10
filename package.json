@@ -10,6 +10,9 @@
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
     "sprite": "bun run scripts/sprite.ts"
   },
+  "dependencies": {
+    "ssh2": "1.17.0"
+  },
   "devDependencies": {
     "typescript": "^7.0.2"
   }
