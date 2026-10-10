@@ -979,6 +979,28 @@ async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV()): Pr
   }
 }
 
+// Resolves the storage pool before any volume creation: existence,
+// active state (pool-start attempted if inactive), auto fallback to the first pool
+// active when nothing is imposed and the default does not exist.
+async function resolvePool(requested?: string): Promise<{ ok: boolean; pool?: string; auto?: boolean; error?: string }> {
+  const want = (requested ?? "").trim() || curHV().pool;
+  const lp = await run(virshCmd(["pool-list", "--all"]));
+  if (lp.code !== 0) return { ok: false, error: lp.err || "pool-list failed" };
+  const pools = parsePoolList(lp.out);
+  const names = pools.map((p) => p.name);
+  const isActive = (n: string): boolean => pools.some((p) => p.name === n && /^active/i.test(p.state || ""));
+  if (names.includes(want)) {
+    if (isActive(want)) return { ok: true, pool: want };
+    const st = await run(virshCmd(["pool-start", want]));
+    if (st.code !== 0) return { ok: false, error: `pool '${want}' inactive (pool-start: ${st.err || "failed"})` };
+    return { ok: true, pool: want };
+  }
+  const actives = pools.filter((p) => /^active/i.test(p.state || "")).map((p) => p.name);
+  if (!requested && actives.length) return { ok: true, pool: actives[0], auto: true };
+  const avail = names.length ? names.join(", ") : "(none)";
+  return { ok: false, error: `pool '${want}' not found on the hypervisor (pools: ${avail})` };
+}
+
 function parseDominfo(text: string): Record<string, string> {
   const m: Record<string, string> = {};
   for (const line of text.split("\n")) {
@@ -1572,10 +1594,16 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const exists = await run(virshCmd(["dominfo", name]));
           if (exists.code === 0) return bad(`VM '${name}' already exists`, 409);
 
-          // Storage pool (server default): must exist on the hypervisor
-          // (`virsh pool-list --all`), otherwise libvirt refuses to create the volume.
-          const poolName = String(b.pool ?? LIBVIRT_POOL);
-          if (!NAME_RE.test(poolName)) return bad("invalid pool (a-z, 0-9, _ - .)", 400);
+          // Storage pool: must exist AND be active on the hypervisor
+          // (otherwise libvirt refuses with "failed to get pool", e.g. no
+          // 'default' pool on the host). If the user imposed nothing and
+          // the default does not exist, take the first active pool and
+          // report it, rather than failing stupidly. Otherwise 400 + list.
+          const poolReq = String(b.pool ?? "").trim();
+          if (poolReq && !NAME_RE.test(poolReq)) return bad("invalid pool (a-z, 0-9, _ - .)", 400);
+          const rp = await resolvePool(poolReq || undefined);
+          if (!rp.ok) return bad(rp.error ?? "pool unavailable", 400);
+          const poolName = rp.pool as string;
 
           // P3: immediate assignment to the recipient account (the admin creates for users).
           const own: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
@@ -1617,7 +1645,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               if (udb()) setVmPool(name, poolName);
             } catch {}
             applyOwner(name, own, "created", req);
-            return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName})` });
+            return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName}${rp.auto ? " auto" : ""})`, pool: poolName, poolAuto: !!rp.auto });
           }
 
           const diskPath = `${IMAGE_DIR}/${name}.qcow2`;
@@ -1692,9 +1720,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const entries = parsePoolList(r.out);
           const pools = await pool(entries, 4, async (e) => {
             const info = await run(virshCmd(["pool-info", e.name]));
-            return { ...e, usage: info.code === 0 ? parsePoolInfo(info.out) : null, isDefault: e.name === LIBVIRT_POOL };
+            return { ...e, usage: info.code === 0 ? parsePoolInfo(info.out) : null, isDefault: e.name === curHV().pool };
           });
-          return Response.json({ ok: true, pools, defaultPool: LIBVIRT_POOL });
+          return Response.json({ ok: true, pools, defaultPool: curHV().pool });
         }
 
         if (p === "/api/networks" && req.method === "POST") {
@@ -2080,8 +2108,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const warnings: string[] = [];
             if (delStorage) {
               // No --remove-all-storage: the local backend rejects these flags
-              // ("unsupported flags (0x2)"). The volume is deleted explicitly.
-              const vd = await run(virshCmd(["vol-delete", `${name}.qcow2`, "--pool", curHV().pool]));
+              // ("unsupported flags (0x2)"). The volume is deleted explicitly,
+              // on the VM's actual pool (not the default, otherwise "disk kept" wrongly).
+              const vd = await run(virshCmd(["vol-delete", `${name}.qcow2`, "--pool", vmPool(name)]));
               if (vd.code !== 0 && !/no storage vol/i.test(vd.err)) {
                 warnings.push("disk: " + (vd.err || "vol-delete failed"));
               }
