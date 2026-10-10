@@ -58,6 +58,11 @@ export function openUsersDb(path: string): Database {
     key_type TEXT NOT NULL, key_b64 TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE,
     created_at INTEGER NOT NULL);`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sshkeys_user ON user_ssh_keys(user_id);`);
+  // VM identities: libvirt name = uuid (stable, never renamed),
+  // human display name (unique) for the API, the panel and SSH.
+  // Historical VMs: backfill (uuid = display = libvirt name) at boot.
+  db.exec(`CREATE TABLE IF NOT EXISTS vm_names(
+    uuid TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL);`);
   dbPath = path;
   return db;
 }
@@ -250,4 +255,40 @@ export function findUserBySshKey(keyB64: string): UserRow | null {
     "SELECT u.* FROM user_ssh_keys k JOIN users u ON u.id = k.user_id WHERE k.key_b64 = ? AND u.active = 1"
   ).get(keyB64) as UserRow | null;
   return r ?? null;
+}
+
+// ---------- VM identities (libvirt name = uuid, display in database) ----------
+
+/** Registers a VM identity (libvirt uuid + unique display). Throws if display is taken. */
+export function setVmName(uuid: string, display: string): void {
+  needDb().query(
+    "INSERT INTO vm_names(uuid, display) VALUES(?,?) ON CONFLICT(uuid) DO UPDATE SET display = excluded.display"
+  ).run(uuid, display);
+}
+
+/** Display of a VM by its libvirt uuid. Null if unknown. */
+export function getVmDisplay(uuid: string): string | null {
+  const r = needDb().query("SELECT display FROM vm_names WHERE uuid = ?").get(uuid) as { display: string } | null;
+  return r ? r.display : null;
+}
+
+/** Resolves an input identifier (uuid or display) to the libvirt uuid. Null if unknown. */
+export function resolveVmId(input: string): string | null {
+  const byUuid = needDb().query("SELECT uuid FROM vm_names WHERE uuid = ?").get(input) as { uuid: string } | null;
+  if (byUuid) return byUuid.uuid;
+  const byDisplay = needDb().query("SELECT uuid FROM vm_names WHERE display = ?").get(input) as { uuid: string } | null;
+  return byDisplay ? byDisplay.uuid : null;
+}
+
+/** Forgets a VM identity (deletion). */
+export function deleteVmName(uuid: string): void {
+  needDb().query("DELETE FROM vm_names WHERE uuid = ?").run(uuid);
+}
+
+/** Backfill of historical VMs (uuid = display = libvirt name), without overwriting existing ones. */
+export function backfillVmNames(names: string[]): void {
+  const stmt = needDb().query("INSERT INTO vm_names(uuid, display) VALUES(?,?) ON CONFLICT DO NOTHING");
+  for (const n of names) {
+    try { stmt.run(n, n); } catch {}
+  }
 }

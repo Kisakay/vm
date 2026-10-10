@@ -14,14 +14,14 @@
 // Auth: all /api/* routes require `Authorization: Bearer <key>`.
 // Generate a key: bun run genkey
 
-import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
+import { timingSafeEqual, createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, appendFileSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
 import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -290,6 +290,22 @@ function udb(): Database | null {
   }
 }
 
+// VM identities: the API/panel/SSH speak display, libvirt speaks uuid.
+// vmIdOf resolves (uuid or display → uuid, fallback = entry as is if database
+// unavailable); vmDisp does the opposite for display (fallback = uuid).
+function vmIdOf(input: string): string {
+  try {
+    if (udb()) return resolveVmId(input) ?? input;
+  } catch {}
+  return input;
+}
+function vmDisp(id: string): string {
+  try {
+    if (udb()) return getVmDisplay(id) ?? id;
+  } catch {}
+  return id;
+}
+
 // Best-effort send (never blocking): if SMTP is down, the admin copies the URL from the API response.
 async function sendInvite(email: string, raw: string): Promise<void> {
   const cfg = smtpConfigFromEnv();
@@ -325,6 +341,7 @@ async function sendReset(email: string, raw: string): Promise<void> {
 // for a running VM (`change vnc password ""` disables auth). Returns the XML
 // sanitized + graphics re-parsed. Raises a clear error if the live clear fails.
 async function ensureNoVncPasswd(name: string, xml: string, req?: Request): Promise<{ xml: string; g: NonNullable<ReturnType<typeof parseGraphics>> }> {
+  const dname = vmDisp(name);
   const cur = parseGraphics(xml);
   if (!cur || !cur.passwd) return { xml, g: cur as NonNullable<ReturnType<typeof parseGraphics>> };
   const stripped = stripGraphicsPasswd(xml);
@@ -342,8 +359,8 @@ async function ensureNoVncPasswd(name: string, xml: string, req?: Request): Prom
     const hmp = await run(virshCmd(["qemu-monitor-command", name, "--hmp", 'change vnc password ""']));
     if (hmp.code !== 0) throw new Error("password removed from the XML, but restart the VM (live clear impossible: " + (hmp.err || "monitor unavailable") + ")");
   }
-  audit("vnc-nopasswd", name, `passwd removed (XML${running ? " + live" : ""})`, req);
-  notify("vm.vnc-nopasswd", { vm: name, live: running });
+  audit("vnc-nopasswd", dname, `passwd removed (XML${running ? " + live" : ""})`, req);
+  notify("vm.vnc-nopasswd", { vm: dname, live: running });
   const fresh = await run(virshCmd(["dumpxml", name]));
   if (fresh.code !== 0) throw new Error(fresh.err || "dumpxml failed");
   const g = parseGraphics(fresh.out);
@@ -733,6 +750,7 @@ setInterval(() => {
       const hv = hvByName(hvName) ?? DEFAULT_HV;
       if (!byVm || typeof byVm !== "object") continue;
       for (const [vm, list] of Object.entries(byVm)) {
+      const dvm = vmDisp(vm);
       for (const e of scheduleDue(Array.isArray(list) ? list : [], now)) {
         const key = hv.name + "/" + vm + "/" + e.id;
         if (schedDone.get(key) === stamp) continue;
@@ -745,14 +763,14 @@ setInterval(() => {
           if (e.action === "backup") {
             // qcow2 backup = VM must be powered off; if it is running, runBackup
             // records it as an explicit failure (snapshots are the live path).
-            const id = newJob(`scheduled backup ${hv.name}/${vm}`);
-            audit("schedule", hv.name + "/" + vm, `scheduled backup started (job ${id})`);
+            const id = newJob(`scheduled backup ${hv.name}/${dvm}`);
+            audit("schedule", hv.name + "/" + dvm, `scheduled backup started (job ${id})`);
             await runBackup(vm, id, hv);
             return;
           }
           const r = await run(virshCmd([e.action, vm], hv));
-          audit("schedule", hv.name + "/" + vm, `${e.action} (${e.at}) -> ${r.code === 0 ? "ok" : r.err}`);
-          notify("vm.scheduled", { hv: hv.name, vm, action: e.action, ok: r.code === 0 });
+          audit("schedule", hv.name + "/" + dvm, `${e.action} (${e.at}) -> ${r.code === 0 ? "ok" : r.err}`);
+          notify("vm.scheduled", { hv: hv.name, vm: dvm, action: e.action, ok: r.code === 0 });
         })();
       }
       }
@@ -912,10 +930,11 @@ async function runBackup(name: string, id: string, hv: HV = curHV()): Promise<vo
   const j = jobs.get(id);
   const fail = (error: string) => {
     if (j) { j.done = true; j.error = error; }
-    audit("backup", T + name, "failed: " + error);
-    notify("vm.backup", { hv: hv.name, vm: name, ok: false, error });
+    audit("backup", T + dname, "failed: " + error);
+    notify("vm.backup", { hv: hv.name, vm: dname, ok: false, error });
   };
   const T = HVS.length > 1 ? hv.name + "/" : "";
+  const dname = vmDisp(name);
   try {
     if ((await vmState(name, hv)).includes("running")) return fail("power off the VM first (disk being written)");
     const srcPool = vmPool(name);
@@ -934,8 +953,8 @@ async function runBackup(name: string, id: string, hv: HV = curHV()): Promise<vo
       else await run(["rm", "-f", BACKUP_DIR + "/" + old.name]);
     }
     if (j) { j.done = true; j.ok = true; j.result = { file, dir: BACKUP_DIR }; }
-    audit("backup", T + name, file + " ok");
-    notify("vm.backup", { hv: hv.name, vm: name, ok: true, file });
+    audit("backup", T + dname, file + " ok");
+    notify("vm.backup", { hv: hv.name, vm: dname, ok: true, file });
   } catch (e: any) {
     fail(e?.message ?? String(e));
   }
@@ -945,10 +964,11 @@ async function runRestore(name: string, file: string, id: string, hv: HV = curHV
   const j = jobs.get(id);
   const fail = (error: string) => {
     if (j) { j.done = true; j.error = error; }
-    audit("restore", T + name, file + " failed: " + error);
-    notify("vm.restored", { hv: hv.name, vm: name, file, ok: false, error });
+    audit("restore", T + dname, file + " failed: " + error);
+    notify("vm.restored", { hv: hv.name, vm: dname, file, ok: false, error });
   };
   const T = HVS.length > 1 ? hv.name + "/" : "";
+  const dname = vmDisp(name);
   try {
     if ((await vmState(name, hv)).includes("running")) return fail("power off the VM first");
     const dst = await volPath(vmPool(name), `${name}.qcow2`, hv).catch(() => null);
@@ -958,8 +978,8 @@ async function runRestore(name: string, file: string, id: string, hv: HV = curHV
     const r = hv.remote ? await sshRaw(args.map(sq).join(" "), hv) : await run(args);
     if (r.code !== 0) return fail("qemu-img: " + (r.err || ("exit " + r.code)));
     if (j) { j.done = true; j.ok = true; j.result = { file }; }
-    audit("restore", T + name, file + " ok");
-    notify("vm.restored", { hv: hv.name, vm: name, file, ok: true });
+    audit("restore", T + dname, file + " ok");
+    notify("vm.restored", { hv: hv.name, vm: dname, file, ok: true });
   } catch (e: any) {
     fail(e?.message ?? String(e));
   }
@@ -973,19 +993,20 @@ async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV()): Pr
   const p = (n: number) => String(n).padStart(2, "0");
   const snap = `auto-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
   const T = HVS.length > 1 ? hv.name + "/" : "";
+  const dname = vmDisp(name);
   const ex = await run(virshCmd(["dominfo", name]));
   if (ex.code !== 0) {
-    audit("snapshot", T + name, "scheduled skipped: unknown VM");
+    audit("snapshot", T + dname, "scheduled skipped: unknown VM");
     return;
   }
   const r = await run(virshCmd(["snapshot-create-as", name, snap, "--disk-only", "--atomic", "--description", "auto (scheduled)"]));
   if (r.code !== 0) {
-    audit("snapshot", T + name, `scheduled ${snap} failed: ${r.err}`);
-    notify("vm.snapshot", { hv: hv.name, vm: name, snapshot: snap, ok: false, error: r.err });
+    audit("snapshot", T + dname, `scheduled ${snap} failed: ${r.err}`);
+    notify("vm.snapshot", { hv: hv.name, vm: dname, snapshot: snap, ok: false, error: r.err });
     return;
   }
-  audit("snapshot", T + name, `scheduled ${snap} ok`);
-  notify("vm.snapshot", { hv: hv.name, vm: name, snapshot: snap, ok: true, scheduled: true });
+  audit("snapshot", T + dname, `scheduled ${snap} ok`);
+  notify("vm.snapshot", { hv: hv.name, vm: dname, snapshot: snap, ok: true, scheduled: true });
   // Retention: keeps the `keep` most recent, deletes the older auto-*.
   try {
     const ls = await run(virshCmd(["snapshot-list", name]));
@@ -997,10 +1018,10 @@ async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV()): Pr
       .reverse();
     for (const old of auto.slice(Math.max(1, keep))) {
       const del = await run(virshCmd(["snapshot-delete", name, old]));
-      audit("snapshot-delete", T + name, `${old} (rotation auto) -> ${del.code === 0 ? "ok" : del.err}`);
+      audit("snapshot-delete", T + dname, `${old} (rotation auto) -> ${del.code === 0 ? "ok" : del.err}`);
     }
   } catch (e: any) {
-    audit("snapshot-delete", T + name, "rotation auto impossible: " + (e?.message ?? e));
+    audit("snapshot-delete", T + dname, "rotation auto impossible: " + (e?.message ?? e));
   }
 }
 
@@ -1058,15 +1079,18 @@ async function listVMs() {
   if (v.code === 127) throw new Error("virsh binary not found (even in remote mode, the virsh client is required locally)");
   if (v.code !== 0) throw new Error(v.err || "virsh list failed");
   const names = v.out.split("\n").map((s) => s.trim()).filter(Boolean);
-  return pool(names, 4, async (name) => {
+  return pool(names, 4, async (libName) => {
     const [info, blk, xml] = await Promise.all([
-      run(virshCmd(["dominfo", name])),
-      run(virshCmd(["domblklist", name, "--details"])),
-      run(virshCmd(["dumpxml", name])),
+      run(virshCmd(["dominfo", libName])),
+      run(virshCmd(["domblklist", libName, "--details"])),
+      run(virshCmd(["dumpxml", libName])),
     ]);
     const d = parseDominfo(info.out);
+    // name = display (base, fallback = uuid), uuid = stable libvirt name.
+    const name = vmDisp(libName);
     return {
       name,
+      uuid: libName,
       state: d["State"] ?? "unknown",
       autostart: (d["Autostart"] ?? "").toLowerCase().includes("en"),
       cpu: Number(d["CPU(s)"] ?? 0) || 0,
@@ -1286,7 +1310,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         if (p === "/api/users" && req.method === "GET") {
           if (role !== "admin") return bad("admin required", 403);
           if (!udb()) return bad("accounts disabled", 503);
-          return Response.json({ ok: true, users: listUsers().map((u) => ({ ...u, vms: ownedVms(u.id) })) });
+          return Response.json({ ok: true, users: listUsers().map((u) => ({ ...u, vms: ownedVms(u.id).map((id) => vmDisp(id)) })) });
         }
 
         if (p === "/api/users" && req.method === "POST") {
@@ -1350,12 +1374,21 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (!Array.isArray(b.vms)) return bad("vms: array expected [{vm, quota?}]", 400);
           const want = new Map<string, number | null>();
           for (const e of b.vms) {
-            const vm = String(e?.vm ?? "");
-            if (!NAME_RE.test(vm)) return bad(`invalid VM name: ${vm}`, 400);
+            const raw = String(e?.vm ?? "");
+            if (!NAME_RE.test(raw)) return bad(`invalid VM name: ${raw}`, 400);
+            // Display or uuid entry → uuid storage. Live VM but unknown to the
+            // panel (created outside the panel): auto-registration (uuid = display = name).
+            let vm = vmIdOf(raw);
+            if (udb() && resolveVmId(raw) === null) {
+              const live = await run(virshCmd(["dominfo", raw]));
+              if (live.code !== 0) return bad(`unknown VM: ${raw}`, 404);
+              try { setVmName(raw, raw); } catch {}
+              vm = raw;
+            }
             let q: number | null = null;
             if (e?.quota !== undefined) {
               q = Number(e.quota);
-              if (!Number.isInteger(q) || q < 0 || q > 100) return bad(`invalid quota for ${vm} (0-100)`, 400);
+              if (!Number.isInteger(q) || q < 0 || q > 100) return bad(`invalid quota for ${raw} (0-100)`, 400);
             }
             want.set(vm, q);
           }
@@ -1366,8 +1399,8 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             assignVm(vm, u.id);
             if (q !== null) setVmQuota(vm, q);
           }
-          audit("assign", u.email, `VMs: ${[...want.keys()].join(", ") || "(none)"}`, req);
-          return Response.json({ ok: true, vms: ownedVms(u.id) });
+          audit("assign", u.email, `VMs: ${[...want.keys()].map((id) => vmDisp(id)).join(", ") || "(none)"}`, req);
+          return Response.json({ ok: true, vms: ownedVms(u.id).map((id) => vmDisp(id)) });
         }
 
         // SSH keys of accounts (serial proxy `ssh -p 2222 <vm>@…`).
@@ -1468,7 +1501,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const all = await listVMs();
           if (role === "user") {
             if (!me?.userId || !udb()) return bad("user session required", 403);
-            const mine = new Set(ownedVms(me.userId));
+            const mine = new Set(ownedVms(me.userId).map((id) => vmDisp(id)));
             return Response.json({ ok: true, vms: all.filter((v) => mine.has(v.name)) });
           }
           // P4: the admin sees owner + quota per VM (best-effort).
@@ -1477,13 +1510,13 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             return Response.json({
               ok: true,
               vms: all.map((v) => {
-                const oid = vmOwner(v.name);
+                const oid = vmOwner(v.uuid);
                 let owner: string | null = null;
                 if (oid) {
                   if (!cache.has(oid)) cache.set(oid, getUserById(oid)?.email ?? "");
                   owner = cache.get(oid) || null;
                 }
-                return { ...v, owner, quota: vmQuota(v.name) };
+                return { ...v, owner, quota: vmQuota(v.uuid) };
               }),
             });
           }
@@ -1683,15 +1716,24 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         if (p === "/api/vms" && req.method === "POST") {
           const b = (await req.json().catch(() => ({}))) as any;
           const { name, iso, diskSize = "40G", memory = "4G", cpu = 2 } = b;
-          if (!name || !NAME_RE.test(name)) return bad("invalid name (a-z, 0-9, _ - .)");
+          // `name` = display (unique, charset unchanged); the libvirt name is a uuidv4.
+          const display = String(name ?? "").trim();
+          if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)");
           if (!iso || String(iso).includes(";") || String(iso).includes("|") || String(iso).includes("$")) return bad("invalid ISO path");
           const memMiB = parseMemToMiB(String(memory));
           const disk = parseDiskToG(String(diskSize));
           const vcpus = Number(cpu);
           if (!Number.isInteger(vcpus) || vcpus < 1 || vcpus > 64) return bad("invalid cpu (1-64)");
-
-          const exists = await run(virshCmd(["dominfo", name]));
-          if (exists.code === 0) return bad(`VM '${name}' already exists`, 409);
+          try {
+            if (udb() && resolveVmId(display) !== null) return bad(`name '${display}' already in use`, 409);
+          } catch {}
+          // Safety net: unmapped libvirt domain with the same name (created outside the panel).
+          const clash = await run(virshCmd(["dominfo", display]));
+          if (clash.code === 0) {
+            try { if (udb()) setVmName(display, display); } catch {}
+            return bad(`name '${display}' already in use`, 409);
+          }
+          const vmId = randomUUID();
 
           // Storage pool: must exist AND be active on the hypervisor
           // (otherwise libvirt refuses with "failed to get pool", e.g. no
@@ -1714,13 +1756,20 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             // then virt-install drives the creation remotely (--connect). The ISO must
             // already exist on the hypervisor (remote path).
             if (!curHV().ssh) return bad("curHV().ssh not configured (required in remote mode)", 500);
-            const volName = `${name}.qcow2`;
+            // Volume and libvirt domain in uuid; display registered (409 if taken in the meantime).
+            const volName = `${vmId}.qcow2`;
             const mkvol = await run(virshCmd(["vol-create-as", poolName, volName, disk, "--format", "qcow2"]));
             if (mkvol.code !== 0) return bad(`vol-create-as (${poolName}): ${mkvol.err}`, 500);
+            try {
+              if (udb()) setVmName(vmId, display);
+            } catch {
+              await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
+              return bad(`name '${display}' already in use`, 409);
+            }
             const inst = await run([
               "virt-install",
               "--connect", effectiveUri(),
-              "--name", name,
+              "--name", vmId,
               "--memory", String(memMiB),
               "--vcpus", String(vcpus),
               "--disk", `vol=${poolName}/${volName}`,
@@ -1736,24 +1785,31 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             ]);
             if (inst.code !== 0) {
               await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
+              try { if (udb()) deleteVmName(vmId); } catch {}
               return bad(`virt-install: ${inst.err}`, 500);
             }
-            audit("create", T + name, `${vcpus}c/${memMiB}M/${disk} pool=${poolName} @${remoteHost()}`, req);
-            notify("vm.created", { hv: hv.name, vm: name, cpu: vcpus, memory: memMiB, disk });
+            audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} pool=${poolName} @${remoteHost()}`, req);
+            notify("vm.created", { hv: hv.name, vm: display, cpu: vcpus, memory: memMiB, disk });
             try {
-              if (udb()) setVmPool(name, poolName);
+              if (udb()) setVmPool(vmId, poolName);
             } catch {}
-            applyOwner(name, own, "created", req);
-            return Response.json({ ok: true, message: `VM '${name}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName}${rp.auto ? " auto" : ""})`, pool: poolName, poolAuto: !!rp.auto });
+            applyOwner(vmId, own, "created", req);
+            return Response.json({ ok: true, id: vmId, message: `VM '${display}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName}${rp.auto ? " auto" : ""})`, pool: poolName, poolAuto: !!rp.auto });
           }
 
-          const diskPath = `${IMAGE_DIR}/${name}.qcow2`;
+          const diskPath = `${IMAGE_DIR}/${vmId}.qcow2`;
           const mkimg = await run(["qemu-img", "create", "-f", "qcow2", diskPath, disk]);
           if (mkimg.code !== 0) return bad(`qemu-img: ${mkimg.err}`, 500);
+          try {
+            if (udb()) setVmName(vmId, display);
+          } catch {
+            await run(["rm", "-f", diskPath]);
+            return bad(`name '${display}' already in use`, 409);
+          }
 
           const inst = await run([
             "virt-install",
-            "--name", name,
+            "--name", vmId,
             "--memory", String(memMiB),
             "--vcpus", String(vcpus),
             "--disk", `path=${diskPath},format=qcow2`,
@@ -1769,12 +1825,13 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           ]);
           if (inst.code !== 0) {
             await run(["rm", "-f", diskPath]);
+            try { if (udb()) deleteVmName(vmId); } catch {}
             return bad(`virt-install: ${inst.err}`, 500);
           }
-          audit("create", T + name, `${vcpus}c/${memMiB}M/${disk} local`, req);
-          notify("vm.created", { hv: hv.name, vm: name, cpu: vcpus, memory: memMiB, disk });
-          applyOwner(name, own, "created", req);
-          return Response.json({ ok: true, message: `VM '${name}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` });
+          audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} local`, req);
+          notify("vm.created", { hv: hv.name, vm: display, cpu: vcpus, memory: memMiB, disk });
+          applyOwner(vmId, own, "created", req);
+          return Response.json({ ok: true, id: vmId, message: `VM '${display}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` });
         }
 
         if (p === "/api/vms/define" && req.method === "POST") {
@@ -1801,8 +1858,20 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           }
           audit("define", T + dname, "XML imported" + (clean.stripped ? " (VNC passwd removed)" : ""), req);
           notify("vm.define", { hv: hv.name, vm: dname });
+          // Identity: uuid = domain name, display = optional `name` (default = domain).
+          const dispD = String(b.name ?? "").trim() || dname;
+          if (!NAME_RE.test(dispD)) {
+            await run(virshCmd(["undefine", dname]));
+            return bad("invalid display name (a-z, 0-9, _ - .)", 400);
+          }
+          try {
+            if (udb()) setVmName(dname, dispD);
+          } catch {
+            await run(virshCmd(["undefine", dname]));
+            return bad(`name '${dispD}' already in use`, 409);
+          }
           applyOwner(dname, ownD, "defined", req);
-          return Response.json({ ok: true, message: `VM '${dname}' defined from the XML` });
+          return Response.json({ ok: true, id: dname, message: `VM '${dispD}' defined from the XML` });
         }
 
         if (p === "/api/networks" && req.method === "GET") {
@@ -1886,9 +1955,13 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
 
         const m = p.match(/^\/api\/vms\/([^/]+)(\/.*)?$/);
         if (m) {
-          const name = decodeURIComponent(m[1]);
+          const input = decodeURIComponent(m[1]);
           const rest = m[2] ?? "";
-          if (!NAME_RE.test(name)) return bad("invalid VM name");
+          if (!NAME_RE.test(input)) return bad("invalid VM name");
+          // Identities: `name` = libvirt uuid (virsh, keys, quotas, tickets…),
+          // `dname` = display (audit, notifications, messages). Display or uuid entry.
+          const name = vmIdOf(input);
+          const dname = vmDisp(name);
 
           // P3: a "user" session only touches its assigned VMs, and only:
           // power (start/shutdown/reboot/suspend/resume), console, stats, backups (quota).
@@ -1916,7 +1989,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const maxQ = Number(b.max);
             if (!Number.isInteger(maxQ) || maxQ < 0 || maxQ > 100) return bad("invalid quota (0-100)", 400);
             setVmQuota(name, maxQ);
-            audit("quota", T + name, `max backups=${maxQ}`, req);
+            audit("quota", T + dname, `max backups=${maxQ}`, req);
             return Response.json({ ok: true, quota: maxQ });
           }
 
@@ -1939,12 +2012,12 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             };
             const r = await run(map[action]);
             if (r.code !== 0) {
-              audit("action", T + name, action + " failed: " + (r.err || ""), req);
+              audit("action", T + dname, action + " failed: " + (r.err || ""), req);
               return bad(r.err || `${action} failed`, 500);
             }
-            audit("action", T + name, action, req);
-            notify("vm.action", { hv: hv.name, vm: name, action });
-            return Response.json({ ok: true, message: `${action} -> ${name}` });
+            audit("action", T + dname, action, req);
+            notify("vm.action", { hv: hv.name, vm: dname, action });
+            return Response.json({ ok: true, message: `${action} -> ${dname}` });
           }
 
           if (rest === "/config" && req.method === "POST") {
@@ -1967,8 +2040,8 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               else applied.push(`${mib} MiB`);
             }
             if (!applied.length && errs.length) return bad(errs.join("; "), 500);
-            audit("config", T + name, applied.join(", "), req);
-            notify("vm.config", { hv: hv.name, vm: name, applied });
+            audit("config", T + dname, applied.join(", "), req);
+            notify("vm.config", { hv: hv.name, vm: dname, applied });
             return Response.json({ ok: errs.length === 0, message: applied.join(", ") || "nothing to change", warnings: errs });
           }
 
@@ -2018,7 +2091,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const tokQ = g.type === "vnc" ? "" : `&token=${token}`;
             const voQ = g.type === "vnc" && viewOnly ? "&view_only=true" : "";
             const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=${pathQ}${tokQ}${voQ}&encrypt=${enc}&autoconnect=true&reconnect=true`;
-            audit("console", T + name, g.type + (viewOnly ? " view-only" : ""), req);
+            audit("console", T + dname, g.type + (viewOnly ? " view-only" : ""), req);
             return Response.json({ ok: true, url: urlOut, client: g.type, viewOnly, expiresIn: Math.round(ttl / 1000) });
           }
 
@@ -2031,7 +2104,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (rest === "/serial-ticket" && req.method === "POST") {
             const ticket = randomBytes(16).toString("hex");
             serialTickets.set(ticket, { name, hv: hv.name, expires: Date.now() + 60_000 });
-            audit("serial", T + name, "serial console ticket", req);
+            audit("serial", T + dname, "serial console ticket", req);
             return Response.json({ ok: true, ticket, path: "/ws/serial?name=" + encodeURIComponent(name) + "&ticket=" + ticket });
           }
 
@@ -2074,8 +2147,8 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (!all[hv.name]) all[hv.name] = {};
             all[hv.name][name] = clean;
             try { writeSchedules(all); } catch (err: any) { return bad("write failed: " + (err?.message ?? err), 500); }
-            audit("schedule", T + name, `${clean.length} entry(ies)`, req);
-            notify("vm.schedule", { hv: hv.name, vm: name, count: clean.length });
+            audit("schedule", T + dname, `${clean.length} entry(ies)`, req);
+            notify("vm.schedule", { hv: hv.name, vm: dname, count: clean.length });
             return Response.json({ ok: true, schedules: clean });
           }
 
@@ -2089,9 +2162,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const b = (await req.json().catch(() => ({}))) as any;
             const dest = String(b.dest ?? MIGRATE_DEST ?? "").trim();
             if (!dest || dest.length > 256 || /\s/.test(dest)) return bad("invalid destination (see MIGRATE_DEST)", 400);
-            const id = newJob(`migration ${name} → ${dest}`);
-            audit("migrate", T + name, dest, req);
-            notify("vm.migrated", { hv: hv.name, vm: name, dest, queued: true });
+            const id = newJob(`migration ${dname} → ${dest}`);
+            audit("migrate", T + dname, dest, req);
+            notify("vm.migrated", { hv: hv.name, vm: dname, dest, queued: true });
             void (async () => {
               const j = jobs.get(id);
               if (!j) return;
@@ -2101,14 +2174,14 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
                 j.ok = r.code === 0;
                 j.error = r.code === 0 ? "" : (r.err || "migration failed");
                 j.result = { dest };
-                audit("migrate", T + name, `${dest} -> ${j.ok ? "ok" : j.error}`, undefined);
-                notify("vm.migrated", { hv: hv.name, vm: name, dest, ok: j.ok, error: j.error });
+                audit("migrate", T + dname, `${dest} -> ${j.ok ? "ok" : j.error}`, undefined);
+                notify("vm.migrated", { hv: hv.name, vm: dname, dest, ok: j.ok, error: j.error });
               } catch (e: any) {
                 j.done = true;
                 j.error = e?.message ?? String(e);
               }
             })();
-            return Response.json({ ok: true, job: id, message: `migration of '${name}' started (job ${id})` });
+            return Response.json({ ok: true, job: id, message: `migration of '${dname}' started (job ${id})` });
           }
 
           if (rest === "/backups" && req.method === "GET") {
@@ -2126,11 +2199,11 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
                 return bad(`backup quota reached (${existing.rows.length}/${q}); ask the admin`, 403);
               }
             }
-            const id = newJob(`backup ${name}`);
-            audit("backup", T + name, "requested", req);
-            notify("vm.backup", { hv: hv.name, vm: name, queued: true });
+            const id = newJob(`backup ${dname}`);
+            audit("backup", T + dname, "requested", req);
+            notify("vm.backup", { hv: hv.name, vm: dname, queued: true });
             void runBackup(name, id);
-            return Response.json({ ok: true, job: id, message: `backup of '${name}' started (job ${id})` });
+            return Response.json({ ok: true, job: id, message: `backup of '${dname}' started (job ${id})` });
           }
 
           {
@@ -2140,9 +2213,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               const sub = bm[2] ?? "";
               if (!/^[A-Za-z0-9._-]+\.qcow2$/.test(file)) return bad("invalid backup name", 400);
               if (sub === "/restore" && req.method === "POST") {
-                const id = newJob(`restore ${name}@${file}`);
-                audit("restore", T + name, file, req);
-                notify("vm.restored", { hv: hv.name, vm: name, file, queued: true });
+                const id = newJob(`restore ${dname}@${file}`);
+                audit("restore", T + dname, file, req);
+                notify("vm.restored", { hv: hv.name, vm: dname, file, queued: true });
                 void runRestore(name, file, id);
                 return Response.json({ ok: true, job: id, message: `restore started (job ${id})` });
               }
@@ -2150,8 +2223,8 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
                 const target = BACKUP_DIR + "/" + file;
                 const r = curHV().remote ? await sshRun(["rm", "-f", target]) : await run(["rm", "-f", target]);
                 if (r.code !== 0) return bad(r.err || "deletion failed", 500);
-                audit("backup-delete", T + name, file, req);
-                notify("vm.backup", { hv: hv.name, vm: name, file, deleted: true });
+                audit("backup-delete", T + dname, file, req);
+                notify("vm.backup", { hv: hv.name, vm: dname, file, deleted: true });
                 return Response.json({ ok: true, message: `backup '${file}' deleted` });
               }
             }
@@ -2177,8 +2250,8 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             // Check that the snapshot really exists (a partial --atomic must never go unnoticed).
             const chk = await run(virshCmd(["snapshot-info", name, snap]));
             if (chk.code !== 0) return bad("snapshot created but unreadable: " + (chk.err || "verification failed"), 500);
-            audit("snapshot", T + name, snap, req);
-            notify("vm.snapshot", { hv: hv.name, vm: name, snapshot: snap });
+            audit("snapshot", T + dname, snap, req);
+            notify("vm.snapshot", { hv: hv.name, vm: dname, snapshot: snap });
             return Response.json({ ok: true, message: `snapshot '${snap}' created` });
           }
 
@@ -2189,14 +2262,14 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (parts[1] === "revert" && req.method === "POST") {
               const r = await run(virshCmd(["snapshot-revert", name, snap]));
               if (r.code !== 0) return bad(r.err || "restore failed", 500);
-              audit("revert", T + name, snap, req);
-              notify("vm.reverted", { hv: hv.name, vm: name, snapshot: snap });
+              audit("revert", T + dname, snap, req);
+              notify("vm.reverted", { hv: hv.name, vm: dname, snapshot: snap });
               return Response.json({ ok: true, message: `VM restored to '${snap}'` });
             }
             if (!parts[1] && req.method === "DELETE") {
               const r = await run(virshCmd(["snapshot-delete", name, snap]));
               if (r.code !== 0) return bad(r.err || "deletion failed", 500);
-              audit("snapshot-delete", T + name, snap, req);
+              audit("snapshot-delete", T + dname, snap, req);
               return Response.json({ ok: true, message: `snapshot '${snap}' deleted` });
             }
           }
@@ -2221,12 +2294,15 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (delStorage) args.push("--snapshots-metadata");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
-            audit("delete", T + name, delStorage ? "+disk" : "", req);
-            notify("vm.deleted", { vm: name });
+            audit("delete", T + dname, delStorage ? "+disk" : "", req);
+            notify("vm.deleted", { vm: dname });
             try {
               unassignVm(name);
             } catch {}
-            return Response.json({ ok: true, message: `VM '${name}' deleted`, warnings });
+            try {
+              if (udb()) deleteVmName(name);
+            } catch {}
+            return Response.json({ ok: true, message: `VM '${dname}' deleted`, warnings });
           }
         }
 
@@ -2489,6 +2565,22 @@ async function startStatLoop(ws: any) {
 }
 
 console.log(`vm-manager on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
+
+// VM identity backfill (vm_names table): existing domains with no row
+// (created before uuids, or outside the panel) are registered as is
+// (uuid = display = libvirt name). Best-effort, without blocking startup.
+void (async () => {
+  try {
+    if (!udb()) return;
+    for (const hv of HVS) {
+      try {
+        const v = await run(virshCmd(["list", "--all", "--name"], hv));
+        if (v.code !== 0) continue;
+        backfillVmNames(v.out.split("\n").map((s) => s.trim()).filter(Boolean));
+      } catch {}
+    }
+  } catch {}
+})();
 if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
   console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
 }
@@ -2516,9 +2608,10 @@ if (SERIAL_SSH_PORT > 0) {
         }
       },
       ownerOfVm: (vm: string) => {
+        // Display or uuid entry (SSH user = display in practice).
         try {
           if (!udb()) return null;
-          return vmOwner(vm);
+          return vmOwner(vmIdOf(vm));
         } catch {
           return null;
         }
@@ -2526,7 +2619,7 @@ if (SERIAL_SSH_PORT > 0) {
       virshArgs: (vm: string) => {
         // Same pipeline as /ws/serial: `virsh console` requires a controlling
         // terminal, `script -qec` allocates a PTY (stdin/stdout = pipes).
-        const cmd = virshCmd(["console", "--force", vm]).map(sq).join(" ");
+        const cmd = virshCmd(["console", "--force", vmIdOf(vm)]).map(sq).join(" ");
         return ["script", "-qec", cmd, "/dev/null"];
       },
       audit: (action, target, detail, ip) => auditIp(action, target, detail, ip),
