@@ -191,7 +191,7 @@ async function runSerialBridge(
     } catch {}
   });
   const onClose = () => {
-    try { proc.kill(); } catch {}
+    serialDetach(proc);
     opts.audit("ssh-session", vm, `console closed (${user.email})`, ip);
   };
   stream.on("close", onClose);
@@ -206,5 +206,18 @@ async function runSerialBridge(
   opts.audit("ssh-session", vm, `console closed exit=${code} (${user.email})`, ip);
   try { stream.exit(typeof code === "number" ? code : 0); } catch {}
   try { stream.close(); } catch {}
-  try { proc.kill(); } catch {}
+  // No kill here: stream close → serialDetach() (clean Ctrl+] detach).
+}
+
+// Clean detach: Ctrl+] (virsh escape) then safety kill,
+// same logic as /ws/serial (the `virsh console` child of `script`
+// would otherwise survive as an orphan and keep the console busy).
+function serialDetach(proc: any): void {
+  if (!proc) return;
+  try {
+    (proc.stdin as any)?.write("\x1d");
+  } catch {}
+  setTimeout(() => {
+    try { proc.kill(); } catch {}
+  }, 500);
 }

@@ -2523,7 +2523,12 @@ if (SERIAL_SSH_PORT > 0) {
           return null;
         }
       },
-      virshArgs: (vm: string) => virshCmd(["console", "--force", vm]),
+      virshArgs: (vm: string) => {
+        // Same pipeline as /ws/serial: `virsh console` requires a controlling
+        // terminal, `script -qec` allocates a PTY (stdin/stdout = pipes).
+        const cmd = virshCmd(["console", "--force", vm]).map(sq).join(" ");
+        return ["script", "-qec", cmd, "/dev/null"];
+      },
       audit: (action, target, detail, ip) => auditIp(action, target, detail, ip),
       notify,
     });
