@@ -340,6 +340,17 @@ async function onboardingRoute(p: string, req: Request): Promise<Response | null
       onboardNoteFail(ip);
       return bad(v, 400);
     }
+    const hv: HV = { id: "legacy", name: v.name, uri: v.uri, ssh: v.ssh, pool: v.pool, remote: v.uri !== "" };
+    // Probe BEFORE writing: never overwrite legacy with a dead one
+    // (panel totally broken otherwise, incident 2026-10-10).
+    // virsh AND ssh required (ssh is used for ISO listing, backups...); local:
+    // sshOk is true by construction when no ssh is configured.
+    const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
+    if (!t.virshOk || !t.sshOk) {
+      // No rate-limit here: a network failure is not an auth attempt.
+      audit("onboard-hv-fail", v.name, t.error || "unreachable", req);
+      return bad("hypervisor unreachable: " + (t.error || "check URI/SSH"), 502);
+    }
     try {
       const ex = getHypervisor("legacy");
       if (ex) {
@@ -352,11 +363,11 @@ async function onboardingRoute(p: string, req: Request): Promise<Response | null
     } catch (e: any) {
       return bad("save failed: " + (e?.message ?? e), 500);
     }
-    const hv: HV = { id: "legacy", name: v.name, uri: v.uri, ssh: v.ssh, pool: v.pool, remote: v.uri !== "" };
-    const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
-    setHypervisorActive("legacy", t.virshOk);
+    // Active iff reachable AND trusted (local = nothing to verify; remote =
+    // known_hosts, otherwise activation via the Nodes page after onboarding).
+    setHypervisorActive("legacy", !hv.remote || t.trusted);
     reloadHVs();
-    audit("onboard-hv", v.name, `${v.uri || "local"} (virsh:${t.virshOk ? "ok" : "ko"})`, req);
+    audit("onboard-hv", v.name, `${v.uri || "local"} (virsh:ok)`, req);
     return Response.json({ ok: true, test: t });
   }
 
@@ -1096,7 +1107,7 @@ async function probeHv(uri: string, ssh: string, keyFile: string): Promise<{ fin
       }
     }
   }
-  let trusted = false;
+  let trusted = !uri; // local: nothing to verify
   if (SSH_KNOWN_HOSTS_FILE && host && existsSync(SSH_KNOWN_HOSTS_FILE)) {
     const f = await run(["ssh-keygen", "-F", host, "-f", SSH_KNOWN_HOSTS_FILE]);
     trusted = f.code === 0 && !!f.out.trim();
@@ -1150,7 +1161,10 @@ function validateHvInput(b: any): { name: string; uri: string; ssh: string; pool
 export function loadHVsFromDb(): HV[] {
   try {
     if (!udb()) return [];
-    const rows = listHypervisors();
+    // Active only: an inactive node (or an emptied row) must
+    // never become the live HVS (incident 2026-10-10: legacy emptied -> all
+    // virsh went local, panel totally broken).
+    const rows = listHypervisors().filter((r) => r.active);
     if (!rows.length) return [];
     return rows.map((r) => ({
       id: r.id, name: r.name, uri: r.uri, ssh: r.ssh,
@@ -1161,18 +1175,47 @@ export function loadHVsFromDb(): HV[] {
   }
 }
 
-/** One-time import of the Nix/env config into the database (zero regression). */
+/** One-time import of the Nix/env config into the database (zero regression),
+  * plus self-repair of the emptied legacy row (Nix is authoritative for
+  * the default node; a deliberate deactivation keeps its URI and
+  * is never touched here). */
 export function importNixHVs(): void {
   try {
-    if (!udb() || getMeta("hv_imported") === "1") return;
+    if (!udb()) return;
     const cur = parseHVs();
-    for (const h of cur) {
-      if (getHypervisorByName(h.name)) continue;
-      try {
-        needDbForImport(h);
-      } catch {}
+    if (getMeta("hv_imported") !== "1") {
+      for (const h of cur) {
+        if (getHypervisorByName(h.name)) continue;
+        try {
+          needDbForImport(h);
+        } catch {}
+      }
+      setMeta("hv_imported", "1");
     }
-    setMeta("hv_imported", "1");
+    const leg = cur.find((h) => h.id === "legacy");
+    if (leg && (leg.uri || leg.ssh)) {
+      const ex = getHypervisor("legacy");
+      if (ex && (!ex.uri || !ex.ssh) && (ex.uri !== leg.uri || ex.ssh !== leg.ssh)) {
+        try {
+          updateHypervisor("legacy", { uri: leg.uri, ssh: leg.ssh, pool: leg.pool || ex.pool });
+          console.error(`[hv] legacy row repaired from Nix (${leg.ssh || leg.uri})`);
+        } catch {}
+        // Reactivation if the host is already trusted (activation known_hosts).
+        const host = hvHostOf(leg);
+        if (host && SSH_KNOWN_HOSTS_FILE) {
+          void (async () => {
+            try {
+              const f = await run(["ssh-keygen", "-F", host, "-f", SSH_KNOWN_HOSTS_FILE]);
+              if (f.code === 0 && f.out.trim()) {
+                setHypervisorActive("legacy", true);
+                reloadHVs();
+                console.error("[hv] legacy reactivated (host already trusted)");
+              }
+            } catch {}
+          })();
+        }
+      }
+    }
   } catch {}
 }
 
@@ -1191,6 +1234,14 @@ export function reloadHVs(): HV[] {
   if (fromDb.length) {
     HVS = fromDb;
     if (HVS.length > 1) console.error(`[hv] ${HVS.length} hypervisors (base): ${HVS.map((h) => h.name).join(", ")}`);
+  } else {
+    // Nix fallback: deactivating the only node never cuts the panel
+    // (intended; to cut it, stop the service).
+    try {
+      if (udb() && listHypervisors().length) {
+        console.error("[hv] no active node in database; falling back to Nix config");
+      }
+    } catch {}
   }
   writeHvSshConfig();
   return HVS;
@@ -1600,10 +1651,28 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         }
 
         if (p === "/api/hypervisors" && req.method === "GET") {
+          // Full database truth (active AND inactive, otherwise a disabled node
+          // becomes unmanageable). Env fallback if the table is empty/database is down.
+          // Detailed URI/SSH: admin only.
+          try {
+            if (udb()) {
+              const rows = listHypervisors();
+              if (rows.length) {
+                const pub = role === "admin";
+                return Response.json({
+                  ok: true,
+                  hypervisors: rows.map((r) => ({
+                    id: r.id, name: r.name, host: hvHostOf(r) || null,
+                    remote: r.uri !== "", pool: r.pool, active: r.active,
+                    ...(pub ? { uri: r.uri, ssh: r.ssh } : {}),
+                  })),
+                });
+              }
+            }
+          } catch {}
           return Response.json({
             ok: true,
             hypervisors: HVS.map((h) => {
-              // Detailed URI/SSH: admin only (not for readers/accounts).
               let full: { uri?: string; ssh?: string } = {};
               if (role === "admin") {
                 try {

@@ -42,6 +42,14 @@ const adm = await J("POST", "/api/onboarding/admin", { first_name: "Ada", last_n
 ok(adm.ok && adm.setupToken?.length >= 32, "onboarding admin created + setupToken");
 const ST = adm.setupToken;
 ok((await J("POST", "/api/onboarding/admin", { first_name: "X", last_name: "Y", email: "x@ex.com", password: "GoodPassword123" }, "")).ok !== true, "2nd onboarding admin rejected (409)");
+// Incident 2026-10-10: a dead hypervisor must never overwrite legacy.
+const dead = await J("POST", "/api/onboarding/hypervisor", { setupToken: ST, name: "default", uri: "qemu+ssh://root@dead.invalid/system", ssh: "root@dead.invalid", pool: "default" }, "");
+ok(dead.ok !== true, "onboarding dead hv rejected (no write)");
+{
+  const { openUsersDb: openDb2, getHypervisor: getHv2 } = await import(VM_SRC + "/users.ts");
+  openDb2(USERS_DB);
+  ok(getHv2("legacy")?.uri === "", "legacy intact after rejection (still local)");
+}
 ok((await J("POST", "/api/onboarding/hypervisor", { setupToken: "nope" }, "")).ok !== true, "invalid setupToken rejected");
 const oh = await J("POST", "/api/onboarding/hypervisor", { setupToken: ST, name: "default", uri: "", ssh: "", pool: "default" }, "");
 ok(oh.ok && oh.test?.virshOk === true, "onboarding local hv tested");
@@ -126,6 +134,13 @@ ok((await J("POST", `/api/hypervisors/${HID}/trust`, { fingerprint: "SHA256:FAKE
 ok((await J("POST", `/api/hypervisors/${HID}/trust`, { fingerprint: ht.test.fingerprint })).ok === true, "trust correct fingerprint");
 const hvs1 = await J("GET", "/api/hypervisors");
 ok(hvs1.hypervisors?.find((h: any) => h.id === HID)?.active === 1, "node activated after trust");
+// Nix fallback: disabling a node never cuts the panel.
+ok((await J("PUT", `/api/hypervisors/${HID}`, { active: false })).ok === true, "toggle off");
+const hvsOff = await J("GET", "/api/hypervisors");
+ok(hvsOff.hypervisors?.some((h: any) => h.id === HID && h.active === 0), "inactive node listed");
+ok(hvsOff.hypervisors?.some((h: any) => h.id === "legacy"), "fallback: legacy still served");
+ok((await J("POST", "/api/hypervisors/reload")).ok === true, "reload with inactive");
+ok((await J("PUT", `/api/hypervisors/${HID}`, { active: true })).ok === true, "toggle on");
 ok((await J("PUT", `/api/hypervisors/${HID}`, { name: "hv2b", uri: "qemu+ssh://root@fakehv/system", ssh: "root@fakehv", pool: "default" })).ok === true, "node rename");
 ok((await J("POST", "/api/hypervisors/reload")).ok === true, "reload HV");
 writeFileSync(`${STATE}/vms`, "somevm\n");

@@ -4,7 +4,7 @@ if [ "$1" = "list" ]; then
   if [ -f "${FAKE_STATE:-/tmp}/vms" ]; then cat "${FAKE_STATE:-/tmp}/vms"; fi
   exit 0
 fi
-if [ "$1" = "-c" ]; then shift 2; fi
+if [ "$1" = "-c" ]; then if [[ "$2" == *".invalid"* ]]; then echo "fake-virsh: no route" >&2; exit 1; fi; shift 2; fi
 if [ "$1" = "list" ]; then
   if [ -f "${FAKE_STATE:-/tmp}/vms" ]; then cat "${FAKE_STATE:-/tmp}/vms"; fi
   exit 0

@@ -1,2 +1,4 @@
 #!/usr/bin/env bash
+# fake ssh: ok except *.invalid hosts ("dead" e2e scenario)
+if [[ "$*" == *".invalid"* ]]; then echo "fake-ssh: no route" >&2; exit 1; fi
 echo ok

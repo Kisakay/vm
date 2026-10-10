@@ -124,7 +124,8 @@ async function bootInner(): Promise<void> {
     try {
       const hj = (await api("/api/hypervisors")) as { hypervisors: import("./types.js").Hypervisor[] };
       loadPersistedHv();
-      setHVs(hj.hypervisors || []);
+      // Selector = active nodes only (inactive ones remain manageable on the Nodes page).
+      setHVs((hj.hypervisors || []).filter((h) => h.active !== 0));
       if (HVS.length > 1) {
         const cur = HVS.find((h) => h.name === HV) ?? HVS[0];
         const lang = document.documentElement.lang === "en" ? "en" : "fr";
