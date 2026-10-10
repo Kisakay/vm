@@ -434,4 +434,9 @@ export const fr: Dict = {
   ob_fail: "Setup failed",
   ob_test: "Test connection",
   ob_no_need: "Already set up, redirecting…",
+  claim_title: "Create the admin account",
+  claim_d: "You are signed in with the API key, which has no email. Create the admin account (first name, last name, email, password): full access is locked until then.",
+  claim_go: "Create admin account",
+  claim_ok: "Admin account created, signed in",
+  claim_fail: "Creation failed",
 };

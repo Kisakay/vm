@@ -1,5 +1,5 @@
 import { ic, esc } from "../utils.js";
-import { ENV_INFO, ROLE, EMAIL, PROFILE, getBearer, setProfile } from "../store.js";
+import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail } from "../store.js";
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
@@ -73,6 +73,7 @@ export function vSettings(): void {
           '<div id="smtp-res" style="margin-top:8px"></div></div></div>'
         : "") +
       "</div></div>" +
+      (NEED_ADMIN ? claimCard() : "") +
       (EMAIL ? accountCard() : "") +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("server") +
@@ -135,6 +136,60 @@ export function vSettings(): void {
     en.addEventListener("click", () => setLang("en"));
   }
   if (EMAIL) bindAccount();
+  if (NEED_ADMIN) bindClaim();
+
+/** "Admin account required" card: the API key has no email; create the first admin account. */
+function claimCard(): string {
+  return (
+    '<div class="card" style="margin-top:14px;border-color:var(--danger-bd)"><div class="card-h"><h2 class="card-t">' +
+    ic("shield-check") +
+    t("claim_title") +
+    '</h2></div><div class="card-c"><p class="card-d">' +
+    t("claim_d") +
+    "</p>" +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+    '<input id="cl-first" class="inp" style="flex:1;min-width:120px" maxlength="64" autocomplete="given-name" placeholder="' +
+    t("prof_first") +
+    '">' +
+    '<input id="cl-last" class="inp" style="flex:1;min-width:120px" maxlength="64" autocomplete="family-name" placeholder="' +
+    t("prof_last") +
+    '"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+    '<input id="cl-email" class="inp mono" style="flex:1;min-width:180px" type="email" autocomplete="email" placeholder="admin@example.com">' +
+    '<input id="cl-pw" type="password" class="inp mono" style="flex:1;min-width:140px" autocomplete="new-password" placeholder="' +
+    t("acct_new") +
+    '"></div>' +
+    '<div id="cl-err" class="err"></div>' +
+    '<button class="btn btn-default btn-sm" id="cl-go" style="margin-top:8px">' +
+    ic("check") +
+    t("claim_go") +
+    "</button></div></div>"
+  );
+}
+
+function bindClaim(): void {
+  document.getElementById("cl-go")?.addEventListener("click", async () => {
+    const g = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+    const err = document.getElementById("cl-err");
+    try {
+      const j = (await api("/api/auth/claim-admin", {
+        method: "POST",
+        body: JSON.stringify({ first_name: g("cl-first"), last_name: g("cl-last"), email: g("cl-email"), password: g("cl-pw") }),
+      })) as { session?: string; role?: string; email?: string; first_name?: string; last_name?: string; avatar?: string };
+      if (j.session) setSession(j.session);
+      setRole("admin");
+      setEmail(j.email ?? null);
+      setProfile({ first_name: j.first_name ?? "", last_name: j.last_name ?? "", avatar: j.avatar ?? "" });
+      setNeedAdmin(false);
+      toast(t("claim_ok"));
+      location.hash = "#/dashboard";
+      location.reload();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (err) err.textContent = msg;
+      else toast(t("claim_fail"), msg, false);
+    }
+  });
+}
 /** "My account" card (account sessions): profile, password, TOTP, SSH, sessions. */
 function accountCard(): string {
   return (

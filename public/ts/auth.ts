@@ -2,7 +2,7 @@ import { ic, input } from "./utils.js";
 import { api } from "./api.js";
 import { t } from "./i18n/index.js";
 import { route } from "./router.js";
-import { getKey, setRole, setSession, setEmail, setProfile, ENV_INFO, ROLE } from "./store.js";
+import { getKey, setRole, setSession, setEmail, setProfile, setNeedAdmin, ENV_INFO, ROLE } from "./store.js";
 import type { Role } from "./types.js";
 import { showFatal } from "./ui.js";
 import { toast } from "./ui.js";
@@ -231,9 +231,10 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
   const needTotp = ENV_INFO.totpRequired && totpRow && totpRow.style.display !== "none";
   try {
     if (!getKey()) sessionStorage.setItem("vm_key", input("key").value.trim());
-    const v = (await api("/api/auth/verify")) as { role: Role; email?: string | null; first_name?: string; last_name?: string; avatar?: string };
+    const v = (await api("/api/auth/verify")) as { role: Role; email?: string | null; first_name?: string; last_name?: string; avatar?: string; needAdminAccount?: boolean };
     setEmail(v.email ?? null);
     setProfile({ first_name: v.first_name ?? "", last_name: v.last_name ?? "", avatar: v.avatar ?? "" });
+    setNeedAdmin(v.needAdminAccount === true);
     if (ENV_INFO.totpRequired && !needTotp) {
       // Phase 1 OK: ask for the code, without entering.
       if (totpRow) totpRow.style.display = "";
@@ -246,9 +247,10 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
     const j = (await api("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ totp: code || undefined }),
-    })) as { session?: string; role: Role };
+    })) as { session?: string; role: Role; needAdminAccount?: boolean };
     if (j.session) setSession(j.session);
     setRole(j.role || v.role || "admin");
+    setNeedAdmin(j.needAdminAccount === true);
     input("key").value = "";
     if (totpInput) totpInput.value = "";
     if (totpRow) totpRow.style.display = "none";
@@ -278,6 +280,7 @@ export function logout(): void {
   sessionStorage.removeItem("vm_sess");
   setEmail(null);
   setProfile(null);
+  setNeedAdmin(false);
   location.reload();
 }
 

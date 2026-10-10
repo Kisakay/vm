@@ -2,7 +2,7 @@ import { parseHash, go, setRenderer } from "./nav.js";
 import type { RouteName } from "./types.js";
 import { t } from "./i18n/index.js";
 import { $ } from "./utils.js";
-import { ROLE } from "./store.js";
+import { ROLE, NEED_ADMIN } from "./store.js";
 import { stopAllTimers } from "./timers.js";
 import { renderSetPassword } from "./auth.js";
 import { vDashboard } from "./views/dashboard.js";
@@ -69,6 +69,11 @@ export function route(): void {
     return;
   }
   // Role guards (the backend enforces them too: this only hides).
+  // Admin without account: everything except settings is locked until the claim.
+  if (NEED_ADMIN && r.name !== "settings") {
+    go("#/settings");
+    return;
+  }
   if ((r.name === "users" || r.name === "hypervisors") && ROLE !== "admin") {
     go("#/dashboard");
     return;

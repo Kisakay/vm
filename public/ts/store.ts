@@ -122,6 +122,12 @@ export function setRole(r: Role): void {
   paintRoleBadge();
 }
 
+/** true when the admin (API key, no account) must first create an admin account. */
+export let NEED_ADMIN = false;
+export function setNeedAdmin(v: boolean): void {
+  NEED_ADMIN = v;
+}
+
 /** Role badge (recalled on language change). */
 export function paintRoleBadge(): void {
   const b = document.getElementById("role-badge");

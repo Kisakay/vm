@@ -251,6 +251,16 @@ function validSetupToken(t: string): boolean {
   return true;
 }
 
+/** true if no admin account exists: the admin (API key) must create one. */
+function needAdmin(): boolean {
+  try {
+    if (!udb()) return false;
+    return countAdmins() === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Onboarding required? (never done AND no admin in the database). */
 function onboardingNeeded(): boolean {
   try {
@@ -1571,7 +1581,10 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             hasTotp = !!u?.totp_secret;
             if (u) prof = { first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "" };
           }
-          return Response.json({ ok: true, role, email: me?.email ?? null, totp: hasTotp, ...prof });
+          // Admin without account: the API key has no email; the UI forces
+          // creation of an admin account (claim) before full access.
+          const needAdminAccount = !me?.userId && needAdmin();
+          return Response.json({ ok: true, role, email: me?.email ?? null, totp: hasTotp, needAdminAccount, ...prof });
         }
 
         if (p === "/api/hypervisors" && req.method === "GET") {
@@ -1743,7 +1756,38 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const sess = randomBytes(24).toString("hex");
           sessions.set(sess, { role, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
           audit("login", role, "session 12h", req);
-          return Response.json({ ok: true, session: sess, role, expiresIn: SESSION_TTL_MS / 1000 });
+          return Response.json({ ok: true, session: sess, role, needAdminAccount: needAdmin(), expiresIn: SESSION_TTL_MS / 1000 });
+        }
+
+        // First admin account: reserved to the API key (session without account),
+        // refused otherwise (a `user` cannot self-promote). Returns
+        // an admin session directly (email taken from the created account).
+        if (p === "/api/auth/claim-admin" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
+          if (me?.userId) return bad("reserved to the API key (no account)", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          if (!needAdmin()) return bad("an admin account already exists", 409);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const first = String(b.first_name ?? "");
+          const last = String(b.last_name ?? "");
+          const email = String(b.email ?? "").trim().toLowerCase();
+          if (validateProfileName(first) || validateProfileName(last)) return bad("invalid first/last name (1-64 characters)", 400);
+          if (!isValidEmail(email)) return bad("invalid email", 400);
+          const pol = passwordPolicy(String(b.password ?? ""));
+          if (pol) return bad(pol, 400);
+          if (getUserByEmail(email)) return bad("account exists", 409);
+          let u;
+          try {
+            u = createUser(email, "admin");
+          } catch {
+            return bad("account exists", 409);
+          }
+          setUserProfile(u.id, first, last);
+          setUserPassword(u.id, await Bun.password.hash(String(b.password)));
+          const sess2 = randomBytes(24).toString("hex");
+          sessions.set(sess2, { role: "admin", userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
+          audit("admin-claim", u.email, "first admin account (API key)", req);
+          return Response.json({ ok: true, session: sess2, role: "admin", email: u.email, first_name: first.trim(), last_name: last.trim(), avatar: "", needAdminAccount: false, expiresIn: SESSION_TTL_MS / 1000 });
         }
 
         if (p === "/api/auth/session" && req.method === "DELETE") {
