@@ -44,14 +44,6 @@ export function vSettings(): void {
       (ENV_INFO.console ? t("set_console_on") : t("set_console_off")) +
       "</p></div></div>" +
       '<div class="setrow"><div class="grow"><b>' +
-      t("set_chkey") +
-      "</b><p>" +
-      t("set_chkey_d") +
-      '</p></div><button class="btn btn-outline btn-sm" id="set-chkey">' +
-      ic("key-round") +
-      t("set_change") +
-      "</button></div>" +
-      '<div class="setrow"><div class="grow"><b>' +
       t("set_clear") +
       "</b><p>" +
       t("set_clear_d") +
@@ -87,9 +79,6 @@ export function vSettings(): void {
   document.getElementById("set-theme")?.addEventListener("click", toggleTheme);
   const fr = document.getElementById("lg-fr");
   const en = document.getElementById("lg-en");
-  document.getElementById("set-chkey")?.addEventListener("click", () => {
-    window.dispatchEvent(new CustomEvent("vm:changekey"));
-  });
   document.getElementById("set-clear")?.addEventListener("click", () => {
     try {
       localStorage.removeItem("vm_acts");

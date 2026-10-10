@@ -1,4 +1,4 @@
-import { $, input } from "./utils.js";
+import { $ } from "./utils.js";
 import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv, HVS, HV } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
@@ -6,7 +6,7 @@ import { showFatal } from "./ui.js";
 import { initTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
-import { doLogin, toggleShow, logout, changeKey, enterApp, setLoginMode, paintLoginMode, forgotPassword, renderSetPassword } from "./auth.js";
+import { doLogin, logout, enterApp, paintLogin, forgotPassword, renderSetPassword } from "./auth.js";
 import { refresh, confirmDelete, bulkAct, askDel } from "./actions.js";
 import { renderOnboarding } from "./views/onboarding.js";
 import { SELECT } from "./store.js";
@@ -16,9 +16,6 @@ import type { EnvInfo } from "./types.js";
 function bindStatic(): void {
   const form = document.getElementById("login-form");
   form?.addEventListener("submit", (e) => void doLogin(e as unknown as SubmitEvent));
-  document.getElementById("show-btn")?.addEventListener("click", toggleShow);
-  document.getElementById("mode-key")?.addEventListener("click", () => setLoginMode("key"));
-  document.getElementById("mode-user")?.addEventListener("click", () => setLoginMode("user"));
   document.getElementById("login-forgot")?.addEventListener("click", (e) => void forgotPassword(e));
   document.getElementById("palbtn")?.addEventListener("click", openPalette);
   document.getElementById("theme-btn")?.addEventListener("click", toggleTheme);
@@ -28,15 +25,10 @@ function bindStatic(): void {
     setHv((e.target as HTMLSelectElement).value);
     location.reload();
   });
-  document.getElementById("nav-changekey")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    changeKey();
-  });
   document.getElementById("nav-logout")?.addEventListener("click", (e) => {
     e.preventDefault();
     logout();
   });
-  window.addEventListener("vm:changekey", () => changeKey());
   document.getElementById("del-cancel")?.addEventListener("click", () => {
     (document.getElementById("del-dialog") as HTMLDialogElement | null)?.close();
   });
@@ -70,7 +62,7 @@ async function bootInner(): Promise<void> {
   loadPersistedView();
   loadSession();
   paintStatic();
-  paintLoginMode();
+  paintLogin();
   bindStatic();
   initRouter();
   initPalette(getKey);
@@ -147,8 +139,6 @@ async function bootInner(): Promise<void> {
   } catch {
     sessionStorage.removeItem("vm_key");
     setSession(null);
-    // Shows the TOTP field if required (the user retries with a code).
-    input("key").value = getKey();
   }
 }
 

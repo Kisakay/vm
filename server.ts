@@ -1106,7 +1106,7 @@ async function probeHv(uri: string, ssh: string, keyFile: string): Promise<{ fin
   if (!uri) {
     const v = await run(["virsh", "list", "--name"]);
     virshOk = v.code === 0;
-    if (!virshOk) error = v.err || "local libvirt unreachable";
+    if (!virshOk) error = "no local libvirt (normal without daemon): enter a qemu+ssh://user@host/system URI";
   } else {
     const params: string[] = [];
     if (keyFile && existsSync(keyFile)) params.push(`keyfile=${keyFile}`);
@@ -1534,7 +1534,14 @@ async function handleApi(req: Request, url: URL, p: string): Promise<Response> {
       }
       // Onboarding: public state (the router redirects to #/onboarding if required).
       if (p === "/api/onboarding" && req.method === "GET") {
-        return Response.json({ ok: true, needed: onboardingNeeded() });
+        // Step 2 prefill from the effective config (never secrets:
+        // uri/ssh/pool only, the key stays server-side).
+        const d0 = parseHVs()[0];
+        return Response.json({
+          ok: true,
+          needed: onboardingNeeded(),
+          defaults: d0 ? { name: d0.name, uri: d0.uri, ssh: d0.ssh, pool: d0.pool } : null,
+        });
       }
       if (!isAuthorized(req)) {
         const st = fails.get(clientIp(req));

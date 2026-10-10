@@ -10,8 +10,8 @@ export async function renderOnboarding(): Promise<void> {
   if (app) app.style.display = "none";
   const form = document.getElementById("login-form");
   if (form) form.style.display = "none";
-  const mode = document.getElementById("login-mode");
-  if (mode) mode.style.display = "none";
+
+
   let box = document.getElementById("ob-box");
   if (!box) {
     box = document.createElement("div");
@@ -20,9 +20,14 @@ export async function renderOnboarding(): Promise<void> {
     login?.querySelector(".login-card")?.appendChild(box);
   }
   let needed = false;
+  let defaults = { name: "default", uri: "", ssh: "", pool: "default" };
   try {
-    const j = (await (await fetch("/api/onboarding")).json()) as { needed?: boolean };
+    const j = (await (await fetch("/api/onboarding")).json()) as {
+      needed?: boolean;
+      defaults?: { name: string; uri: string; ssh: string; pool: string } | null;
+    };
     needed = !!j.needed;
+    if (j.defaults) defaults = { ...defaults, ...j.defaults };
   } catch {
     /* backend unreachable */
   }
@@ -34,11 +39,12 @@ export async function renderOnboarding(): Promise<void> {
     }, 1200);
     return;
   }
-  paintStep(box, 1, { setupToken: sessionStorage.getItem("vm_ob_setup") || "" });
+  paintStep(box, 1, { setupToken: sessionStorage.getItem("vm_ob_setup") || "", defaults });
 }
 
 interface ObState {
   setupToken: string;
+  defaults?: { name: string; uri: string; ssh: string; pool: string };
   hv?: { name: string; uri: string; ssh: string; pool: string };
 }
 
@@ -92,7 +98,7 @@ function paintStep(box: HTMLElement, step: number, st: ObState): void {
         } catch {
           /* storage unavailable */
         }
-        paintStep(box, 2, { setupToken: j.setupToken });
+        paintStep(box, 2, { setupToken: j.setupToken, defaults: st.defaults });
       } catch (e) {
         if (err) err.textContent = e instanceof Error ? e.message : String(e);
       }
@@ -100,20 +106,29 @@ function paintStep(box: HTMLElement, step: number, st: ObState): void {
     return;
   }
   if (step === 2) {
+    const d = st.defaults ?? { name: "default", uri: "", ssh: "", pool: "default" };
     box.innerHTML =
       stepsBar(2) +
       '<div style="text-align:left"><label class="lbl">' +
       t("hv_name") +
-      '</label><input id="ob-hvname" class="inp mono" maxlength="32" value="default"></div>' +
+      '</label><input id="ob-hvname" class="inp mono" maxlength="32" value="' +
+      esc(d.name || "default") +
+      '"></div>' +
       '<div style="text-align:left;margin-top:8px"><label class="lbl">' +
       t("hv_uri") +
-      '</label><input id="ob-hvuri" class="inp mono" spellcheck="false" placeholder="qemu+ssh://root@192.168.50.10/system"></div>' +
+      '</label><input id="ob-hvuri" class="inp mono" spellcheck="false" placeholder="qemu+ssh://root@192.168.50.10/system" value="' +
+      esc(d.uri) +
+      '"></div>' +
       '<div style="text-align:left;margin-top:8px"><label class="lbl">' +
       t("hv_ssh") +
-      '</label><input id="ob-hvssh" class="inp mono" placeholder="root@192.168.50.10"></div>' +
+      '</label><input id="ob-hvssh" class="inp mono" placeholder="root@192.168.50.10" value="' +
+      esc(d.ssh) +
+      '"></div>' +
       '<div style="text-align:left;margin-top:8px"><label class="lbl">' +
       t("hv_pool") +
-      '</label><input id="ob-hvpool" class="inp mono" value="default"></div>' +
+      '</label><input id="ob-hvpool" class="inp mono" value="' +
+      esc(d.pool || "default") +
+      '"></div>' +
       '<div id="ob-hvres" style="margin-top:8px"></div>' +
       '<div id="ob-err" class="err"></div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-outline" id="ob-test">' +

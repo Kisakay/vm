@@ -49,16 +49,12 @@ function paintStatic(): void {
   });
   const sub = document.getElementById("login-sub");
   if (sub) sub.innerHTML = t("app_sub");
-  const lbl = document.getElementById("login-key-lbl");
-  if (lbl) lbl.textContent = t("api_key");
   const tlbl = document.getElementById("login-totp-lbl");
   if (tlbl) tlbl.textContent = t("login_totp");
   const totp = document.getElementById("totp") as HTMLInputElement | null;
   if (totp) totp.placeholder = t("login_totp_ph");
   const btn = document.getElementById("login-btn");
   if (btn) btn.textContent = t("connect");
-  const show = document.getElementById("show-btn");
-  if (show) show.title = t("show");
   const trust = document.getElementById("login-trust");
   if (trust) trust.textContent = t("trust");
   const navM = document.getElementById("nav-manage");
