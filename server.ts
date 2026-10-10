@@ -2298,18 +2298,37 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
         else sock.write(msg instanceof Uint8Array ? msg : new Uint8Array(msg as ArrayBuffer));
       } catch {}
     },
-    close(ws) { try { (ws.data as any).stopStat?.(); } catch {} try { (ws.data as any).sock?.end(); } catch {} try { (ws.data as any).serialProc?.kill(); } catch {} },
+    close(ws) { try { (ws.data as any).stopStat?.(); } catch {} try { (ws.data as any).sock?.end(); } catch {} try { serialDetach((ws.data as any).serialProc); } catch {} },
   },
 });
 
 // Serial console: `virsh console --force` relayed on the socket.
 // Ctrl+] (0x1d) detaches on the virsh side → the proc exits → we close the WS.
+// Clean detach of a serial console: Ctrl+] (virsh escape character)
+// then a safety kill; otherwise the `virsh console` child of `script`
+// survives as an orphan and keeps the console busy.
+function serialDetach(proc: any): void {
+  if (!proc) return;
+  try {
+    (proc.stdin as any)?.write("\x1d");
+  } catch {}
+  setTimeout(() => {
+    try {
+      proc.kill();
+    } catch {}
+  }, 500);
+}
+
 async function startSerial(ws: any, name: string): Promise<void> {
   const hv: HV = hvByName(ws.data?.hvName) ?? DEFAULT_HV;
   const dec = new TextDecoder();
   let proc: any;
+  // `virsh console` requires a controlling terminal: `script -qec` allocates a
+  // PTY (stdin/stdout remain pipes on the Bun side). Without it: "Cannot run
+  // interactive console without a controlling TTY".
+  const cmd = virshCmd(["console", "--force", name], hv).map(sq).join(" ");
   try {
-    proc = Bun.spawn(virshCmd(["console", "--force", name], hv), {
+    proc = Bun.spawn(["script", "-qec", cmd, "/dev/null"], {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -2346,7 +2365,7 @@ async function startSerial(ws: any, name: string): Promise<void> {
     try { ws.send("\r\n[console closed (exit " + code + "); Ctrl+] to detach]\r\n"); } catch {}
   }
   try { ws.close(); } catch {}
-  try { proc.kill(); } catch {}
+  // No kill here: close(ws) → serialDetach() handles it (clean detach).
 }
 async function startStatLoop(ws: any) {
   const name: string = ws.data.statName;
