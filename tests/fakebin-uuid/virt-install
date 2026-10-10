@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# fake virt-install: records the --name in $FAKE_STATE
+ST="${FAKE_STATE:-/tmp/opencode/fake-uuid-state}"
+mkdir -p "$ST"
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--name" ]; then touch "$ST/$a"; fi
+  prev="$a"
+done
+exit 0

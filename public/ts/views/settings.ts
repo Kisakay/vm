@@ -75,6 +75,7 @@ export function vSettings(): void {
       "</div></div>" +
       (NEED_ADMIN ? claimCard() : "") +
       (EMAIL ? accountCard() : "") +
+      (ROLE === "admin" ? testsCard() : "") +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("server") +
       t("set_about") +
@@ -136,6 +137,71 @@ export function vSettings(): void {
     en.addEventListener("click", () => setLang("en"));
   }
   if (EMAIL) bindAccount();
+  if (ROLE === "admin") paintTests();
+
+/** "24/7 test health" card (admin): last run of the vm-tests timer. */
+function testsCard(): string {
+  return (
+    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    ic("activity") +
+    t("tst_title") +
+    '</h2></div><div class="card-c"><p class="card-d">' +
+    t("tst_d") +
+    '</p><div id="tst-box"><p class="card-d">' +
+    t("msg_load") +
+    "</p></div></div></div>"
+  );
+}
+
+interface TestSuiteUI {
+  name: string;
+  ok: boolean;
+  ms: number;
+  tail: string;
+}
+
+async function paintTests(): Promise<void> {
+  const box = document.getElementById("tst-box");
+  if (!box) return;
+  try {
+    const j = (await api("/api/tests/status")) as {
+      status: { t: string; ok: boolean; suites: TestSuiteUI[] } | null;
+    };
+    if (!j.status) {
+      box.innerHTML = '<p class="card-d">' + t("tst_none") + "</p>";
+      return;
+    }
+    const st = j.status;
+    box.innerHTML =
+      '<p><span class="badge ' +
+      (st.ok ? "badge-ok" : "") +
+      '">' +
+      (st.ok ? t("tst_ok") : t("tst_fail")) +
+      "</span> " +
+      '<span class="mono" style="font-size:12px">' +
+      esc(st.t) +
+      "</span></p>" +
+      st.suites
+        .map(
+          (s) =>
+            "<details><summary>" +
+            '<span class="badge ' +
+            (s.ok ? "badge-ok" : "") +
+            '">' +
+            esc(s.name) +
+            "</span> " +
+            '<span class="mono" style="font-size:11px">' +
+            s.ms +
+            "ms</span></summary>" +
+            '<pre class="mono" style="font-size:11px;white-space:pre-wrap;word-break:break-all">' +
+            esc(s.tail || "—") +
+            "</pre></details>"
+        )
+        .join("");
+  } catch {
+    box.innerHTML = '<p class="card-d">' + t("msg_err") + "</p>";
+  }
+}
   if (NEED_ADMIN) bindClaim();
 
 /** "Admin account required" card: the API key has no email; create the first admin account. */

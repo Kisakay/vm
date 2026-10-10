@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# fake virsh e2e-accounts: list/dominfo only
+if [ "$1" = "list" ]; then
+  if [ -f "${FAKE_STATE:-/tmp}/vms" ]; then cat "${FAKE_STATE:-/tmp}/vms"; fi
+  exit 0
+fi
+if [ "$1" = "-c" ]; then shift 2; fi
+if [ "$1" = "list" ]; then
+  if [ -f "${FAKE_STATE:-/tmp}/vms" ]; then cat "${FAKE_STATE:-/tmp}/vms"; fi
+  exit 0
+fi
+if [ "$1" = "dominfo" ]; then echo "Name: $2"; echo "State: shut off"; exit 0; fi
+echo "fake-virsh: $*" >&2; exit 1

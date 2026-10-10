@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# fake virsh for the console e2e: only knows `dumpxml testvm` (VNC 127.0.0.1:15900)
+if [ "$1" = "dumpxml" ] && [ "$2" = "testvm" ]; then
+  cat <<'EOF'
+<domain type='kvm'><name>testvm</name>
+<devices><graphics type='vnc' port='15900' autoport='no' listen='127.0.0.1'/></devices>
+</domain>
+EOF
+  exit 0
+fi
+if [ "$1" = "domstate" ] && [ "$2" = "offvm" ]; then echo "shut off"; exit 0; fi
+if [ "$1" = "domstate" ] && [ "$2" = "bootvm" ]; then echo "running"; exit 0; fi
+if [ "$1" = "dumpxml" ] && [ "$2" = "offvm" ]; then
+  echo "<domain type='kvm'><name>offvm</name><devices><graphics type='vnc' port='-1' autoport='yes' listen='0.0.0.0'/></devices></domain>"
+  exit 0
+fi
+if [ "$1" = "dumpxml" ] && [ "$2" = "bootvm" ]; then
+  N=$(cat "${FAKE_STATE:-/tmp}/bootvm-n" 2>/dev/null || echo 0)
+  echo $((N + 1)) > "${FAKE_STATE:-/tmp}/bootvm-n"
+  if [ "$N" -ge 2 ]; then P=15901; else P=-1; fi
+  echo "<domain type='kvm'><name>bootvm</name><devices><graphics type='vnc' port='$P' autoport='yes' listen='0.0.0.0'/></devices></domain>"
+  exit 0
+fi
+if [ "$1" = "list" ]; then exit 0; fi
+echo "fake-virsh: unexpected call: $*" >&2
+exit 1

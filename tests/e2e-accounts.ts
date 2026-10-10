@@ -1,0 +1,140 @@
+const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
+import { spawn, execSync } from "node:child_process";
+import { unlinkSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+const HTTP_PORT = 13564;
+const T = tmpdir() + "/e2e-acct-" + process.pid;
+const USERS_DB = T + "/users.db";
+const SSH_DIR = T + "/ssh";
+const KH = T + "/known_hosts";
+const STATE = T + "/hvstate";
+execSync(`rm -rf ${T}; mkdir -p ${T} ${SSH_DIR} ${STATE}`);
+// Throwaway host key for the fake keyscan (real key => real fingerprint).
+execSync(`ssh-keygen -t ed25519 -N "" -f ${T}/fakehost -C fake >/dev/null 2>&1`);
+const pub = (await (await import("node:fs")).readFileSync(`${T}/fakehost.pub`, "utf8")).trim().split(/\s+/);
+writeFileSync(`${T}/publine`, `fakehv ${pub[0]} ${pub[1]}\n`);
+const srv = spawn("bun", ["run", VM_SRC + "/server.ts"], {
+  env: {
+    ...process.env, PATH: VM_SRC + "/tests/fakebin-hv:" + process.env.PATH,
+    PORT: String(HTTP_PORT), HOST: "127.0.0.1", VM_API_KEY: "d".repeat(40),
+    USERS_DB_FILE: USERS_DB, AUDIT_FILE: "", AVATAR_DIR: T + "/avatars",
+    SSH_KEY_FILE: SSH_DIR + "/id_hv", SSH_KNOWN_HOSTS_FILE: KH,
+    FAKE_STATE: STATE, FAKE_PUBLINE: T + "/publine",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+await new Promise<void>((resolve, reject) => {
+  const to = setTimeout(() => reject(new Error("timeout")), 15000);
+  srv.stderr.on("data", (d: Buffer) => { if (d.toString().includes("[auth] API key")) { clearTimeout(to); resolve(); } });
+  srv.on("exit", (c) => reject(new Error("exit=" + c)));
+});
+let fails = 0;
+const ok = (c: boolean, l: string) => { console.log((c ? "ok  - " : "FAIL- ") + l); if (!c) fails++; };
+const API = `http://127.0.0.1:${HTTP_PORT}`;
+const KEY = "d".repeat(40);
+const J = (m: string, p: string, b?: unknown, k = KEY) =>
+  fetch(API + p, { method: m, headers: { "Content-Type": "application/json", Authorization: "Bearer " + k }, body: b === undefined ? undefined : JSON.stringify(b) }).then((r) => r.json() as Promise<any>);
+
+// ---- Onboarding ----
+ok((await J("GET", "/api/onboarding", undefined, "")).needed === true, "onboarding required on empty database");
+ok((await J("POST", "/api/onboarding/admin", { first_name: "A", last_name: "Root", email: "root@ex.com", password: "x" }, "")).ok !== true, "onboarding weak password rejected");
+const adm = await J("POST", "/api/onboarding/admin", { first_name: "Ada", last_name: "Root", email: "root@ex.com", password: "GoodPassword123" }, "");
+ok(adm.ok && adm.setupToken?.length >= 32, "onboarding admin created + setupToken");
+const ST = adm.setupToken;
+ok((await J("POST", "/api/onboarding/admin", { first_name: "X", last_name: "Y", email: "x@ex.com", password: "GoodPassword123" }, "")).ok !== true, "2nd onboarding admin rejected (409)");
+ok((await J("POST", "/api/onboarding/hypervisor", { setupToken: "nope" }, "")).ok !== true, "invalid setupToken rejected");
+const oh = await J("POST", "/api/onboarding/hypervisor", { setupToken: ST, name: "default", uri: "", ssh: "", pool: "default" }, "");
+ok(oh.ok && oh.test?.virshOk === true, "onboarding local hv tested");
+ok((await J("POST", "/api/onboarding/finish", { setupToken: "nope" }, "")).ok !== true, "finish with bad token rejected");
+ok((await J("POST", "/api/onboarding/finish", { setupToken: ST }, "")).ok === true, "onboarding finished");
+ok((await J("GET", "/api/onboarding", undefined, "")).needed === false, "onboarding not required afterwards");
+
+// ---- Admin login + profile ----
+const login = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
+ok(login.ok && login.role === "admin" && login.first_name === "Ada", "admin login (role + profile)");
+const S = login.session;
+ok((await J("PUT", "/api/auth/profile", { first_name: "", last_name: "X" }, S)).ok !== true, "empty profile rejected");
+ok((await J("PUT", "/api/auth/profile", { first_name: "Ada", last_name: "Lovelace" }, S)).ok === true, "profile updated");
+ok((await J("GET", "/api/auth/verify", undefined, S)).last_name === "Lovelace", "verify returns the profile");
+
+// ---- Avatar ----
+const badAv = new FormData();
+badAv.append("avatar", new File(["<svg></svg>"], "x.svg", { type: "image/svg+xml" }));
+const badR = await (await fetch(API + "/api/auth/avatar", { method: "POST", headers: { Authorization: "Bearer " + S }, body: badAv })).json() as any;
+ok(badR.ok !== true, "svg avatar rejected");
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+const goodAv = new FormData();
+goodAv.append("avatar", new File([png as unknown as BlobPart], "a.png", { type: "image/png" }));
+const goodR = await (await fetch(API + "/api/auth/avatar", { method: "POST", headers: { Authorization: "Bearer " + S }, body: goodAv })).json() as any;
+ok(goodR.ok === true, "png avatar accepted");
+ok((await fetch(API + "/api/avatar/me", { headers: { Authorization: "Bearer " + S } })).status === 200, "GET avatar/me 200");
+ok((await J("DELETE", "/api/auth/avatar", undefined, S)).ok === true, "avatar deleted");
+ok((await fetch(API + "/api/avatar/me", { headers: { Authorization: "Bearer " + S } })).status === 404, "avatar 404 after deletion");
+
+// ---- Sessions ----
+const s1 = await J("GET", "/api/auth/sessions", undefined, S);
+ok(s1.ok && s1.sessions?.length === 1 && s1.sessions[0].current === true, "sessions: 1 current");
+const login2 = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
+const S2 = login2.session;
+const other = ((await J("GET", "/api/auth/sessions", undefined, S)).sessions as any[]).find((x) => !x.current);
+ok(other?.id?.length === 16, "sessions: 2nd listed with id");
+ok((await J("DELETE", `/api/auth/sessions/${other.id}`, undefined, S)).ok === true, "other session revoked");
+ok((await J("GET", "/api/auth/verify", undefined, S2)).ok !== true, "revoked session → 401");
+ok((await J("DELETE", "/api/auth/sessions/" + ((await J("GET", "/api/auth/sessions", undefined, S)).sessions as any[])[0].id, undefined, S)).ok !== true, "current session not revocable (400)");
+
+// ---- Admin management ----
+const cu = await J("POST", "/api/users", { email: "u2@ex.com", first_name: "U", last_name: "Two", role: "user" });
+ok(cu.ok && cu.user?.role === "user", "user creation with profile");
+const U2 = cu.user.id;
+ok((await J("POST", "/api/users", { email: "u2@ex.com" })).ok !== true, "duplicate email rejected");
+ok((await J("PUT", `/api/users/${U2}`, { role: "super" })).ok !== true, "invalid role rejected");
+ok((await J("PUT", `/api/users/${U2}`, { role: "admin" })).ok === true, "promotion admin");
+ok((await J("PUT", `/api/users/${U2}`, { email: "root@ex.com" })).ok !== true, "duplicate email rejected");
+// self-demotion forbidden (root admin session)
+const meId = (login as any).session ? (await J("GET", "/api/users")).users.find((u: any) => u.email === "root@ex.com").id : "";
+ok((await J("PUT", `/api/users/${meId}`, { role: "user" }, S)).ok !== true, "self-demotion rejected");
+// last admin: demote U2 (2 admins) ok, then root becomes last -> rejected
+ok((await J("PUT", `/api/users/${U2}`, { role: "user" })).ok === true, "demotion of 2nd admin ok");
+ok((await J("PUT", `/api/users/${meId}`, { role: "user" }, S)).ok !== true, "last admin protected");
+// reset + login user2
+const rst = await J("POST", `/api/users/${U2}/reset`);
+ok(rst.ok && rst.inviteUrl?.includes("#/set-password?token="), "admin reset → link");
+const token = rst.inviteUrl.split("token=")[1];
+ok((await J("POST", "/api/auth/set-password", { token, password: "OtherPassword123" }, "")).ok === true, "set-password via reset");
+const lu2 = await J("POST", "/api/auth/user-login", { email: "u2@ex.com", password: "OtherPassword123" }, "");
+ok(lu2.ok && lu2.role === "user", "user2 login after reset");
+// assignment + hard delete with transfer
+ok((await J("PUT", `/api/users/${U2}/vms`, { vms: [{ vm: "testvm" }] })).ok === true, "vm assignment to user2");
+ok((await J("DELETE", `/api/users/${U2}?hard=true`)).ok !== true, "hard delete without transfer rejected");
+ok((await J("DELETE", `/api/users/${U2}?hard=true&transfer=${meId}`)).ok === true, "hard delete with transfer");
+const usersAfter = await J("GET", "/api/users");
+ok(!usersAfter.users?.some((u: any) => u.id === U2), "user2 deleted");
+ok(usersAfter.users?.find((u: any) => u.id === meId)?.vms?.includes("testvm") === true, "vm transferred to root");
+ok((await J("GET", "/api/auth/verify", undefined, lu2.session)).ok !== true, "deleted user's sessions revoked");
+
+// ---- Hypervisors ----
+const hvs0 = await J("GET", "/api/hypervisors");
+ok(hvs0.ok && hvs0.hypervisors?.some((h: any) => h.id === "legacy"), "legacy imported from Nix/env");
+ok((await J("POST", "/api/hypervisors", { name: "bad name!", uri: "", ssh: "", pool: "default" })).ok !== true, "invalid node name rejected");
+const hc = await J("POST", "/api/hypervisors", { name: "hv2", uri: "qemu+ssh://root@fakehv/system", ssh: "root@fakehv", pool: "default" });
+ok(hc.ok && hc.hypervisor?.id, "node creation (inactive)");
+const HID = hc.hypervisor.id;
+ok(existsSync(`${SSH_DIR}/hv-${HID}`) && existsSync(`${SSH_DIR}/hv-${HID}.pub`), "dedicated key generated");
+const ht = await J("POST", `/api/hypervisors/${HID}/test`);
+ok(ht.ok && ht.test?.fingerprint?.startsWith("SHA256:") && ht.test?.virshOk && ht.test?.sshOk && ht.test?.trusted === false, "node test (fingerprint + reachable, not trusted)");
+ok((await J("POST", `/api/hypervisors/${HID}/trust`, { fingerprint: "SHA256:FAKE" })).ok !== true, "trust with wrong fingerprint rejected");
+ok((await J("POST", `/api/hypervisors/${HID}/trust`, { fingerprint: ht.test.fingerprint })).ok === true, "trust correct fingerprint");
+const hvs1 = await J("GET", "/api/hypervisors");
+ok(hvs1.hypervisors?.find((h: any) => h.id === HID)?.active === 1, "node activated after trust");
+ok((await J("PUT", `/api/hypervisors/${HID}`, { name: "hv2b", uri: "qemu+ssh://root@fakehv/system", ssh: "root@fakehv", pool: "default" })).ok === true, "node rename");
+ok((await J("POST", "/api/hypervisors/reload")).ok === true, "reload HV");
+writeFileSync(`${STATE}/vms`, "somevm\n");
+ok((await J("DELETE", `/api/hypervisors/${HID}`)).ok !== true, "deletion of node with VMs rejected");
+execSync(`rm -f ${STATE}/vms`);
+ok((await J("DELETE", `/api/hypervisors/${HID}`)).ok === true, "deletion of empty node");
+ok(!existsSync(`${SSH_DIR}/hv-${HID}`), "node key deleted");
+ok((await J("GET", "/api/hypervisors")).hypervisors?.every((h: any) => h.id !== HID) === true, "node gone from the list");
+srv.kill();
+execSync(`rm -rf ${T}`);
+if (fails) { console.log(fails + " failure(s)"); process.exit(1); }
+console.log("e2e accounts OK");

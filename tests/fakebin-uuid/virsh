@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# fake virsh for the naming e2e: state = files in $FAKE_STATE
+ST="${FAKE_STATE:-/tmp/opencode/fake-uuid-state}"
+mkdir -p "$ST"
+# first non-flag arg after the subcommand = domain name
+dname() {
+  shift
+  for a in "$@"; do
+    [[ "$a" == -* ]] && continue
+    echo "$a"
+    return
+  done
+}
+case "$1" in
+  list) ls "$ST" 2>/dev/null ;;
+  dominfo)
+    n="$(dname "$@")"
+    [ -f "$ST/$n" ] || { echo "error: failed to get domain '$n'" >&2; exit 1; }
+    printf 'Id:\t-\nName:\t\t%s\nState:\t\tshut off\nAutostart:\tdisable\nCPU(s):\t\t2\nMax memory:\t4194304 KiB\nUsed memory:\t4194304 KiB\n' "$n"
+    ;;
+  domblklist) echo -e "Type Device Target Source\n------------------------------------------------\nfile disk vda /img.qcow2" ;;
+  dumpxml)
+    n="$(dname "$@")"
+    echo "<domain type='kvm'><name>$n</name><os><type arch='x86_64'>hvm</type></os><devices><graphics type='vnc' port='5901' autoport='yes' listen='127.0.0.1'/></devices></domain>"
+    ;;
+  define)
+    f="${@: -1}"
+    n="$(grep -o '<name>[^<]*' "$f" | head -n 1 | cut -d'>' -f2)"
+    [ -n "$n" ] || exit 1
+    touch "$ST/$n"
+    echo "Domain $n defined from $f"
+    ;;
+  undefine | destroy) rm -f "$ST/$(dname "$@")" ;;
+  console) cat ;;
+  vol-create-as | vol-delete | vol-path | vol-info) exit 0 ;;
+  pool-list) echo -e " Name State Autostart\n-------------------------------------------\n default active yes" ;;
+  pool-info) echo -e "Name: default\nState: running\nCapacity: 500 GiB\nAllocation: 10 GiB\nAvailable: 490 GiB" ;;
+  qemu-monitor-command) exit 0 ;;
+  *) echo "fake-virsh: unexpected call: $*" >&2; exit 1 ;;
+esac

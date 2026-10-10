@@ -439,4 +439,9 @@ export const fr: Dict = {
   claim_go: "Create admin account",
   claim_ok: "Admin account created, signed in",
   claim_fail: "Creation failed",
+  tst_title: "Test health",
+  tst_d: "Last vm-tests timer run (unit + typecheck + i18n + front + e2e).",
+  tst_none: "No runs recorded yet.",
+  tst_ok: "all green",
+  tst_fail: "failures",
 };

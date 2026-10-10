@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# fake virsh for the serial e2e: `console --force testvm` = echo (cat)
+if [ "$1" = "console" ] && [ "$3" = "testvm" ]; then
+  cat
+  exit 0
+fi
+echo "fake-virsh: unexpected call: $*" >&2
+exit 1

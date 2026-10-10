@@ -2281,6 +2281,18 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           return Response.json({ ok: true, entries });
         }
 
+        // Health of the 24/7 tests (vm-tests timer): last run + detail per suite.
+        if (p === "/api/tests/status" && req.method === "GET") {
+          if (role !== "admin") return bad("admin required", 403);
+          const f = process.env.TEST_STATUS_FILE ?? "/var/lib/vm-manager/test-status.json";
+          if (!existsSync(f)) return Response.json({ ok: true, status: null });
+          try {
+            return Response.json({ ok: true, status: JSON.parse(readFileSync(f, "utf8")) });
+          } catch {
+            return bad("unreadable status file", 500);
+          }
+        }
+
         {
           const jm = p.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)$/);
           if (jm && req.method === "GET") {
