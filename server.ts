@@ -288,19 +288,23 @@ async function onboardingRoute(p: string, req: Request): Promise<Response | null
     const email = String(b.email ?? "").trim().toLowerCase();
     if (validateProfileName(first) || validateProfileName(last)) {
       onboardNoteFail(ip);
+      audit("onboard-admin-fail", email || "?", "invalid first/last name", req);
       return bad("invalid first/last name (1-64 characters)", 400);
     }
     if (!isValidEmail(email)) {
       onboardNoteFail(ip);
+      audit("onboard-admin-fail", email || "?", "invalid email", req);
       return bad("invalid email", 400);
     }
     const pol = passwordPolicy(String(b.password ?? ""));
     if (pol) {
       onboardNoteFail(ip);
+      audit("onboard-admin-fail", email, "password refused: " + pol, req);
       return bad(pol, 400);
     }
     if (getUserByEmail(email)) {
       onboardNoteFail(ip);
+      audit("onboard-admin-fail", email, "account exists", req);
       return bad("account exists", 409);
     }
     let u;
@@ -308,6 +312,7 @@ async function onboardingRoute(p: string, req: Request): Promise<Response | null
       u = createUser(email, "admin");
     } catch {
       onboardNoteFail(ip);
+      audit("onboard-admin-fail", email, "account exists (race)", req);
       return bad("account exists", 409);
     }
     setUserProfile(u.id, first, last);
