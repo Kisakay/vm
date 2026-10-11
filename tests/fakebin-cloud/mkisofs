@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# fake mkisofs: checks -volid cidata, copies the grafted files, touches the output
+ST="${FAKE_STATE:-/tmp/fake-cloud-state}"
+mkdir -p "$ST"
+printf '%s\n' "$@" > "$ST/mkisofs.args"
+[[ "$*" == *"-volid cidata"* ]] || { echo "fake-mkisofs: volid cidata missing" >&2; exit 1; }
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  prev="$a"
+done
+[ -n "$out" ] || { echo "fake-mkisofs: -o missing" >&2; exit 1; }
+for a in "$@"; do
+  case "$a" in
+    user-data=*) cp "${a#user-data=}" "$ST/user-data" ;;
+    meta-data=*) cp "${a#meta-data=}" "$ST/meta-data" ;;
+  esac
+done
+[ -f "$ST/user-data" ] && [ -f "$ST/meta-data" ] || { echo "fake-mkisofs: grafts missing" >&2; exit 1; }
+touch "$out"
+exit 0

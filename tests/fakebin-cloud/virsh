@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# fake virsh for the cloud e2e: vols tracked in $FAKE_STATE/vols, domains in $FAKE_STATE/doms
+ST="${FAKE_STATE:-/tmp/fake-cloud-state}"
+mkdir -p "$ST/vols" "$ST/doms"
+# first non-flag arg = subcommand (ignores -c URI)
+args=()
+skip_next=0
+for a in "$@"; do
+  if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
+  if [ "$a" = "-c" ]; then skip_next=1; continue; fi
+  args+=("$a")
+done
+set -- "${args[@]}"
+# value of an --opt VAL option
+optval() {
+  local want="$1"; shift
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "$want" ]; then echo "$2"; return 0; fi
+    shift
+  done
+  return 1
+}
+case "$1" in
+  list) ls "$ST/doms" 2>/dev/null ;;
+  dominfo)
+    # clash check: exists only if domain created
+    n="$2"
+    [ -f "$ST/doms/$n" ] || { echo "error: no domain" >&2; exit 1; }
+    echo "Name: $n"; echo "State: shut off"
+    ;;
+  pool-list) printf ' Name                 State      Autostart\n-------------------------------------------\n default              active     yes\n' ;;
+  pool-dumpxml) echo "<pool type='dir'><name>$2</name><target><path>$ST/pool</path></target></pool>" ;;
+  vol-info)
+    vol=""
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = "--pool" ]; then prev=""; continue; fi
+      if [ "$a" = "--pool" ]; then prev="--pool"; continue; fi
+      [[ "$a" == -* ]] && continue
+      [ "$a" != "vol-info" ] && vol="$a"
+    done
+    [ -f "$ST/vols/$vol" ] || { echo "error: no storage vol" >&2; exit 1; }
+    echo "Name: $vol"
+    ;;
+  vol-create-as)
+    # vol-create-as POOL VOL CAP ... [--backing-vol B --backing-vol-format F]
+    pool="$2"; vol="$3"
+    echo "$*" > "$ST/args-vol-create-$vol"
+    if [[ "$*" == *"--backing-vol "* ]]; then
+      bv="$(echo "$*" | sed 's/.*--backing-vol \([^ ]*\).*/\1/')"
+      echo "backing=$bv" > "$ST/vols/$vol.meta"
+    fi
+    touch "$ST/vols/$vol"
+    ;;
+  vol-delete)
+    vol=""
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = "--pool" ]; then prev=""; continue; fi
+      if [ "$a" = "--pool" ]; then prev="--pool"; continue; fi
+      [[ "$a" == -* ]] && continue
+      [ "$a" != "vol-delete" ] && vol="$a"
+    done
+    echo "vol-delete $vol" >> "$ST/calls.log"
+    rm -f "$ST/vols/$vol" "$ST/vols/$vol.meta"
+    ;;
+  vol-dumpxml)
+    vol=""
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = "--pool" ]; then prev=""; continue; fi
+      if [ "$a" = "--pool" ]; then prev="--pool"; continue; fi
+      [[ "$a" == -* ]] && continue
+      [ "$a" != "vol-dumpxml" ] && vol="$a"
+    done
+    if [ -f "$ST/vols/$vol.meta" ]; then
+      b="$(cut -d= -f2 "$ST/vols/$vol.meta")"
+      echo "<volume><name>$vol</name><backingStore><path>/pool/$b</path><format type='qcow2'/></backingStore></volume>"
+    else
+      echo "<volume><name>$vol</name><backingStore/></volume>"
+    fi
+    ;;
+  undefine)
+    n=""
+    for a in "$@"; do [[ "$a" == -* ]] && continue; [ "$a" != "undefine" ] && n="$a"; done
+    rm -f "$ST/doms/$n"
+    ;;
+  destroy) exit 0 ;;
+  *) echo "fake-virsh: unexpected call: $*" >&2; exit 1 ;;
+esac
+exit 0

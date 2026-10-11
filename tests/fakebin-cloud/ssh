@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# fake ssh for the cloud e2e: actually runs mkdir/test/mv/rm/chmod/sha*sum/echo
+# (everything lands in the e2e's $TMPDIR), captures "cat > PATH" from stdin.
+# Note: the real ssh passes the args through a remote shell that strips the
+# sq() quotes -> we unquote the same way here.
+args=()
+seen_target=0
+for a in "$@"; do
+  if [ "$seen_target" = 0 ]; then
+    case "$a" in *@*) seen_target=1 ;; esac
+    continue
+  fi
+  [ "$a" = "--" ] && continue
+  # unquote simple '...' (the server's sq() convention)
+  if [[ "$a" == "'"* ]]; then a="${a#\'}"; a="${a%\'}"; fi
+  args+=("$a")
+done
+for a in "${args[@]}"; do
+  if [[ "$a" == "cat > "* ]]; then
+    dest="${a#cat > }"
+    dest="${dest#\'}"
+    dest="${dest%\'}"
+    mkdir -p "$(dirname "$dest")"
+    cat > "$dest"
+    exit $?
+  fi
+done
+cmd="${args[0]}"
+case "$cmd" in
+  mkdir|test|mv|rm|chmod|echo|sha256sum|sha512sum|ls|cat) exec "${args[@]}" ;;
+  *) echo "fake-ssh: unexpected call: $*" >&2; exit 1 ;;
+esac

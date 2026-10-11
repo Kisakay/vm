@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# fake virt-install: records argv per VM, fails if $FAKE_STATE/virt-install-fail exists
+ST="${FAKE_STATE:-/tmp/fake-cloud-state}"
+mkdir -p "$ST/doms"
+name=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--name" ]; then name="$a"; fi
+  prev="$a"
+done
+[ -n "$name" ] || { echo "fake-virt-install: --name missing" >&2; exit 1; }
+printf '%s\n' "$@" > "$ST/virt-install-$name.args"
+if [ -f "$ST/virt-install-fail" ]; then echo "fake-virt-install: simulated failure" >&2; exit 1; fi
+touch "$ST/doms/$name"
+exit 0

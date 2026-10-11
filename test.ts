@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -183,6 +183,50 @@ eq(avatarKindFromBytes(jpg), "jpeg", "avatar jpeg");
 eq(avatarKindFromBytes(webp), "webp", "avatar webp");
 eq(avatarKindFromBytes(svg), null, "svg avatar rejected");
 eq(avatarKindFromBytes(new Uint8Array([1, 2, 3])), null, "too short avatar rejected");
+
+// ---------- cloud-init ----------
+eq(Object.keys(CLOUD_IMAGES).sort(), ["debian-13", "ubuntu-24.04"], "catalogue cloud");
+eq(CLOUD_IMAGES["debian-13"].sumsAlgo, "sha512", "debian sums sha512");
+eq(CLOUD_IMAGES["ubuntu-24.04"].sumsAlgo, "sha256", "ubuntu sums sha256");
+eq(CLOUD_HOSTNAME_RE.test("web-prod"), true, "hostname ok");
+eq(CLOUD_HOSTNAME_RE.test("Web"), false, "uppercase hostname rejected");
+eq(CLOUD_HOSTNAME_RE.test("-x"), false, "leading hyphen hostname rejected");
+eq(CLOUD_HOSTNAME_RE.test("x-"), false, "trailing hyphen hostname rejected");
+eq(CLOUD_HOSTNAME_RE.test("a".repeat(64)), false, "hostname too long rejected");
+eq(CLOUD_USER_RE.test("soren"), true, "username ok");
+eq(CLOUD_USER_RE.test("1abc"), false, "leading digit username rejected");
+eq(CLOUD_RESERVED_USERS.includes("debian") && CLOUD_RESERVED_USERS.includes("root"), true, "reserved cover root + image users");
+eq(yamlScalar('a"b\\c'), '"a\\"b\\\\c"', "yamlScalar escapes");
+let yamlThrew = 0;
+try { yamlScalar("a\nb"); } catch { yamlThrew++; }
+eq(yamlThrew, 1, "yamlScalar rejects newlines");
+
+const KEY1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGg1XlgYP2kAjzhxoaQIwgMbr/ovvVQFiFF7biG/L/pP user@laptop";
+const ud = buildCloudUserData({ hostname: "web-prod", username: "soren", sshKeys: [KEY1], sudo: true });
+eq(ud.includes("hostname: \"web-prod\""), true, "user-data hostname");
+eq(ud.includes("- name: \"soren\""), true, "user-data username");
+eq(ud.includes("sudo: ALL=(ALL) NOPASSWD:ALL"), true, "user-data sudo");
+eq(ud.includes(KEY1), true, "user-data key intact");
+eq(ud.includes("ssh_pwauth: false"), true, "user-data SSH-only");
+eq(ud.includes("serial-getty@ttyS0"), true, "user-data serial getty");
+eq(ud.includes("growpart"), true, "user-data growpart");
+const udNosudo = buildCloudUserData({ hostname: "srv", username: "u1", sshKeys: [KEY1], sudo: false });
+eq(udNosudo.includes("sudo:"), false, "user-data without sudo");
+let udThrew = 0;
+try { buildCloudUserData({ hostname: "Web", username: "soren", sshKeys: [KEY1], sudo: true }); } catch { udThrew++; }
+try { buildCloudUserData({ hostname: "web", username: "root", sshKeys: [KEY1], sudo: true }); } catch { udThrew++; }
+try { buildCloudUserData({ hostname: "web", username: "soren", sshKeys: [], sudo: true }); } catch { udThrew++; }
+eq(udThrew, 3, "user-data rejections (hostname/user/empty)");
+// Key content validated server-side (parseSshPubkey), not in the builder:
+let keyThrew = 0;
+try { parseSshPubkey("$(reboot)"); } catch { keyThrew++; }
+eq(keyThrew, 1, "injection key rejected by parseSshPubkey");
+const md = buildCloudMetaData("123e4567-e89b-12d3-a456-426614174000", "web-prod");
+eq(md, 'instance-id: "123e4567-e89b-12d3-a456-426614174000"\nlocal-hostname: "web-prod"\n', "meta-data");
+eq(parseHvPoolPath("<pool><target><path>/var/lib/libvirt/images</path></target></pool>"), "/var/lib/libvirt/images", "pool path");
+eq(parseHvPoolPath("<pool><name>x</name></pool>"), null, "pool path absent");
+eq(parseSumsLine("abcd1234  debian-13-genericcloud-amd64.qcow2\n", "other.iso"), null, "sums of another file ignored");
+eq(parseSumsLine("ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890  ./debian-13-genericcloud-amd64.qcow2\n", "debian-13-genericcloud-amd64.qcow2"), "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890", "sums match basename + lowercase");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

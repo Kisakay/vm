@@ -492,3 +492,106 @@ export function avatarKindFromBytes(b: Uint8Array): "png" | "jpeg" | "webp" | nu
   if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
   return null;
 }
+
+// ---------- cloud-init (creation method:"cloud", SSH-only) ----------
+
+/** Catalog of official base images (pool cache, outside quota). */
+export interface CloudImage {
+  id: string;
+  label: string;
+  url: string;
+  sumsUrl: string;
+  sumsAlgo: "sha256" | "sha512";
+  /** Volume name in the pool (deterministic, one per distro). */
+  vol: string;
+}
+export const CLOUD_IMAGES: Record<string, CloudImage> = {
+  "debian-13": {
+    id: "debian-13",
+    label: "Debian 13",
+    url: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
+    sumsUrl: "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
+    sumsAlgo: "sha512",
+    vol: "base-debian13.qcow2",
+  },
+  "ubuntu-24.04": {
+    id: "ubuntu-24.04",
+    label: "Ubuntu 24.04 LTS",
+    url: "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img",
+    sumsUrl: "https://cloud-images.ubuntu.com/noble/current/SHA256SUMS",
+    sumsAlgo: "sha256",
+    vol: "base-ubuntu24.04.qcow2",
+  },
+};
+
+/** Strict RFC 1123 hostname (lowercase, 1–63, no hyphen at the ends). */
+export const CLOUD_HOSTNAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+/** Safe Linux username for cloud-init. */
+export const CLOUD_USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
+/** Forbidden users (root, privileged, or colliding with the image's default user). */
+export const CLOUD_RESERVED_USERS = ["root", "admin", "administrator", "toor", "debian", "ubuntu"];
+
+/** Double-quoted YAML scalar (throws on control characters). */
+export function yamlScalar(s: string): string {
+  if (/[\x00-\x1f\x7f]/.test(s)) throw new Error("control characters forbidden in YAML");
+  return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+}
+
+export interface CloudUserDataOpts {
+  hostname: string;
+  username: string;
+  /** Raw OpenSSH public keys (already validated by parseSshPubkey). */
+  sshKeys: string[];
+  sudo: boolean;
+}
+
+/** #cloud-config user-data built as a structure (never blind concatenation). */
+export function buildCloudUserData(o: CloudUserDataOpts): string {
+  if (!CLOUD_HOSTNAME_RE.test(o.hostname)) throw new Error("invalid hostname");
+  if (!CLOUD_USER_RE.test(o.username) || CLOUD_RESERVED_USERS.includes(o.username)) {
+    throw new Error("invalid or reserved username");
+  }
+  if (!o.sshKeys.length || o.sshKeys.length > 10) throw new Error("1 to 10 SSH keys required");
+  const keys = o.sshKeys.map((k) => "      - " + yamlScalar(k)).join("\n");
+  return (
+    "#cloud-config\n" +
+    "hostname: " + yamlScalar(o.hostname) + "\n" +
+    "manage_etc_hosts: true\n" +
+    "users:\n" +
+    "  - name: " + yamlScalar(o.username) + "\n" +
+    (o.sudo ? "    sudo: ALL=(ALL) NOPASSWD:ALL\n" : "") +
+    "    shell: /bin/bash\n" +
+    "    ssh_authorized_keys:\n" +
+    keys + "\n" +
+    "ssh_pwauth: false\n" +
+    "packages: [qemu-guest-agent]\n" +
+    "growpart:\n" +
+    "  mode: auto\n" +
+    '  devices: ["/"]\n' +
+    // Belt and braces: official images already enable ttyS0, but an
+    // explicit getty guarantees serial login (SSH proxy) from the first boot.
+    "runcmd:\n" +
+    "  - [systemctl, enable, --now, serial-getty@ttyS0.service]\n"
+  );
+}
+
+/** NoCloud meta-data: instance-id = libvirt uuid (always fresh). */
+export function buildCloudMetaData(uuid: string, hostname: string): string {
+  if (!CLOUD_HOSTNAME_RE.test(hostname)) throw new Error("invalid hostname");
+  return "instance-id: " + yamlScalar(uuid) + "\nlocal-hostname: " + yamlScalar(hostname) + "\n";
+}
+
+/** Path of a pool's directory from `virsh pool-dumpxml` (dir/fs pools). Null if not found. */
+export function parseHvPoolPath(xml: string): string | null {
+  const m = xml.match(/<target>\s*<path>([^<]+)<\/path>/);
+  return m ? m[1].trim() : null;
+}
+
+/** Extracts `SHA256SUMS`-style `<hash>  <file>` for a given file name. */
+export function parseSumsLine(sumsText: string, filename: string): string | null {
+  for (const line of sumsText.split("\n")) {
+    const m = line.match(/^([0-9a-fA-F]{64,128})\s+\*?(.+)$/);
+    if (m && m[2].trim().split("/").pop() === filename) return m[1].toLowerCase();
+  }
+  return null;
+}

@@ -19,7 +19,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
 import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
@@ -70,7 +70,7 @@ const AUDIT_FILE = process.env.AUDIT_FILE ?? "";
 // Scheduling (JSON file).
 const SCHEDULE_FILE = process.env.SCHEDULE_FILE ?? "./data/schedules.json";
 // Direct download of official ISOs: allowed hosts only (anti-SSRF).
-const FETCH_ALLOW = (process.env.FETCH_ALLOW_HOSTS ?? "cdimage.debian.org,releases.ubuntu.com,cdimages.ubuntu.com,download.rockylinux.org,repo.almalinux.org,download.fedoraproject.org,geo.mirror.pkgbuild.com,mirror.pkgbuild.com").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+const FETCH_ALLOW = (process.env.FETCH_ALLOW_HOSTS ?? "cdimage.debian.org,releases.ubuntu.com,cdimages.ubuntu.com,download.rockylinux.org,repo.almalinux.org,download.fedoraproject.org,geo.mirror.pkgbuild.com,mirror.pkgbuild.com,cloud.debian.org,cloud-images.ubuntu.com").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 // User accounts (email+password, user roles): dedicated sqlite database.
 const USERS_DB = process.env.USERS_DB_FILE ?? "./data/users.db";
 // SSH -> serial proxy: built-in fake sshd (ssh2). 0/empty = disabled.
@@ -599,6 +599,80 @@ function applyOwner(
   assignVm(vm, out.user.id);
   if (out.quota !== null) setVmQuota(vm, out.quota);
   audit("assign", vm, `${note} -> ${out.user.email}${out.quota !== null ? ` quota=${out.quota}` : ""}`, req);
+}
+
+export interface CloudCreateOpts {
+  distro: string;
+  hostname: string;
+  username: string;
+  sshKeys: string[];
+  sudo: boolean;
+}
+
+// Validates the `cloud` block of POST /api/vms (SSH-only: never a password).
+// Same convention as checkOwner: fills out, returns a Response on error.
+function checkCloud(
+  b: any,
+  fallbackHostname: string,
+  out: { opts: CloudCreateOpts | null }
+): Response | null {
+  out.opts = null;
+  const cl = (b?.cloud ?? {}) as any;
+  const distro = String(cl.distro ?? "").trim();
+  if (!CLOUD_IMAGES[distro]) {
+    return bad(`unknown distro (choices: ${Object.keys(CLOUD_IMAGES).join(", ")})`, 400);
+  }
+  const hostname = String(cl.hostname ?? fallbackHostname.trim().toLowerCase()).trim();
+  if (!CLOUD_HOSTNAME_RE.test(hostname)) {
+    return bad("invalid hostname (lowercase, digits, hyphens, 1-63, no hyphen at the ends)", 400);
+  }
+  const username = String(cl.username ?? "").trim();
+  if (!CLOUD_USER_RE.test(username) || CLOUD_RESERVED_USERS.includes(username)) {
+    return bad("invalid or reserved username (a-z, _, 1-32; root/debian/ubuntu forbidden)", 400);
+  }
+  const rawKeys = Array.isArray(cl.sshKeys) ? cl.sshKeys : [];
+  if (!rawKeys.length || rawKeys.length > 10) return bad("1 to 10 SSH keys required (SSH-only, no password)", 400);
+  const sshKeys: string[] = [];
+  for (const k of rawKeys) {
+    try {
+      parseSshPubkey(String(k ?? ""));
+      sshKeys.push(String(k).trim().split("\n")[0].trim());
+    } catch (e: any) {
+      return bad("invalid SSH key: " + (e?.message ?? e), 400);
+    }
+  }
+  out.opts = { distro, hostname, username, sshKeys, sudo: cl.sudo !== false };
+  return null;
+}
+
+/** Verifies the checksum of a downloaded base image (best-effort: warns if checksums are unreachable). */
+async function verifyCloudImage(id: string, imgId: string, path: string, hv: HV): Promise<void> {
+  const job = fetches.get(id);
+  const img = CLOUD_IMAGES[imgId];
+  if (!job || !job.ok || !img) return;
+  try {
+    const sums = await fetchText(img.sumsUrl);
+    const upstreamBase = img.url.split("?")[0].split("/").pop() ?? "";
+    const want = sums ? parseSumsLine(sums, upstreamBase) : null;
+    if (!want) {
+      audit("cloud-fetch", img.vol, "checksum unavailable, accepted best-effort", undefined);
+      return;
+    }
+    const got = await hashFile(path, img.sumsAlgo, hv, hv.remote);
+    if (!got || got !== want) {
+      if (hv.remote) await sshRun(["rm", "-f", path], hv);
+      else await run(["rm", "-f", path]);
+      job.done = true;
+      job.ok = false;
+      job.error = "checksum " + img.sumsAlgo + " mismatch (file deleted)";
+      audit("cloud-fetch", img.vol, "failed: checksum mismatch", undefined);
+      notify("iso.fetched", { file: img.vol, ok: false, error: job.error });
+      return;
+    }
+    audit("cloud-fetch", img.vol, "checksum " + img.sumsAlgo + " ok", undefined);
+  } catch (e: any) {
+    audit("cloud-fetch", img.vol, "verification impossible (best-effort): " + (e?.message ?? e), undefined);
+  }
 }
 
 // Account routes WITHOUT prior auth (user login, invitation, reset): behind the
@@ -1324,6 +1398,108 @@ async function volPath(pool: string, vol: string, _hv: HV = curHV()): Promise<st
   const r = await run(virshCmd(["vol-path", "--pool", pool, vol]));
   if (r.code !== 0) throw new Error(r.err || "volume not found");
   return r.out.split("\n")[0].trim();
+}
+
+/** Folder path of a pool (dir/fs) via `pool-dumpxml`. Null if not found. */
+async function poolDirPath(pool: string, hv: HV = curHV()): Promise<string | null> {
+  const r = await run(virshCmd(["pool-dumpxml", pool], hv));
+  if (r.code !== 0) return null;
+  return parseHvPoolPath(r.out);
+}
+
+/** True if the volume has a backing store (cloud-init overlay). */
+async function volHasBacking(pool: string, vol: string, hv: HV = curHV()): Promise<boolean> {
+  const r = await run(virshCmd(["vol-dumpxml", "--pool", pool, vol], hv));
+  if (r.code !== 0) return false;
+  return /<backingStore>\s*<path>[^<]+<\/path>/.test(r.out);
+}
+
+/** Writes a small file on the remote hypervisor (proven pattern from the ISO upload). */
+async function putFileRemote(hv: HV, remotePath: string, data: Uint8Array): Promise<{ ok: boolean; error?: string }> {
+  const partP = remotePath + ".part";
+  const mk = await sshRun(["mkdir", "-p", dirname(remotePath)], hv);
+  if (mk.code !== 0) return { ok: false, error: "remote directory creation: " + (mk.err || ("exit " + mk.code)) };
+  const proc = Bun.spawn([...sshBase(hv), hv.ssh, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+  const stdin = (proc as any).stdin;
+  if (!stdin) return { ok: false, error: "ssh stdin unavailable" };
+  try {
+    await stdin.write(data);
+    stdin.end();
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? String(e) };
+  }
+  const [err, code] = await Promise.all([(new Response((proc as any).stderr).text()), (proc as any).exited]);
+  if (code !== 0) {
+    await sshRun(["rm", "-f", partP], hv);
+    return { ok: false, error: "remote write: " + (err || ("exit " + code)) };
+  }
+  const mv = await sshRun(["mv", partP, remotePath], hv);
+  if (mv.code !== 0) {
+    await sshRun(["rm", "-f", partP], hv);
+    return { ok: false, error: "remote finalization: " + mv.err };
+  }
+  return { ok: true };
+}
+
+/** Builds the NoCloud seed (user-data/meta-data) and drops it on the hypervisor side.
+  * The seed STAYS attached to the VM (persistent cdrom, ~360 KB): deleting it
+  * would break boot (QEMU requires the backing file). Returns its hv path. */
+async function buildAndUploadSeed(hv: HV, vmId: string, userData: string, metaData: string): Promise<{ ok: boolean; seedPath?: string; error?: string }> {
+  const work = tmpdir() + "/vm-seed-" + randomBytes(6).toString("hex");
+  try {
+    mkdirSync(work, { recursive: true });
+    writeFileSync(work + "/user-data", userData);
+    writeFileSync(work + "/meta-data", metaData);
+    const localIso = work + "/seed.iso";
+    const mk = await makeSeedIso(work, localIso);
+    if (!mk.ok) return { ok: false, error: mk.error };
+    if (hv.remote) {
+      if (!hv.ssh) return { ok: false, error: "REMOTE_SSH not configured (required in remote mode)" };
+      const wd = await remoteWritableIsoDir(hv);
+      if (!wd.ok || !wd.dir) return { ok: false, error: wd.error ?? "no writable ISO folder" };
+      const seedPath = wd.dir + "/" + vmId + "-seed.iso";
+      const data = readFileSync(localIso);
+      const put = await putFileRemote(hv, seedPath, data);
+      if (!put.ok) return { ok: false, error: put.error };
+      await sshRun(["chmod", "600", seedPath], hv);
+      return { ok: true, seedPath };
+    }
+    const seedPath = ISO_DIR + "/" + vmId + "-seed.iso";
+    mkdirSync(ISO_DIR, { recursive: true });
+    const data = readFileSync(localIso);
+    writeFileSync(seedPath, data);
+    return { ok: true, seedPath };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? String(e) };
+  } finally {
+    try {
+      await run(["rm", "-rf", work]);
+    } catch {}
+  }
+}
+
+async function makeSeedIso(workDir: string, outIso: string): Promise<{ ok: boolean; error?: string }> {
+  let lastErr = "no ISO tool available (mkisofs/genisoimage/xorrisofs)";
+  for (const maker of [["mkisofs"], ["genisoimage"], ["xorrisofs", "-as", "mkisofs"]]) {
+    const r = await run([...maker, "-o", outIso, "-volid", "cidata", "-joliet", "-rock", "-graft-points", "user-data=" + workDir + "/user-data", "meta-data=" + workDir + "/meta-data"]);
+    if (r.code === 0 && existsSync(outIso)) return { ok: true };
+    lastErr = r.err || ("exit " + r.code);
+  }
+  return { ok: false, error: lastErr };
+}
+
+/** Small text GET (checksums), 60 s timeout. Null on failure. */
+async function fetchText(url: string): Promise<string | null> {
+  const r = await run(["curl", "-sSLf", "--max-time", "60", url]);
+  return r.code === 0 ? r.out : null;
+}
+
+/** SHA of a local or remote file (`sha256sum`/`sha512sum`). Null on failure. */
+async function hashFile(path: string, algo: "sha256" | "sha512", hv: HV, remote: boolean): Promise<string | null> {
+  const r = remote ? await sshRun([algo + "sum", path], hv) : await run([algo + "sum", path]);
+  if (r.code !== 0) return null;
+  const m = r.out.split(/\s+/)[0].trim().toLowerCase();
+  return /^[0-9a-f]{64,128}$/.test(m) ? m : null;
 }
 
 async function vmState(name: string, _hv: HV = curHV()): Promise<string> {
@@ -2547,6 +2723,51 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           return Response.json({ ok: true, job: id, message: `download of '${fname}' started` });
         }
 
+        if (p === "/api/cloud-images" && req.method === "GET") {
+          const hv = curHV();
+          const rp = await resolvePool(url.searchParams.get("pool") ?? undefined);
+          const poolName = rp.ok ? (rp.pool as string) : hv.pool;
+          const images = [];
+          for (const img of Object.values(CLOUD_IMAGES)) {
+            const chk = await run(virshCmd(["vol-info", "--pool", poolName, img.vol], hv));
+            images.push({ id: img.id, label: img.label, vol: img.vol, url: img.url, pool: poolName, present: chk.code === 0 });
+          }
+          const downloads = [...fetches.values()]
+            .filter((f) => Object.values(CLOUD_IMAGES).some((img) => img.vol === f.name))
+            .map((f) => ({ id: f.id, name: f.name, url: f.url, received: f.received, total: f.total, started: f.started, done: f.done, ok: f.ok, error: f.error }))
+            .reverse();
+          return Response.json({ ok: true, pool: poolName, poolAuto: !!rp.auto, images, downloads });
+        }
+
+        if (p === "/api/cloud-images/fetch" && req.method === "POST") {
+          const hv = curHV();
+          const b = (await req.json().catch(() => ({}))) as any;
+          const img = CLOUD_IMAGES[String(b.distro ?? "").trim()];
+          if (!img) return bad(`unknown distro (choices: ${Object.keys(CLOUD_IMAGES).join(", ")})`, 400);
+          let host = "";
+          try {
+            const u = new URL(img.url);
+            if (u.protocol !== "https:") return bad("https only", 400);
+            host = u.hostname.toLowerCase();
+          } catch {
+            return bad("invalid URL", 400);
+          }
+          if (!FETCH_ALLOW.includes(host)) return bad("mirror not allowed (see FETCH_ALLOW_HOSTS)", 403);
+          const rp = await resolvePool(typeof b.pool === "string" && b.pool.trim() ? b.pool : undefined);
+          if (!rp.ok) return bad(rp.error ?? "pool unavailable", 400);
+          const poolName = rp.pool as string;
+          const poolDir = await poolDirPath(poolName, hv);
+          if (!poolDir) return bad(`pool '${poolName}' has no path (dir/fs type required for the cache)`, 400);
+          const finalP = poolDir + "/" + img.vol;
+          const ex = hv.remote ? await sshRun(["test", "-e", finalP], hv) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
+          if (ex.code === 0) return bad(`image '${img.label}' already cached (pool '${poolName}')`, 409);
+          const id = randomBytes(8).toString("hex");
+          fetches.set(id, { id, name: img.vol, url: img.url, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
+          audit("cloud-fetch", T + img.vol, img.url, req);
+          void runFetch(id, img.url, finalP, hv).then(() => verifyCloudImage(id, img.id, finalP, hv));
+          return Response.json({ ok: true, job: id, message: `download of '${img.label}' started (${img.sumsAlgo} checksum verified at the end)` });
+        }
+
         if (p === "/api/isos/upload" && req.method === "POST") {
           // Raw upload (octet-stream + X-Filename header): streamed without buffering,
           // large ISOs never go through RAM. Behind a reverse proxy, limit
@@ -2611,11 +2832,17 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
 
         if (p === "/api/vms" && req.method === "POST") {
           const b = (await req.json().catch(() => ({}))) as any;
-          const { name, iso, diskSize = "40G", memory = "4G", cpu = 2 } = b;
+          const { name, iso, diskSize = "40G", memory = "4G", cpu = 2, method, cloud } = b;
+          const isCloud = (method ?? "iso") === "cloud";
+          if (method !== undefined && method !== "iso" && method !== "cloud") {
+            return bad("invalid method (iso|cloud)", 400);
+          }
           // `name` = display (unique, charset unchanged); the libvirt name is a uuidv4.
           const display = String(name ?? "").trim();
           if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)");
-          if (!iso || String(iso).includes(";") || String(iso).includes("|") || String(iso).includes("$")) return bad("invalid ISO path");
+          if (!isCloud) {
+            if (!iso || String(iso).includes(";") || String(iso).includes("|") || String(iso).includes("$")) return bad("invalid ISO path");
+          }
           const memMiB = parseMemToMiB(String(memory));
           const disk = parseDiskToG(String(diskSize));
           const vcpus = Number(cpu);
@@ -2647,6 +2874,13 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const ownErr = checkOwner(b, own);
           if (ownErr) return ownErr;
 
+          // Cloud-init: strict validation before any write (never injected YAML).
+          const cloudOut: { opts: CloudCreateOpts | null } = { opts: null };
+          if (isCloud) {
+            const cloudErr = checkCloud(b, display, cloudOut);
+            if (cloudErr) return cloudErr;
+          }
+
           if (curHV().remote) {
             // Remote mode: the volume is created via libvirt on the hypervisor's pool,
             // then virt-install drives the creation remotely (--connect). The ISO must
@@ -2654,21 +2888,148 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (!curHV().ssh) return bad("curHV().ssh not configured (required in remote mode)", 500);
             // Volume and libvirt domain in uuid; display registered (409 if taken in the meantime).
             const volName = `${vmId}.qcow2`;
-            const mkvol = await run(virshCmd(["vol-create-as", poolName, volName, disk, "--format", "qcow2"]));
-            if (mkvol.code !== 0) return bad(`vol-create-as (${poolName}): ${mkvol.err}`, 500);
+            if (isCloud) {
+              const img = CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro];
+              const bv = await run(virshCmd(["vol-info", "--pool", poolName, img.vol]));
+              if (bv.code !== 0) {
+                return bad(`base image '${img.label}' missing from pool '${poolName}': POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);
+              }
+              const mkvol = await run(virshCmd(["vol-create-as", poolName, volName, disk, "--format", "qcow2", "--backing-vol", img.vol, "--backing-vol-format", "qcow2"]));
+              if (mkvol.code !== 0) return bad(`vol-create-as (${poolName}): ${mkvol.err}`, 500);
+            } else {
+              const mkvol = await run(virshCmd(["vol-create-as", poolName, volName, disk, "--format", "qcow2"]));
+              if (mkvol.code !== 0) return bad(`vol-create-as (${poolName}): ${mkvol.err}`, 500);
+            }
             try {
               if (udb()) setVmName(vmId, display);
             } catch {
               await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
               return bad(`name '${display}' already in use`, 409);
             }
-            const inst = await run([
+            // Cloud-init: NoCloud seed generated locally (mkisofs, deterministic),
+            // uploaded to the hv and attached as a persistent cdrom (see buildAndUploadSeed).
+            let seedPath = "";
+            if (isCloud) {
+              const co = cloudOut.opts as CloudCreateOpts;
+              let userData = "";
+              let metaData = "";
+              try {
+                userData = buildCloudUserData({ hostname: co.hostname, username: co.username, sshKeys: co.sshKeys, sudo: co.sudo });
+                metaData = buildCloudMetaData(vmId, co.hostname);
+              } catch (e: any) {
+                await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
+                try { if (udb()) deleteVmName(vmId); } catch {}
+                return bad("invalid user-data: " + (e?.message ?? e), 400);
+              }
+              const seed = await buildAndUploadSeed(curHV(), vmId, userData, metaData);
+              if (!seed.ok || !seed.seedPath) {
+                await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
+                try { if (udb()) deleteVmName(vmId); } catch {}
+                return bad("cloud-init seed: " + (seed.error ?? "failed"), 500);
+              }
+              seedPath = seed.seedPath;
+            }
+            const instArgs = [
               "virt-install",
               "--connect", effectiveUri(),
               "--name", vmId,
               "--memory", String(memMiB),
               "--vcpus", String(vcpus),
               "--disk", `vol=${poolName}/${volName}`,
+              ...(isCloud
+                ? ["--import", "--disk", `path=${seedPath},device=cdrom`]
+                : ["--cdrom", String(iso)]),
+              "--os-variant", "detect=on,require=off",
+              "--graphics", `vnc,listen=${VNC_LISTEN}`,
+              "--video", "qxl",
+              "--serial", "pty",
+              "--console", "pty,target.type=serial",
+              "--network", "network=default",
+              "--boot", "uefi",
+              "--noautoconsole",
+            ];
+            const inst = await run(instArgs);
+            if (inst.code !== 0) {
+              await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
+              if (seedPath) await sshRun(["rm", "-f", seedPath], curHV());
+              try { if (udb()) deleteVmName(vmId); } catch {}
+              return bad(`virt-install: ${inst.err}`, 500);
+            }
+            const img2 = isCloud ? CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro] : null;
+            audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} pool=${poolName} @${remoteHost()}${img2 ? " cloud:" + img2.id : ""}`, req);
+            notify("vm.created", { hv: hv.name, vm: display, cpu: vcpus, memory: memMiB, disk });
+            try {
+              if (udb()) setVmPool(vmId, poolName);
+            } catch {}
+            applyOwner(vmId, own, "created", req);
+            return Response.json({ ok: true, id: vmId, method: isCloud ? "cloud" : "iso", message: `VM '${display}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName}${rp.auto ? " auto" : ""}${img2 ? " cloud " + img2.label + " (seed kept)" : ""})`, pool: poolName, poolAuto: !!rp.auto });
+          }
+
+          const diskPath = `${IMAGE_DIR}/${vmId}.qcow2`;
+          let seedPathLocal = "";
+          if (isCloud) {
+            const img = CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro];
+            const basePath = ISO_DIR + "/" + img.vol;
+            if (!existsSync(basePath)) {
+              return bad(`base image '${img.label}' missing (${basePath}), POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);
+            }
+            const mkimg = await run(["qemu-img", "create", "-b", basePath, "-F", "qcow2", "-f", "qcow2", diskPath]);
+            if (mkimg.code !== 0) return bad(`qemu-img: ${mkimg.err}`, 500);
+          } else {
+            const mkimg = await run(["qemu-img", "create", "-f", "qcow2", diskPath, disk]);
+            if (mkimg.code !== 0) return bad(`qemu-img: ${mkimg.err}`, 500);
+          }
+          try {
+            if (udb()) setVmName(vmId, display);
+          } catch {
+            await run(["rm", "-f", diskPath]);
+            return bad(`name '${display}' already in use`, 409);
+          }
+
+          const inst = isCloud
+            ? await (async () => {
+              const co = cloudOut.opts as CloudCreateOpts;
+              let userData = "";
+              let metaData = "";
+              try {
+                userData = buildCloudUserData({ hostname: co.hostname, username: co.username, sshKeys: co.sshKeys, sudo: co.sudo });
+                metaData = buildCloudMetaData(vmId, co.hostname);
+              } catch (e: any) {
+                await run(["rm", "-f", diskPath]);
+                try { if (udb()) deleteVmName(vmId); } catch {}
+                return { code: -1, out: "", err: "invalid user-data: " + (e?.message ?? e) };
+              }
+              const seed = await buildAndUploadSeed(curHV(), vmId, userData, metaData);
+              if (!seed.ok || !seed.seedPath) {
+                await run(["rm", "-f", diskPath]);
+                try { if (udb()) deleteVmName(vmId); } catch {}
+                return { code: -1, out: "", err: "cloud-init seed: " + (seed.error ?? "failed") };
+              }
+              seedPathLocal = seed.seedPath;
+              return run([
+                "virt-install",
+                "--name", vmId,
+                "--memory", String(memMiB),
+                "--vcpus", String(vcpus),
+                "--disk", `path=${diskPath},format=qcow2`,
+                "--import",
+                "--disk", `path=${seedPathLocal},device=cdrom`,
+                "--os-variant", "detect=on,require=off",
+                "--graphics", `vnc,listen=${VNC_LISTEN}`,
+                "--video", "qxl",
+                "--serial", "pty",
+                "--console", "pty,target.type=serial",
+                "--network", "network=default",
+                "--boot", "uefi",
+                "--noautoconsole",
+              ]);
+            })()
+            : await run([
+              "virt-install",
+              "--name", vmId,
+              "--memory", String(memMiB),
+              "--vcpus", String(vcpus),
+              "--disk", `path=${diskPath},format=qcow2`,
               "--cdrom", String(iso),
               "--os-variant", "detect=on,require=off",
               "--graphics", `vnc,listen=${VNC_LISTEN}`,
@@ -2679,55 +3040,16 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               "--boot", "uefi",
               "--noautoconsole",
             ]);
-            if (inst.code !== 0) {
-              await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
-              try { if (udb()) deleteVmName(vmId); } catch {}
-              return bad(`virt-install: ${inst.err}`, 500);
-            }
-            audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} pool=${poolName} @${remoteHost()}`, req);
-            notify("vm.created", { hv: hv.name, vm: display, cpu: vcpus, memory: memMiB, disk });
-            try {
-              if (udb()) setVmPool(vmId, poolName);
-            } catch {}
-            applyOwner(vmId, own, "created", req);
-            return Response.json({ ok: true, id: vmId, message: `VM '${display}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName}${rp.auto ? " auto" : ""})`, pool: poolName, poolAuto: !!rp.auto });
-          }
-
-          const diskPath = `${IMAGE_DIR}/${vmId}.qcow2`;
-          const mkimg = await run(["qemu-img", "create", "-f", "qcow2", diskPath, disk]);
-          if (mkimg.code !== 0) return bad(`qemu-img: ${mkimg.err}`, 500);
-          try {
-            if (udb()) setVmName(vmId, display);
-          } catch {
-            await run(["rm", "-f", diskPath]);
-            return bad(`name '${display}' already in use`, 409);
-          }
-
-          const inst = await run([
-            "virt-install",
-            "--name", vmId,
-            "--memory", String(memMiB),
-            "--vcpus", String(vcpus),
-            "--disk", `path=${diskPath},format=qcow2`,
-            "--cdrom", String(iso),
-            "--os-variant", "detect=on,require=off",
-            "--graphics", `vnc,listen=${VNC_LISTEN}`,
-            "--video", "qxl",
-            "--serial", "pty",
-            "--console", "pty,target.type=serial",
-            "--network", "network=default",
-            "--boot", "uefi",
-            "--noautoconsole",
-          ]);
           if (inst.code !== 0) {
             await run(["rm", "-f", diskPath]);
+            if (seedPathLocal) await run(["rm", "-f", seedPathLocal]);
             try { if (udb()) deleteVmName(vmId); } catch {}
-            return bad(`virt-install: ${inst.err}`, 500);
+            return bad(inst.err || `virt-install: exit ${inst.code}`, 500);
           }
-          audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} local`, req);
+          audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} local` + (isCloud ? " cloud:" + (cloudOut.opts as CloudCreateOpts).distro : ""), req);
           notify("vm.created", { hv: hv.name, vm: display, cpu: vcpus, memory: memMiB, disk });
           applyOwner(vmId, own, "created", req);
-          return Response.json({ ok: true, id: vmId, message: `VM '${display}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` });
+          return Response.json({ ok: true, id: vmId, method: isCloud ? "cloud" : "iso", message: `VM '${display}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` + (isCloud ? " cloud " + CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro].label + " (seed kept)" : "") });
         }
 
         if (p === "/api/vms/define" && req.method === "POST") {
@@ -3073,6 +3395,10 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const b = (await req.json().catch(() => ({}))) as any;
             const dest = String(b.dest ?? MIGRATE_DEST ?? "").trim();
             if (!dest || dest.length > 256 || /\s/.test(dest)) return bad("invalid destination (see MIGRATE_DEST)", 400);
+            // Cloud-init overlays: no live migration (backing store local to the hv).
+            if (await volHasBacking(vmPool(name), `${name}.qcow2`, hv)) {
+              return bad("migration refused: cloud-init overlay disk (full copy required: qemu-img convert, see CLOUD-INIT.md §4)", 400);
+            }
             const id = newJob(`migration ${dname} → ${dest}`);
             audit("migrate", T + dname, dest, req);
             notify("vm.migrated", { hv: hv.name, vm: dname, dest, queued: true });
@@ -3205,6 +3531,15 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             if (delStorage) args.push("--snapshots-metadata");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
+            // Possible cloud-init seed (deliberately kept at boot): best-effort.
+            if (delStorage) {
+              if (curHV().remote) {
+                const wd = await remoteWritableIsoDir().catch(() => null);
+                if (wd && wd.ok && wd.dir) await sshRun(["rm", "-f", wd.dir + `/${name}-seed.iso`], curHV());
+              } else {
+                await run(["rm", "-f", ISO_DIR + `/${name}-seed.iso`]);
+              }
+            }
             audit("delete", T + dname, delStorage ? "+disk" : "", req);
             notify("vm.deleted", { vm: dname });
             try {

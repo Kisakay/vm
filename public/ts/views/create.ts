@@ -1,7 +1,7 @@
 import { ic, esc, input } from "../utils.js";
 import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
-import { t, fmtB, memU } from "../i18n/index.js";
+import { t, tr, fmtB, memU } from "../i18n/index.js";
 import { go } from "../nav.js";
 import { brandTile } from "./isos.js";
 import type { IsoFile, PoolInfo } from "../types.js";
@@ -21,6 +21,14 @@ export interface WizardState {
   users: Array<{ id: string; email: string }>;
   owner: string;
   quota: string;
+  method: string;
+  distro: string;
+  hostname: string;
+  username: string;
+  sshKeys: string;
+  sudo: boolean;
+  cloudOk: boolean;
+  cloudPool: string;
 }
 
 export const PRESETS: Record<string, { cpu: number; mem: number; disk: number }> = {
@@ -40,7 +48,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "", method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -119,8 +127,95 @@ function paintWizard(): void {
       "</div></div></div>";
   }
   if (s === 2 && WZ) {
+    const methodRow =
+      '<div><label class="lbl">' +
+      t("w_method") +
+      '</label><div class="owner-list" role="radiogroup" aria-label="' +
+      t("w_method") +
+      '">' +
+      '<button type="button" role="radio" aria-checked="' +
+      (WZ.method !== "cloud" ? "true" : "false") +
+      '" class="owner-opt' +
+      (WZ.method !== "cloud" ? " on" : "") +
+      '" data-m="iso"><span class="owner-meta"><b>' +
+      t("w_method_iso") +
+      "</b></span>" +
+      '<span class="owner-check">' +
+      ic("check") +
+      "</span></button>" +
+      '<button type="button" role="radio" aria-checked="' +
+      (WZ.method === "cloud" ? "true" : "false") +
+      '" class="owner-opt' +
+      (WZ.method === "cloud" ? " on" : "") +
+      '" data-m="cloud"><span class="owner-meta"><b>' +
+      t("w_method_cloud") +
+      "</b></span>" +
+      '<span class="owner-check">' +
+      ic("check") +
+      "</span></button></div></div>";
+    const cloudBody =
+      '<div id="w-cloud">' +
+      '<div><label class="lbl">' +
+      t("w_distro") +
+      '</label><select id="w-distro" class="inp mono">' +
+      '<option value="debian-13"' +
+      (WZ.distro === "debian-13" ? " selected" : "") +
+      ">Debian 13</option>" +
+      '<option value="ubuntu-24.04"' +
+      (WZ.distro === "ubuntu-24.04" ? " selected" : "") +
+      ">Ubuntu 24.04 LTS</option>" +
+      "</select>" +
+      '<p class="card-d" id="w-cbase">' +
+      t("msg_load") +
+      "</p>" +
+      '<button type="button" class="btn btn-outline btn-sm" id="w-cfetch" style="display:none">' +
+      ic("download") +
+      t("w_base_fetch") +
+      "</button></div>" +
+      '<div><label class="lbl">' +
+      t("w_hostname") +
+      '</label><input id="w-hostname" class="inp mono" maxlength="63" autocomplete="off" placeholder="' +
+      esc(WZ.name.trim().toLowerCase() || "web-prod") +
+      '" value="' +
+      esc(WZ.hostname) +
+      '"></div>' +
+      '<div><label class="lbl">' +
+      t("w_username") +
+      '</label><input id="w-username" class="inp mono" maxlength="32" autocomplete="off" placeholder="admin" value="' +
+      esc(WZ.username) +
+      '"></div>' +
+      '<div><label class="lbl">' +
+      t("w_sshkeys") +
+      '</label><textarea id="w-sshkeys" class="inp mono" rows="4" spellcheck="false" autocomplete="off" placeholder="' +
+      t("w_sshkeys_ph") +
+      '">' +
+      esc(WZ.sshKeys) +
+      "</textarea>" +
+      '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
+      '<select id="w-ckeys-acc" class="inp mono" style="flex:1;min-width:180px">' +
+      '<option value="">' +
+      t("w_keys_account") +
+      "</option>" +
+      WZ.users
+        .map((u) => '<option value="' + esc(u.id) + '">' + esc(u.email) + "</option>")
+        .join("") +
+      "</select>" +
+      '<button type="button" class="btn btn-outline btn-sm" id="w-ckeys-load">' +
+      ic("key-round") +
+      t("w_keys_load") +
+      "</button></div></div>" +
+      '<div><label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer">' +
+      '<input type="checkbox" class="chk" id="w-sudo"' +
+      (WZ.sudo ? " checked" : "") +
+      ">" +
+      t("w_sudo") +
+      "</label></div></div>";
     body =
       '<div class="card-c" style="display:grid;gap:14px">' +
+      methodRow +
+      '<div id="w-iso-sec" style="display:' +
+      (WZ.method === "cloud" ? "none" : "") +
+      '">' +
       "<div><label class=\"lbl\">" +
       t("w_iso") +
       '</label><div style="display:flex;gap:8px;align-items:start">' +
@@ -156,7 +251,9 @@ function paintWizard(): void {
       t("w_manual_ph") +
       '" value="' +
       esc(WZ.isoManual || "") +
-      '"></div></div>';
+      '"></div></div>' +
+      cloudBody +
+      "</div>";
   }
   if (s === 3 && WZ) {
     body =
@@ -231,8 +328,20 @@ function paintWizard(): void {
       "</span>" +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
-      esc(WZ.isoManual || shortIsoName(WZ.iso)) +
-      (WZ.isoManual ? "" : " · " + esc(WZ.isos.find((f) => f.path === WZ?.iso)?.distro?.label ?? "")) +
+      (WZ.method === "cloud"
+        ? "Cloud " +
+          esc(WZ.distro === "ubuntu-24.04" ? "Ubuntu 24.04 LTS" : "Debian 13") +
+          " · " +
+          esc(cloudHostname()) +
+          " · " +
+          esc(WZ.username.trim()) +
+          " · " +
+          WZ.sshKeys.split("\n").filter((l) => l.trim()).length +
+          " " +
+          t("w_keys_n") +
+          (WZ.cloudPool ? " · " + esc(WZ.cloudPool) : "")
+        : esc(WZ.isoManual || shortIsoName(WZ.iso)) +
+          (WZ.isoManual ? "" : " · " + esc(WZ.isos.find((f) => f.path === WZ?.iso)?.distro?.label ?? ""))) +
       "</div>" +
       "</div></div>";
   }
@@ -282,6 +391,60 @@ function paintWizard(): void {
     });
   }
   if (s === 2) {
+    document.querySelectorAll("[data-m]").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (!WZ) return;
+        WZ.method = b.getAttribute("data-m") === "cloud" ? "cloud" : "iso";
+        paintWizard();
+        if (WZ.method === "cloud") checkCloudBase();
+      });
+    });
+    const cloudIn = (id: string): HTMLInputElement | null => document.getElementById(id) as HTMLInputElement | null;
+    document.getElementById("w-distro")?.addEventListener("change", (e) => {
+      if (!WZ) return;
+      WZ.distro = (e.target as HTMLSelectElement).value;
+      checkCloudBase();
+    });
+    cloudIn("w-hostname")?.addEventListener("input", (e) => {
+      if (WZ) WZ.hostname = (e.target as HTMLInputElement).value;
+    });
+    cloudIn("w-username")?.addEventListener("input", (e) => {
+      if (WZ) WZ.username = (e.target as HTMLInputElement).value;
+    });
+    document.getElementById("w-sshkeys")?.addEventListener("input", (e) => {
+      if (WZ) WZ.sshKeys = (e.target as HTMLTextAreaElement).value;
+    });
+    document.getElementById("w-sudo")?.addEventListener("change", (e) => {
+      if (WZ) WZ.sudo = (e.target as HTMLInputElement).checked;
+    });
+    document.getElementById("w-ckeys-load")?.addEventListener("click", async () => {
+      const acc = (document.getElementById("w-ckeys-acc") as HTMLSelectElement | null)?.value ?? "";
+      if (!acc) {
+        toast(t("w_keys_account"), t("w_keys_account_d"), false);
+        return;
+      }
+      try {
+        const j = (await api("/api/users/" + encodeURIComponent(acc) + "/ssh-keys")) as { keys: Array<{ key?: string }> };
+        const keys = (j.keys || []).map((k) => String(k.key ?? "")).filter(Boolean);
+        const ta = document.getElementById("w-sshkeys") as HTMLTextAreaElement | null;
+        if (WZ) WZ.sshKeys = keys.join("\n");
+        if (ta) ta.value = WZ?.sshKeys ?? "";
+        toast(tr("w_keys_loaded", { n: String(keys.length) }));
+      } catch (e) {
+        toast(t("msg_err"), e instanceof Error ? e.message : String(e), false);
+      }
+    });
+    document.getElementById("w-cfetch")?.addEventListener("click", async () => {
+      if (!WZ) return;
+      try {
+        const j = (await api("/api/cloud-images/fetch", { method: "POST", body: JSON.stringify({ distro: WZ.distro }) })) as { job: string };
+        if (WZ) pollCloudBase(j.job);
+        toast(t("w_base_fetching"));
+      } catch (e) {
+        toast(t("w_base_fail"), e instanceof Error ? e.message : String(e), false);
+      }
+    });
+    if (WZ && WZ.method === "cloud") checkCloudBase();
     document.getElementById("w-rescan")?.addEventListener("click", () => {
       fetchISOs().then((l) => {
         if (!WZ) return;
@@ -299,6 +462,20 @@ function paintWizard(): void {
     });
     document.getElementById("w-next")?.addEventListener("click", () => {
       if (!WZ) return;
+      if (WZ.method === "cloud") {
+        const err = validateCloudStep(WZ);
+        if (err) {
+          toast(t("w_bad_cloud"), err, false);
+          return;
+        }
+        if (!WZ.cloudOk) {
+          toast(t("w_base_missing"), t("w_base_missing_d"), false);
+          return;
+        }
+        WZ.step = 3;
+        paintWizard();
+        return;
+      }
       const man = input("w-iso-man").value.trim();
       WZ.isoManual = man;
       if (man) WZ.iso = man;
@@ -390,6 +567,93 @@ function paintRecapOwner(): void {
   const el = document.getElementById("w-recap-owner");
   if (!el || !WZ) return;
   el.textContent = WZ.owner ? " · → " + (WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "";
+}
+
+const CLOUD_DISTROS = ["debian-13", "ubuntu-24.04"];
+const CLOUD_RESERVED = ["root", "admin", "administrator", "toor", "debian", "ubuntu"];
+
+/** Effective hostname (entered or display in lowercase). */
+function cloudHostname(): string {
+  if (!WZ) return "";
+  return (WZ.hostname.trim() || WZ.name.trim().toLowerCase()).trim();
+}
+
+/** Cloud validation on the wizard side (mirror of the backend): null if OK, otherwise message. */
+function validateCloudStep(wz: WizardState): string | null {
+  if (!CLOUD_DISTROS.includes(wz.distro)) return t("w_bad_distro");
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(cloudHostname())) return t("w_bad_hostname");
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(wz.username.trim()) || CLOUD_RESERVED.includes(wz.username.trim())) {
+    return t("w_bad_username");
+  }
+  const keys = wz.sshKeys.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!keys.length) return t("w_bad_keys");
+  return null;
+}
+
+/** Base image state: updates the row + fetch button (without re-render). */
+async function checkCloudBase(): Promise<void> {
+  const line = document.getElementById("w-cbase");
+  const btn = document.getElementById("w-cfetch") as HTMLButtonElement | null;
+  if (!WZ || !line) return;
+  const distro = WZ.distro;
+  line.textContent = t("msg_load");
+  if (btn) btn.style.display = "none";
+  try {
+    const j = (await api("/api/cloud-images")) as {
+      pool?: string;
+      images?: Array<{ id: string; label: string; present: boolean }>;
+    };
+    if (!WZ || WZ.distro !== distro) return;
+    const img = (j.images || []).find((i) => i.id === distro);
+    WZ.cloudOk = !!img?.present;
+    WZ.cloudPool = img?.present ? String(j.pool ?? "") : "";
+    line.textContent = img?.present
+      ? t("w_base_ready") + " (" + (img.label || distro) + (WZ.cloudPool ? " · " + WZ.cloudPool : "") + ")"
+      : t("w_base_missing_d");
+    if (btn) btn.style.display = img?.present ? "none" : "";
+  } catch (e) {
+    if (!WZ || WZ.distro !== distro) return;
+    WZ.cloudOk = false;
+    line.textContent = t("msg_err") + " : " + (e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Polls the progress of an image download until present (without re-render). */
+async function pollCloudBase(jobId: string): Promise<void> {
+  const line = document.getElementById("w-cbase");
+  const btn = document.getElementById("w-cfetch") as HTMLButtonElement | null;
+  if (btn) btn.style.display = "none";
+  for (let i = 0; i < 400; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    if (!WZ || !document.getElementById("w-cbase")) return;
+    try {
+      const j = (await api("/api/cloud-images")) as {
+        images?: Array<{ id: string; present: boolean }>;
+        downloads?: Array<{ id: string; received: number; total: number; done: boolean; ok: boolean; error: string }>;
+      };
+      const img = (j.images || []).find((x) => x.id === WZ?.distro);
+      if (img?.present) {
+        if (WZ) {
+          WZ.cloudOk = true;
+        }
+        await checkCloudBase();
+        return;
+      }
+      const dl = (j.downloads || []).find((x) => x.id === jobId);
+      if (line) {
+        line.textContent = dl
+          ? t("w_base_fetching") + (dl.total > 0 ? " " + Math.round((100 * dl.received) / dl.total) + " %" : "…") +
+            (dl.done && !dl.ok ? " - " + dl.error : "")
+          : t("w_base_fetching") + "…";
+      }
+      if (dl?.done) {
+        await checkCloudBase();
+        return;
+      }
+    } catch {
+      /* retry */
+    }
+  }
 }
 
 function shortIsoName(p: string): string {
@@ -514,16 +778,36 @@ async function doCreate(): Promise<void> {
     }
     const j = (await api("/api/vms", {
       method: "POST",
-      body: JSON.stringify({
-        name: WZ.name,
-        iso: WZ.iso,
-        diskSize: String(WZ.disk) + "G",
-        memory: String(WZ.mem) + "G",
-        cpu: WZ.cpu,
-        pool: WZ.pool || undefined,
-        owner: WZ.owner || undefined,
-        backupQuota: quota,
-      }),
+      body: JSON.stringify(
+        WZ.method === "cloud"
+          ? {
+            name: WZ.name,
+            method: "cloud",
+            diskSize: String(WZ.disk) + "G",
+            memory: String(WZ.mem) + "G",
+            cpu: WZ.cpu,
+            pool: WZ.pool || undefined,
+            owner: WZ.owner || undefined,
+            backupQuota: quota,
+            cloud: {
+              distro: WZ.distro,
+              hostname: cloudHostname(),
+              username: WZ.username.trim(),
+              sshKeys: WZ.sshKeys.split("\n").map((l) => l.trim()).filter(Boolean),
+              sudo: WZ.sudo,
+            },
+          }
+          : {
+            name: WZ.name,
+            iso: WZ.iso,
+            diskSize: String(WZ.disk) + "G",
+            memory: String(WZ.mem) + "G",
+            cpu: WZ.cpu,
+            pool: WZ.pool || undefined,
+            owner: WZ.owner || undefined,
+            backupQuota: quota,
+          }
+      ),
     })) as { message: string };
     toast(j.message);
     logA("create " + WZ.name);
