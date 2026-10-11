@@ -30,6 +30,14 @@ case "$1" in
     ;;
   pool-list) printf ' Name                 State      Autostart\n-------------------------------------------\n default              active     yes\n' ;;
   pool-dumpxml) echo "<pool type='dir'><name>$2</name><target><path>$ST/pool</path></target></pool>" ;;
+  pool-refresh)
+    # rescan: files dropped outside libvirt become volumes
+    for f in "$ST/pool"/*; do
+      [ -f "$f" ] || continue
+      touch "$ST/vols/$(basename "$f")"
+    done
+    echo "pool-refresh $*" >> "$ST/calls.log"
+    ;;
   vol-info)
     vol=""
     prev=""

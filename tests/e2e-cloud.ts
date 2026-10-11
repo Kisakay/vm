@@ -91,6 +91,17 @@ ok(ci.images?.find((i: any) => i.id === "ubuntu-24.04")?.present !== true, "GET 
 const cif: any = await post("/api/cloud-images/fetch", { distro: "whatever" });
 ok(cif.ok !== true, "fetch unknown distro → 400");
 
+// 2c. File on disk but invisible to libvirt (no rescan): the wizard
+// stayed stuck on "base image missing" even after a successful download.
+execSync(`mkdir -p ${STATE}/pool && rm -f ${STATE}/vols/base-ubuntu24.04.qcow2`);
+writeFileSync(`${STATE}/pool/base-ubuntu24.04.qcow2`, "FAKE-QCOW2-BASE");
+const ci2: any = await get("/api/cloud-images");
+ok(ci2.images?.find((i: any) => i.id === "ubuntu-24.04")?.present !== true, "without rescan: base on disk stays absent (bug repro)");
+const cfetch: any = await post("/api/cloud-images/fetch", { distro: "ubuntu-24.04" });
+ok(cfetch.ok === true && cfetch.cached === true, "fetch on base already on disk → cached + rescan");
+const ci3: any = await get("/api/cloud-images");
+ok(ci3.images?.find((i: any) => i.id === "ubuntu-24.04")?.present === true, "after rescan: base visible");
+
 // 3. Cloud creation OK.
 const created: any = await post("/api/vms", { name: "web-prod", method: "cloud", diskSize: "20G", memory: "2G", cpu: 1, cloud: cloud() });
 ok(created.ok === true && created.method === "cloud" && /^[0-9a-f-]{36}$/.test(created.id ?? ""), "cloud creation → uuid");

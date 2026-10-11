@@ -45,3 +45,15 @@ input[type=checkbox].chk{width:16px;height:16px;accent-color:var(--primary);curs
 @keyframes heartbeat{0%,100%{transform:scale(1)}14%{transform:scale(1.28)}28%{transform:scale(1)}42%{transform:scale(1.22)}56%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.heartbeat{animation:none}}
 .kbd{font-family:ui-monospace,monospace;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--mut);background:var(--hover)}
+/* Chrome autofill: neutralizes the yellow background on all forms
+   (mail/password login, API key, TOTP, SMTP/accounts settings, creation…). */
+.inp:-webkit-autofill,.inp:-webkit-autofill:hover,.inp:-webkit-autofill:focus,.inp:-webkit-autofill:active,
+input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus,input:-webkit-autofill:active,
+textarea:-webkit-autofill,textarea:-webkit-autofill:hover,textarea:-webkit-autofill:focus,
+select:-webkit-autofill,select:-webkit-autofill:hover,select:-webkit-autofill:focus{
+  -webkit-text-fill-color:var(--txt);caret-color:var(--txt);
+  -webkit-box-shadow:0 0 0 1000px var(--card) inset;box-shadow:0 0 0 1000px var(--card) inset;
+  transition:background-color 9999s ease-in-out 0s}
+.inp:-webkit-autofill::first-line,input:-webkit-autofill::first-line{font-size:inherit}
+.inp:autofill,input:autofill,textarea:autofill,select:autofill{
+  box-shadow:0 0 0 1000px var(--card) inset;-webkit-text-fill-color:var(--txt);caret-color:var(--txt)}

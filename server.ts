@@ -1407,6 +1407,15 @@ async function poolDirPath(pool: string, hv: HV = curHV()): Promise<string | nul
   return parseHvPoolPath(r.out);
 }
 
+/** Tells libvirt about a file dropped outside its control in a dir/fs pool
+ * (downloaded base image, manual copy): without a rescan, `vol-info` stays
+ * blind and the wizard blocks on "base image missing". Best-effort. */
+async function refreshPool(poolName: string, hv: HV = curHV()): Promise<boolean> {
+  const r = await run(virshCmd(["pool-refresh", "--pool", poolName], hv));
+  if (r.code !== 0) audit("cloud-fetch", poolName, "pool-refresh: " + (r.err || ("exit " + r.code)));
+  return r.code === 0;
+}
+
 /** True if the volume has a backing store (cloud-init overlay). */
 async function volHasBacking(pool: string, vol: string, hv: HV = curHV()): Promise<boolean> {
   const r = await run(virshCmd(["vol-dumpxml", "--pool", pool, vol], hv));
@@ -2760,11 +2769,23 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (!poolDir) return bad(`pool '${poolName}' has no path (dir/fs type required for the cache)`, 400);
           const finalP = poolDir + "/" + img.vol;
           const ex = hv.remote ? await sshRun(["test", "-e", finalP], hv) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
-          if (ex.code === 0) return bad(`image '${img.label}' already cached (pool '${poolName}')`, 409);
+          if (ex.code === 0) {
+            // File already on disk but possibly invisible to libvirt
+            // (downloaded before the auto refresh, manual copy): synchronous
+            // rescan, and success if the volume is now visible.
+            await refreshPool(poolName, hv);
+            const re = await run(virshCmd(["vol-info", "--pool", poolName, img.vol], hv));
+            if (re.code === 0) return Response.json({ ok: true, cached: true, message: `image '${img.label}' already cached (pool '${poolName}')` });
+            return bad(`image '${img.label}' already cached (pool '${poolName}')`, 409);
+          }
           const id = randomBytes(8).toString("hex");
           fetches.set(id, { id, name: img.vol, url: img.url, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
           audit("cloud-fetch", T + img.vol, img.url, req);
-          void runFetch(id, img.url, finalP, hv).then(() => verifyCloudImage(id, img.id, finalP, hv));
+          void runFetch(id, img.url, finalP, hv).then(() => verifyCloudImage(id, img.id, finalP, hv)).then(() => {
+            // The file was just dropped outside libvirt's control: without a rescan,
+            // `vol-info` (GET /api/cloud-images, creation) would stay blind.
+            if (fetches.get(id)?.ok) void refreshPool(poolName, hv);
+          });
           return Response.json({ ok: true, job: id, message: `download of '${img.label}' started (${img.sumsAlgo} checksum verified at the end)` });
         }
 
@@ -2890,6 +2911,10 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const volName = `${vmId}.qcow2`;
             if (isCloud) {
               const img = CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro];
+              // The file may have arrived outside libvirt's control: rescan before
+              // concluding it is absent (auto-repairs downloads
+              // prior to the auto refresh).
+              await refreshPool(poolName, curHV());
               const bv = await run(virshCmd(["vol-info", "--pool", poolName, img.vol]));
               if (bv.code !== 0) {
                 return bad(`base image '${img.label}' missing from pool '${poolName}': POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);

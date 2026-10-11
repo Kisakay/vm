@@ -437,9 +437,15 @@ function paintWizard(): void {
     document.getElementById("w-cfetch")?.addEventListener("click", async () => {
       if (!WZ) return;
       try {
-        const j = (await api("/api/cloud-images/fetch", { method: "POST", body: JSON.stringify({ distro: WZ.distro }) })) as { job: string };
-        if (WZ) pollCloudBase(j.job);
-        toast(t("w_base_fetching"));
+        const j = (await api("/api/cloud-images/fetch", { method: "POST", body: JSON.stringify({ distro: WZ.distro }) })) as { job?: string; cached?: boolean };
+        if (j.cached) {
+          // Already on disk: the backend just rescanned the pool.
+          toast(t("w_base_ready"));
+          await checkCloudBase();
+        } else if (j.job) {
+          pollCloudBase(j.job);
+          toast(t("w_base_fetching"));
+        }
       } catch (e) {
         toast(t("w_base_fail"), e instanceof Error ? e.message : String(e), false);
       }
