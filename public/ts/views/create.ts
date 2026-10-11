@@ -653,6 +653,14 @@ async function pollCloudBase(jobId: string): Promise<void> {
           : t("w_base_fetching") + "…";
       }
       if (dl?.done) {
+        if (!dl.ok) {
+          // Definitive failure (e.g. Permission denied on write): display
+          // the error as is instead of looping back to "missing".
+          if (WZ) WZ.cloudOk = false;
+          if (line) line.textContent = t("w_base_fail") + (dl.error ? " : " + dl.error : "");
+          if (btn) btn.style.display = "";
+          return;
+        }
         await checkCloudBase();
         return;
       }

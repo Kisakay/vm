@@ -102,6 +102,16 @@ ok(cfetch.ok === true && cfetch.cached === true, "fetch on base already on disk 
 const ci3: any = await get("/api/cloud-images");
 ok(ci3.images?.find((i: any) => i.id === "ubuntu-24.04")?.present === true, "after rescan: base visible");
 
+// 2d. Non-writable pool → actionable 500 BEFORE any download
+// (e.g. Permission denied on the hv: no more 300 MB loop → failure).
+const dlBefore: any = await get("/api/cloud-images");
+execSync(`chmod 555 ${STATE}/pool`);
+const noperm: any = await post("/api/cloud-images/fetch", { distro: "debian-13" });
+execSync(`chmod 755 ${STATE}/pool`);
+ok(noperm.ok !== true && String(noperm.error ?? "").includes("writable"), "pool not writable → actionable 500");
+const dlAfter: any = await get("/api/cloud-images");
+ok((dlAfter.downloads?.length ?? 0) === (dlBefore.downloads?.length ?? 0), "no job started when writable");
+
 // 3. Cloud creation OK.
 const created: any = await post("/api/vms", { name: "web-prod", method: "cloud", diskSize: "20G", memory: "2G", cpu: 1, cloud: cloud() });
 ok(created.ok === true && created.method === "cloud" && /^[0-9a-f-]{36}$/.test(created.id ?? ""), "cloud creation → uuid");

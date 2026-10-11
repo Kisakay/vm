@@ -2779,6 +2779,26 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             return bad(`image '${img.label}' already cached (pool '${poolName}')`, 409);
           }
           const id = randomBytes(8).toString("hex");
+          // Safeguard: check writability BEFORE downloading 300+ MB
+          // (otherwise download loop → Permission denied on write).
+          if (hv.remote) {
+            const mk = await sshRun(["mkdir", "-p", poolDir], hv);
+            if (mk.code !== 0) return bad(`pool directory '${poolDir}' cannot be created on the hypervisor: ${mk.err || ("exit " + mk.code)}`, 500);
+            const w = await sshRun(["test", "-w", poolDir], hv);
+            if (w.code !== 0) {
+              const user = (hv.ssh.split("@")[0] || "user").trim() || "user";
+              return bad(`pool '${poolName}' not writable for '${hv.ssh}' (${poolDir}). On the hypervisor, as root: chown ${user}:libvirtd ${poolDir} && chmod 775 ${poolDir}`, 500);
+            }
+          } else {
+            try {
+              mkdirSync(poolDir, { recursive: true });
+              const probe = poolDir + "/.wtest-" + randomBytes(4).toString("hex");
+              writeFileSync(probe, "");
+              unlinkSync(probe);
+            } catch {
+              return bad(`pool '${poolName}' not writable (${poolDir}): check directory owner/permissions on the host`, 500);
+            }
+          }
           fetches.set(id, { id, name: img.vol, url: img.url, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
           audit("cloud-fetch", T + img.vol, img.url, req);
           void runFetch(id, img.url, finalP, hv).then(() => verifyCloudImage(id, img.id, finalP, hv)).then(() => {
