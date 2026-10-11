@@ -3,7 +3,7 @@ import { t } from "./i18n/index.js";
 import { route } from "./router.js";
 import { setRole, setSession, setEmail, setProfile, setNeedAdmin } from "./store.js";
 import type { Role } from "./types.js";
-import { showFatal } from "./ui.js";
+import { showFatal, hideSplash } from "./ui.js";
 import { toast } from "./ui.js";
 
 function loginFail(msg: string): void {
@@ -59,6 +59,7 @@ export async function forgotPassword(e: Event): Promise<void> {
 
 /** Public password-setting page (invite / reset links). */
 export function renderSetPassword(token: string): void {
+  hideSplash();
   const login = document.getElementById("login");
   const app = document.getElementById("app");
   if (login) login.style.display = "";
@@ -138,7 +139,7 @@ async function doUserLogin(btn: HTMLButtonElement): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, totp: code || undefined }),
     });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; session?: string; email?: string; role?: Role; first_name?: string; last_name?: string; avatar?: string } | null;
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; session?: string; email?: string; role?: Role; first_name?: string; last_name?: string; avatar?: string; user_id?: string | null } | null;
     if (!r.ok || !j?.ok) {
       if (r.status === 401 && j?.error === "invalid TOTP code" && !needTotp) {
         if (totpRow) totpRow.style.display = "";
@@ -152,7 +153,7 @@ async function doUserLogin(btn: HTMLButtonElement): Promise<void> {
     if (j.session) setSession(j.session);
     setEmail(j.email || email);
     setRole(j.role === "admin" ? "admin" : "user");
-    setProfile({ first_name: j.first_name ?? "", last_name: j.last_name ?? "", avatar: j.avatar ?? "" });
+    setProfile({ first_name: j.first_name ?? "", last_name: j.last_name ?? "", avatar: j.avatar ?? "", user_id: j.user_id ?? "" });
     const pw = document.getElementById("password") as HTMLInputElement | null;
     if (pw) pw.value = "";
     if (totpInput) totpInput.value = "";
@@ -202,6 +203,7 @@ export function logout(): void {
 }
 
 export function enterApp(): void {
+  hideSplash();
   const login = document.getElementById("login");
   const app = document.getElementById("app");
   if (!login || !app) {

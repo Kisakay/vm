@@ -1,5 +1,5 @@
 import { ic, esc } from "../utils.js";
-import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail } from "../store.js";
+import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail, avatarUrl } from "../store.js";
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
@@ -229,11 +229,11 @@ function bindClaim(): void {
       const j = (await api("/api/auth/claim-admin", {
         method: "POST",
         body: JSON.stringify({ first_name: g("cl-first"), last_name: g("cl-last"), email: g("cl-email"), password: g("cl-pw") }),
-      })) as { session?: string; role?: string; email?: string; first_name?: string; last_name?: string; avatar?: string };
+      })) as { session?: string; role?: string; email?: string; first_name?: string; last_name?: string; avatar?: string; user_id?: string | null };
       if (j.session) setSession(j.session);
       setRole("admin");
       setEmail(j.email ?? null);
-      setProfile({ first_name: j.first_name ?? "", last_name: j.last_name ?? "", avatar: j.avatar ?? "" });
+      setProfile({ first_name: j.first_name ?? "", last_name: j.last_name ?? "", avatar: j.avatar ?? "", user_id: j.user_id ?? "" });
       setNeedAdmin(false);
       toast(t("claim_ok"));
       location.hash = "#/dashboard";
@@ -257,7 +257,7 @@ function accountCard(): string {
     "</b><p>" +
     t("prof_d") +
     '</p><div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
-    '<img id="ac-avatar" src="/api/avatar/me" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover;display:none" onerror="this.style.display=\'none\'">' +
+    '<img id="ac-avatar" src="" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover;display:none" onerror="this.style.display=\'none\'\">' +
     '<label class="btn btn-outline btn-sm" style="cursor:pointer">' +
     t("prof_avatar") +
     '<input id="ac-avatar-file" type="file" accept=".png,.jpg,.jpeg,.webp" style="display:none"></label>' +
@@ -335,13 +335,20 @@ function bindAccount(): void {
   // Profile: pre-fills from /api/auth/verify.
   api("/api/auth/verify")
     .then((v: unknown) => {
-      const o = v as { first_name?: string; last_name?: string; avatar?: string };
+      const o = v as { first_name?: string; last_name?: string; avatar?: string; user_id?: string };
       const f = document.getElementById("ac-first") as HTMLInputElement | null;
       const l = document.getElementById("ac-last") as HTMLInputElement | null;
       if (f) f.value = o.first_name ?? "";
       if (l) l.value = o.last_name ?? "";
+      if (o.user_id) setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: PROFILE.avatar, user_id: o.user_id });
       const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
-      if (img && o.avatar) img.style.display = "";
+      if (img) {
+        const url = avatarUrl();
+        if (url) {
+          img.src = url;
+          img.style.display = "";
+        }
+      }
     })
     .catch(() => {});
   document.getElementById("ac-prof-save")?.addEventListener("click", async () => {
@@ -372,8 +379,9 @@ function bindAccount(): void {
       setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: j.avatar ?? "" });
       const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
       if (img) {
-        img.src = "/api/avatar/me?t=" + Date.now();
-        img.style.display = "";
+        const url = avatarUrl();
+        img.src = url ? url + "?t=" + Date.now() : "";
+        img.style.display = url ? "" : "none";
       }
       toast(t("prof_saved"));
     } catch (err) {

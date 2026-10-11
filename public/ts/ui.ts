@@ -1,5 +1,10 @@
 import { $, ic, esc } from "./utils.js";
 
+/** Hides the loading screen (static overlay). Idempotent. */
+export function hideSplash(): void {
+  document.getElementById("splash")?.classList.add("hide");
+}
+
 export function view(html: string): void {
   $("#view-inner").innerHTML = html;
 }

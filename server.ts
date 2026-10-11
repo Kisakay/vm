@@ -633,7 +633,7 @@ async function publicAccountRoute(p: string, req: Request): Promise<Response | n
     const dbRole = u.role === "admin" ? "admin" : "user";
     sessions.set(sess, { role: dbRole, userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
     audit("user-login", u.email, "session 12h", req);
-    return Response.json({ ok: true, session: sess, role: dbRole, email: u.email, first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "", expiresIn: SESSION_TTL_MS / 1000 });
+    return Response.json({ ok: true, session: sess, role: dbRole, user_id: u.id, email: u.email, first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "", expiresIn: SESSION_TTL_MS / 1000 });
   }
 
   if (p === "/api/auth/set-password") {
@@ -1594,6 +1594,22 @@ async function handleApi(req: Request, url: URL, p: string): Promise<Response> {
           defaults: d0 ? { name: d0.name, uri: d0.uri, ssh: d0.ssh, pool: d0.pool } : null,
         });
       }
+      // Public avatar read: an <img> cannot send the Bearer,
+      // so display requires an unauthenticated URL (16-char hex id, not enumerable,
+      // non-sensitive content, forced Content-Type + nosniff, nginx rate-limit).
+      {
+        const pub = p.match(/^\/api\/avatar\/([0-9a-f]+)$/);
+        if (pub && req.method === "GET") {
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(pub[1]);
+          const f = u ? avatarFileOf(u) : null;
+          if (!f || !existsSync(f)) return bad("no avatar", 404);
+          const ct = f.endsWith(".png") ? "image/png" : f.endsWith(".webp") ? "image/webp" : "image/jpeg";
+          return new Response(Bun.file(f), {
+            headers: { "Content-Type": ct, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" },
+          });
+        }
+      }
       if (!isAuthorized(req)) {
         const st = fails.get(clientIp(req));
         if (st && st.banUntil > Date.now()) return bad("too many attempts, try again later", 429);
@@ -1647,7 +1663,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           // Admin without account: the API key has no email; the UI forces
           // creation of an admin account (claim) before full access.
           const needAdminAccount = !me?.userId && needAdmin();
-          return Response.json({ ok: true, role, email: me?.email ?? null, totp: hasTotp, needAdminAccount, ...prof });
+          return Response.json({ ok: true, role, user_id: me?.userId ?? null, email: me?.email ?? null, totp: hasTotp, needAdminAccount, ...prof });
         }
 
         if (p === "/api/hypervisors" && req.method === "GET") {
@@ -1719,7 +1735,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         }
 
         {
-          const hm = p.match(/^\/api\/hypervisors\/([0-9a-f]+)(\/test|\/trust)?$/);
+          const hm = p.match(/^\/api\/hypervisors\/([0-9a-f]+|legacy)(\/test|\/trust)?$/);
           if (hm && (req.method === "GET" || req.method === "PUT" || req.method === "DELETE" || req.method === "POST")) {
             if (role !== "admin") return bad("admin required", 403);
             if (!udb()) return bad("accounts disabled", 503);
@@ -1868,7 +1884,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           const sess2 = randomBytes(24).toString("hex");
           sessions.set(sess2, { role: "admin", userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
           audit("admin-claim", u.email, "first admin account (API key)", req);
-          return Response.json({ ok: true, session: sess2, role: "admin", email: u.email, first_name: first.trim(), last_name: last.trim(), avatar: "", needAdminAccount: false, expiresIn: SESSION_TTL_MS / 1000 });
+          return Response.json({ ok: true, session: sess2, role: "admin", user_id: u.id, email: u.email, first_name: first.trim(), last_name: last.trim(), avatar: "", needAdminAccount: false, expiresIn: SESSION_TTL_MS / 1000 });
         }
 
         if (p === "/api/auth/session" && req.method === "DELETE") {
@@ -2285,11 +2301,10 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         }
 
         {
-          const am = p.match(/^\/api\/avatar\/([0-9a-f]+|me)$/);
+          const am = p.match(/^\/api\/avatar\/me$/);
           if (am && req.method === "GET") {
             if (!udb()) return bad("accounts disabled", 503);
-            const uid = am[1] === "me" ? me?.userId ?? "" : am[1];
-            const u = uid ? getUserById(uid) : null;
+            const u = me?.userId ? getUserById(me.userId) : null;
             const f = u ? avatarFileOf(u) : null;
             if (!f || !existsSync(f)) return bad("no avatar", 404);
             const ct = f.endsWith(".png") ? "image/png" : f.endsWith(".webp") ? "image/webp" : "image/jpeg";

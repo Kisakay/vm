@@ -138,15 +138,23 @@ export function paintRoleBadge(): void {
 }
 
 /** Displayed profile (avatar + name, recalled on language change / login). */
-export let PROFILE: Profile = { first_name: "", last_name: "", avatar: "" };
+export let PROFILE: Profile = { first_name: "", last_name: "", avatar: "", user_id: "" };
 
 export function setProfile(p: Partial<Profile> | null): void {
   PROFILE = {
     first_name: p?.first_name ?? "",
     last_name: p?.last_name ?? "",
     avatar: p?.avatar ?? "",
+    // Kept if the patch does not carry it (verify/login provide it).
+    user_id: p?.user_id ?? PROFILE.user_id,
   };
   paintProfile();
+}
+
+/** Public avatar URL (readable by <img>, without auth). */
+export function avatarUrl(): string {
+  if (!PROFILE.avatar || !PROFILE.user_id) return "";
+  return "/api/avatar/" + encodeURIComponent(PROFILE.user_id);
 }
 
 function paintProfile(): void {
@@ -155,8 +163,9 @@ function paintProfile(): void {
   const full = (PROFILE.first_name + " " + PROFILE.last_name).trim();
   if (nm) nm.textContent = full || EMAIL || "";
   if (img) {
-    if (PROFILE.avatar) {
-      img.src = "/api/avatar/me";
+    const url = avatarUrl();
+    if (url) {
+      img.src = url;
       img.style.display = "";
     } else {
       img.removeAttribute("src");

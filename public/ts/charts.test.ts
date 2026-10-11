@@ -26,6 +26,36 @@ check(
 check("empty series", chartSVG("e", [{ values: [], times: [], color: "#fff", label: "x" }], { windowSec: 60 }));
 check("single point", chartSVG("f", [{ values: [7], times: [9], color: "#fff", label: "x" }], { windowSec: 60 }));
 
+// Clean rewrite: import from charts.js (niceMax exported).
+import { niceMax } from "./charts.js";
+const eqN = (got: unknown, want: unknown, label: string) => {
+  const a = JSON.stringify(got);
+  const b = JSON.stringify(want);
+  console.log(((a === b ? "ok  - " : "FAIL- ") + label));
+  if (a !== b) fails++;
+};
+eqN(niceMax(0), 1, "niceMax(0) → 1");
+eqN(niceMax(37.2), 50, "niceMax(37.2) → 50");
+eqN(niceMax(100), 100, "niceMax(100) → 100");
+eqN(niceMax(4096), 5000, "niceMax(4096) → 5000");
+eqN(niceMax(NaN), 1, "niceMax(NaN) → 1");
+
+const withLine = chartSVG(
+  "g",
+  [{ values: [10, 20, 30], times: [1, 2, 3], color: "#fff", label: "x" }],
+  { windowSec: 60, lines: [{ v: 80, color: "#fff", label: "threshold" }] }
+);
+const checkOk = (label: string, cond: boolean) => {
+  console.log((cond ? "ok  - " : "FAIL- ") + label);
+  if (!cond) fails++;
+};
+checkOk("threshold outside data included (nice max 80+)", withLine.includes("threshold"));
+const titled = chartSVG("h", [{ values: [1, 2], times: [1, 2], color: "#fff", label: "cpu" }], { windowSec: 60 });
+checkOk("accessibility title present", titled.includes("<title>cpu:"));
+const ratio = chartSVG("i", [{ values: [1, 2], times: [1, 2], color: "#fff", label: "x" }], { windowSec: 60 });
+checkOk("no distortion (meet, not none)", ratio.includes('preserveAspectRatio="xMidYMid meet"'));
+checkOk("usable fr labels", chartSVG("j", [{ values: [1, 2], times: [1, 2], color: "#fff", label: "x" }], { windowSec: 60, nowLabel: "now" }).includes("now"));
+
 if (fails) {
   throw new Error(fails + " failure(s)");
 }

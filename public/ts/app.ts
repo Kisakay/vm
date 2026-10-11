@@ -2,7 +2,7 @@ import { $ } from "./utils.js";
 import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv, HVS, HV } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
-import { showFatal } from "./ui.js";
+import { showFatal, hideSplash } from "./ui.js";
 import { initTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
@@ -114,13 +114,14 @@ async function bootInner(): Promise<void> {
     } catch {
       /* backend unreachable: the login will show the error */
     }
+    hideSplash(); // login (ou onboarding) visible, plus d'overlay
     return;
   }
   try {
-    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" | "user"; email?: string | null; first_name?: string; last_name?: string; avatar?: string };
+    const v = (await api("/api/auth/verify")) as { role?: "admin" | "reader" | "user"; email?: string | null; first_name?: string; last_name?: string; avatar?: string; user_id?: string | null };
     setRole(v.role || "admin");
     setEmail(v.email ?? null);
-    setProfile({ first_name: v.first_name ?? "", last_name: v.last_name ?? "", avatar: v.avatar ?? "" });
+    setProfile({ first_name: v.first_name ?? "", last_name: v.last_name ?? "", avatar: v.avatar ?? "", user_id: v.user_id ?? "" });
     try {
       const hj = (await api("/api/hypervisors")) as { hypervisors: import("./types.js").Hypervisor[] };
       loadPersistedHv();
@@ -140,6 +141,7 @@ async function bootInner(): Promise<void> {
   } catch {
     sessionStorage.removeItem("vm_key");
     setSession(null);
+    hideSplash(); // stay on the login, without overlay
   }
 }
 

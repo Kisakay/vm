@@ -32,4 +32,16 @@ input[type=checkbox].chk{width:16px;height:16px;accent-color:var(--primary);curs
 .badge{display:inline-flex;align-items:center;gap:6px;border-radius:6px;border:1px solid var(--border);
   padding:2px 10px;font-size:12px;font-weight:600;color:var(--mut);background:transparent}
 .badge-ok{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-txt)}
+/* Loading screen: full-screen overlay (static HTML, visible before the JS). */
+.splash{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--bg);transition:opacity .3s ease}
+.splash.hide{opacity:0;pointer-events:none}
+.splash .logo{width:52px;height:52px;border-radius:14px;background:var(--hover);border:1px solid var(--border);display:grid;place-items:center}
+.splash .logo .ic{width:26px;height:26px;color:var(--txt)}
+.splash h1{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
+.splash p{margin:0;font-size:13px;color:var(--mut)}
+/* Beating green heart (loader). Respects prefers-reduced-motion. */
+.heartbeat{color:var(--ok-txt);transform-origin:center;animation:heartbeat 1.25s ease-in-out infinite}
+.heartbeat svg{width:34px;height:34px;fill:currentColor}
+@keyframes heartbeat{0%,100%{transform:scale(1)}14%{transform:scale(1.28)}28%{transform:scale(1)}42%{transform:scale(1.22)}56%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.heartbeat{animation:none}}
 .kbd{font-family:ui-monospace,monospace;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--mut);background:var(--hover)}

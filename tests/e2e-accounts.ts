@@ -64,6 +64,7 @@ const S = login.session;
 ok((await J("PUT", "/api/auth/profile", { first_name: "", last_name: "X" }, S)).ok !== true, "empty profile rejected");
 ok((await J("PUT", "/api/auth/profile", { first_name: "Ada", last_name: "Lovelace" }, S)).ok === true, "profile updated");
 ok((await J("GET", "/api/auth/verify", undefined, S)).last_name === "Lovelace", "verify returns the profile");
+ok((await J("GET", "/api/auth/verify", undefined, S)).user_id?.length === 16, "verify returns user_id");
 
 // ---- Avatar ----
 const badAv = new FormData();
@@ -75,7 +76,11 @@ const goodAv = new FormData();
 goodAv.append("avatar", new File([png as unknown as BlobPart], "a.png", { type: "image/png" }));
 const goodR = await (await fetch(API + "/api/auth/avatar", { method: "POST", headers: { Authorization: "Bearer " + S }, body: goodAv })).json() as any;
 ok(goodR.ok === true, "png avatar accepted");
+const avId = (await J("GET", "/api/auth/verify", undefined, S)).user_id;
 ok((await fetch(API + "/api/avatar/me", { headers: { Authorization: "Bearer " + S } })).status === 200, "GET avatar/me 200");
+ok(avId && (await fetch(API + "/api/avatar/" + avId)).status === 200, "GET public avatar by id (img without auth)");
+ok((await fetch(API + "/api/avatar/zzz")).status === 401, "GET avatar without auth rejected");
+ok((await fetch(API + "/api/avatar/0000000000000000", { headers: { Authorization: "Bearer " + S } })).status === 404, "GET avatar unknown id 404");
 ok((await J("DELETE", "/api/auth/avatar", undefined, S)).ok === true, "avatar deleted");
 ok((await fetch(API + "/api/avatar/me", { headers: { Authorization: "Bearer " + S } })).status === 404, "avatar 404 after deletion");
 
@@ -141,6 +146,10 @@ ok(hvsOff.hypervisors?.some((h: any) => h.id === HID && h.active === 0), "inacti
 ok(hvsOff.hypervisors?.some((h: any) => h.id === "legacy"), "fallback: legacy still served");
 ok((await J("POST", "/api/hypervisors/reload")).ok === true, "reload with inactive");
 ok((await J("PUT", `/api/hypervisors/${HID}`, { active: true })).ok === true, "toggle on");
+// Regression: the "legacy" id (non-hex) must match the :id routes (404 "unknown route" otherwise).
+ok((await J("PUT", "/api/hypervisors/legacy", { active: true })).ok === true, "toggle on legacy (id non-hex)");
+const hvsLeg = await J("GET", "/api/hypervisors");
+ok(hvsLeg.hypervisors?.find((h: any) => h.id === "legacy")?.active === 1, "legacy active listed");
 ok((await J("PUT", `/api/hypervisors/${HID}`, { name: "hv2b", uri: "qemu+ssh://root@fakehv/system", ssh: "root@fakehv", pool: "default" })).ok === true, "node rename");
 ok((await J("POST", "/api/hypervisors/reload")).ok === true, "reload HV");
 writeFileSync(`${STATE}/vms`, "somevm\n");

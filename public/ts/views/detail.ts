@@ -860,7 +860,7 @@ function paintCharts(): void {
     cpuG.innerHTML = chartSVG("cpu", [S(D.h.cpu, "#6ee7b7", "CPU")], {
       max: 100,
       fmt: (v) => v.toFixed(0) + " %",
-      windowSec: D.winSec,
+      windowSec: D.winSec, nowLabel: t("chart_now"),
       lines: [{ v: 80, color: "#fcd34d", label: "80 %" }],
     });
   if (memV) memV.innerHTML = Math.round(lastVal(D.h.mem)) + " <small>/ " + D.memMax + " " + memU().m + "</small>";
@@ -868,7 +868,7 @@ function paintCharts(): void {
     memG.innerHTML = chartSVG(
       "mem",
       [S(D.h.mem, "#7dd3fc", "RAM")],
-      { max: D.memMax, fmt: (v) => Math.round(v) + " M", windowSec: D.winSec, lines: [{ v: D.memMax, color: "#7dd3fc", label: "max" }] }
+      { max: D.memMax, fmt: (v) => Math.round(v) + " M", windowSec: D.winSec, nowLabel: t("chart_now"), lines: [{ v: D.memMax, color: "#7dd3fc", label: "max" }] }
     );
   const rxK = lastVal(D.h.rx);
   const txK = lastVal(D.h.tx);
@@ -877,7 +877,7 @@ function paintCharts(): void {
     netG.innerHTML = chartSVG(
       "net",
       [S(D.h.rx, "#6ee7b7", "rx"), S(D.h.tx, "#7dd3fc", "tx")],
-      { fmt: (v) => fmtRate(v, true), windowSec: D.winSec }
+      { fmt: (v) => fmtRate(v, true), windowSec: D.winSec, nowLabel: t("chart_now") }
     );
   setTxt("#d-rx-v", fmtRate(rxK, true));
   setTxt("#d-tx-v", fmtRate(txK, true));
@@ -888,7 +888,7 @@ function paintCharts(): void {
     diskG.innerHTML = chartSVG(
       "disk",
       [S(D.h.rd, "#6ee7b7", t("d_read")), S(D.h.wr, "#7dd3fc", t("d_write"))],
-      { fmt: (v) => fmtRate(v, false), windowSec: D.winSec }
+      { fmt: (v) => fmtRate(v, false), windowSec: D.winSec, nowLabel: t("chart_now") }
     );
   setTxt("#d-rd-v", fmtRate(rdK, false));
   setTxt("#d-wr-v", fmtRate(wrK, false));

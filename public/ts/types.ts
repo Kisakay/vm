@@ -147,6 +147,7 @@ export interface Profile {
   first_name: string;
   last_name: string;
   avatar: string;
+  user_id: string;
 }
 
 export interface PoolInfo {
