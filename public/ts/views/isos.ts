@@ -277,6 +277,21 @@ async function startFetch(i: number): Promise<void> {
 
 let dlPoll: number | null = null;
 
+/** Downloads finished OK not yet notified. The Set is persisted at the
+ * module level: poll objects are re-created on each JSON response,
+ * so a flag set on them does not survive the next poll ("Done" spam
+ * every 2 s as long as the view is open). */
+export function freshDownloads(list: IsoDownload[], notified: Set<string>): IsoDownload[] {
+  for (const id of [...notified]) {
+    if (!list.some((d) => d.id === id)) notified.delete(id);
+  }
+  const fresh = list.filter((d) => d.done && d.ok && !notified.has(d.id));
+  fresh.forEach((d) => notified.add(d.id));
+  return fresh;
+}
+
+const dlNotified = new Set<string>();
+
 async function pollDownloads(): Promise<void> {
   let list: IsoDownload[] = [];
   try {
@@ -302,9 +317,8 @@ async function pollDownloads(): Promise<void> {
     clearInterval(dlPoll);
     dlPoll = null;
   }
-  const fresh = list.filter((d) => d.done && d.ok && !(d as { seen?: boolean }).seen);
+  const fresh = freshDownloads(list, dlNotified);
   if (fresh.length) {
-    fresh.forEach((d) => ((d as { seen?: boolean }).seen = true));
     toast(t("iso_done"), fresh.map((d) => d.name).join(", "));
     refreshIsosView();
   }
