@@ -1,5 +1,5 @@
 import { ic, esc, input, osIcon } from "../utils.js";
-import { VM_CACHE } from "../store.js";
+import { VM_CACHE, ENV_INFO } from "../store.js";
 import { api, fetchVMs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
 import { t, fmtB, memU, dowShort } from "../i18n/index.js";
@@ -49,6 +49,46 @@ export function isDetailOpen(name: string): boolean {
 
 function vmByName(n: string) {
   return VM_CACHE.find((v) => v.name === n);
+}
+
+/** "SSH access via serial proxy" card (SSH user = display name of the VM).
+ * Hidden if the proxy is not publicly exposed (serialSsh null). */
+function sshCard(name: string): string {
+  const ep = ENV_INFO.serialSsh;
+  if (!ep) return "";
+  const i = ep.lastIndexOf(":");
+  const host = i === -1 ? ep : ep.slice(0, i);
+  const port = i === -1 ? "22" : ep.slice(i + 1);
+  const cmd = "ssh -p " + port + " " + name + "@" + host;
+  return (
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    ic("key-round") +
+    t("d_access") +
+    '</h2><p class="card-d">' +
+    t("d_access_hint") +
+    "</p></div>" +
+    '<div class="card-c"><div style="display:flex;gap:8px;align-items:center">' +
+    '<input id="d-ssh-cmd" class="inp mono" readonly value="' +
+    esc(cmd) +
+    '" style="flex:1;min-width:0">' +
+    '<button class="btn btn-outline btn-sm" id="d-ssh-copy">' +
+    t("d_copy") +
+    "</button></div>" +
+    '<p class="card-d" style="margin-top:8px">' +
+    t("d_access_key") +
+    "</p></div></div>"
+  );
+}
+
+async function copySshCmd(): Promise<void> {
+  const el = document.getElementById("d-ssh-cmd") as HTMLInputElement | null;
+  if (!el) return;
+  try {
+    await navigator.clipboard.writeText(el.value);
+    toast(t("d_copied"));
+  } catch (e) {
+    toast(t("msg_err"), e instanceof Error ? e.message : String(e), false);
+  }
 }
 
 function vmHead(name: string): string {
@@ -252,6 +292,7 @@ function paintDetail(): void {
     "</th></tr>" +
     disks +
     "</table></div></div>" +
+    sshCard(v.name) +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("cpu") +
     t("d_cfg") +
@@ -320,6 +361,7 @@ function paintDetail(): void {
   document.getElementById("sched-add")?.addEventListener("click", addSchedule);
   paintSchedDays();
   document.getElementById("d-xml")?.addEventListener("click", () => downloadXml(v.name));
+  document.getElementById("d-ssh-copy")?.addEventListener("click", () => copySshCmd());
   document.getElementById("d-volink")?.addEventListener("click", () => copyViewLink(v.name));
   document.getElementById("d-mig")?.addEventListener("click", startMigration);
   refreshSnapshots();

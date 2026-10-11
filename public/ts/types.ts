@@ -114,6 +114,8 @@ export interface EnvInfo {
   host: string | null;
   console: boolean;
   totpRequired: boolean;
+  /** Public endpoint of the SSH→serial proxy (host:port), null if not exposed. */
+  serialSsh: string | null;
 }
 
 export interface Hypervisor {

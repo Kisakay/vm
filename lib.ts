@@ -561,6 +561,9 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
     "  - name: " + yamlScalar(o.username) + "\n" +
     (o.sudo ? "    sudo: ALL=(ALL) NOPASSWD:ALL\n" : "") +
     "    shell: /bin/bash\n" +
+    // Account locked by password ("!" = never loggable, SSH-only):
+    // explicit rather than relying on the image default.
+    "    passwd: " + yamlScalar("!") + "\n" +
     "    ssh_authorized_keys:\n" +
     keys + "\n" +
     "ssh_pwauth: false\n" +
@@ -568,10 +571,20 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
     "growpart:\n" +
     "  mode: auto\n" +
     '  devices: ["/"]\n' +
-    // Belt and braces: official images already enable ttyS0, but an
-    // explicit getty guarantees serial login (SSH proxy) from the first boot.
+    // Serial console from boot: grub (menu + kernel) on ttyS0 from the NEXT
+    // boot (update-grub), getty immediately. Without this, the first boot is silent if
+    // the image does not configure serial itself.
+    "write_files:\n" +
+    "  - path: /etc/default/grub.d/99-panel-serial.cfg\n" +
+    "    owner: root:root\n" +
+    "    permissions: \"0644\"\n" +
+    "    content: |\n" +
+    "      GRUB_CMDLINE_LINUX_DEFAULT=\"console=tty1 console=ttyS0,115200\"\n" +
+    "      GRUB_TERMINAL=\"console serial\"\n" +
+    "      GRUB_SERIAL_COMMAND=\"serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1\"\n" +
     "runcmd:\n" +
-    "  - [systemctl, enable, --now, serial-getty@ttyS0.service]\n"
+    "  - [systemctl, enable, --now, serial-getty@ttyS0.service]\n" +
+    "  - [update-grub]\n"
   );
 }
 

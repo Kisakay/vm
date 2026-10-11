@@ -7,7 +7,7 @@ export const HIST_N = 90;
 
 export let VM_CACHE: VM[] = [];
 export let ISO_CACHE: IsoFile[] = [];
-export let ENV_INFO: EnvInfo = { mode: "?", host: null, console: false, totpRequired: false };
+export let ENV_INFO: EnvInfo = { mode: "?", host: null, console: false, totpRequired: false, serialSsh: null };
 export let ROLE: Role = "admin";
 export let SESSION: string | null = null;
 /** Email of the logged-in account ("user" sessions, returned by /api/auth/verify). */

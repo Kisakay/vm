@@ -79,6 +79,7 @@ async function bootInner(): Promise<void> {
       host: string | null;
       console: boolean;
       totpRequired?: boolean;
+      serialSsh?: string | null;
       version?: string;
     };
     // Anti version-mix guard: the shell embeds the served version.
@@ -98,7 +99,7 @@ async function bootInner(): Promise<void> {
       );
       return;
     }
-    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired };
+    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired, serialSsh: h.serialSsh || null };
     setEnvInfo(env);
     const lang = document.documentElement.lang === "en" ? "en" : "fr";
     $("env-text").textContent = h.mode === "remote" ? (lang === "fr" ? "remote · " + h.host : "remote · " + h.host) : "local";

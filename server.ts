@@ -76,10 +76,14 @@ const USERS_DB = process.env.USERS_DB_FILE ?? "./data/users.db";
 // SSH -> serial proxy: built-in fake sshd (ssh2). 0/empty = disabled.
 //   SERIAL_SSH_PORT=2222 SERIAL_SSH_HOST=127.0.0.1
 //   SERIAL_SSH_HOST_KEY_FILE=/var/lib/vm-manager/ssh/serial_host_ed25519
+//   SERIAL_SSH_PUBLIC=hg-proxy.soren.com:2222 (empty = no SSH help in the panel)
 // Auth = public key of an active panel account assigned to the VM (SSH user = VM name).
 const SERIAL_SSH_PORT = Number(process.env.SERIAL_SSH_PORT ?? 0);
 const SERIAL_SSH_HOST = process.env.SERIAL_SSH_HOST ?? "127.0.0.1";
 const SERIAL_SSH_HOST_KEY_FILE = process.env.SERIAL_SSH_HOST_KEY_FILE ?? "";
+// Public endpoint of the proxy (as exposed on the WAN, e.g. hg-proxy.soren.com:2222):
+// shown in the panel (empty = proxy not exposed, no SSH help).
+const SERIAL_SSH_PUBLIC = (process.env.SERIAL_SSH_PUBLIC ?? "").trim();
 // Public URL of the app (invitation/reset links in emails).
 const APP_URL = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
 // Outgoing SMTP (invitation + password reset). Empty = mails disabled (the admin copies the URL).
@@ -3616,7 +3620,7 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
       return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
     if (p === "/health") {
-      return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", host: remoteHost(defaultHv()), hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON });
+      return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", host: remoteHost(defaultHv()), hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON, serialSsh: SERIAL_SSH_PORT > 0 && SERIAL_SSH_PUBLIC ? SERIAL_SSH_PUBLIC : null });
     }
 
     // Static noVNC files (vnc.html + core/vendor/app): public, no secret.

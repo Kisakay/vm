@@ -123,6 +123,8 @@ ok(mkLines.includes("-volid") && mkLines[mkLines.indexOf("-volid") + 1] === "cid
 const ud = readFileSync(`${STATE}/user-data`, "utf8");
 ok(ud.includes('hostname: "web-prod"') && ud.includes('- name: "soren"'), "user-data hostname + user");
 ok(ud.includes(KEY1) && ud.includes("ssh_pwauth: false"), "user-data key intact + SSH-only");
+ok(ud.includes('passwd: "!"'), "user-data password locked");
+ok(ud.includes("99-panel-serial.cfg") && ud.includes("[update-grub]"), "user-data serial grub + update-grub");
 ok(!ud.includes("password"), "user-data without password");
 ok(ud.includes("serial-getty@ttyS0"), "user-data serial getty (SSH proxy)");
 const md = readFileSync(`${STATE}/meta-data`, "utf8");
