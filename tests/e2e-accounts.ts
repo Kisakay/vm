@@ -95,6 +95,13 @@ ok(other?.id?.length === 16, "sessions: 2nd listed with id");
 ok((await J("DELETE", `/api/auth/sessions/${other.id}`, undefined, S)).ok === true, "other session revoked");
 ok((await J("GET", "/api/auth/verify", undefined, S2)).ok !== true, "revoked session → 401");
 ok((await J("DELETE", "/api/auth/sessions/" + ((await J("GET", "/api/auth/sessions", undefined, S)).sessions as any[])[0].id, undefined, S)).ok !== true, "current session not revocable (400)");
+// ---- Sessions: rename ----
+const rn1: any = await J("PUT", `/api/auth/sessions/${(await J("GET", "/api/auth/sessions", undefined, S)).sessions[0].id}`, { label: "MacBook living room" }, S);
+ok(rn1.ok === true && rn1.label === "MacBook living room", "rename session");
+const rnList: any = await J("GET", "/api/auth/sessions", undefined, S);
+ok(rnList.sessions?.[0]?.label === "MacBook living room", "label read back in list");
+ok((await J("PUT", `/api/auth/sessions/${rnList.sessions[0].id}`, { label: "x".repeat(70) }, S)).label?.length === 64, "long label truncated to 64");
+ok((await J("PUT", "/api/auth/sessions/ffffffffffffffff", { label: "nope" }, S)).ok !== true, "rename unknown session → 404");
 // ---- Sessions: client (browser/OS/device/language from the headers) ----
 const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const lgChrome: any = await (

@@ -615,6 +615,7 @@ interface SessUI {
   ip: string;
   expires: number;
   client?: { browser: string; os: string; device: string; lang: string };
+  label?: string;
 }
 
 /** Lucide icon depending on the session device (see parseClient). */
@@ -626,10 +627,10 @@ function deviceIcon(device: string): string {
   return "monitor";
 }
 
-/** Readable client line (browser · OS · language), never empty. */
-function clientLabel(c: SessUI["client"]): string {
+/** Readable session title (browser · OS), never empty. */
+function sessTitle(c: SessUI["client"]): string {
   if (!c) return t("sess_unknown");
-  const parts = [c.browser, c.os, c.lang].filter((p) => p && p !== "?");
+  const parts = [c.browser, c.os].filter((p) => p && p !== "?");
   return parts.length ? parts.join(" · ") : t("sess_unknown");
 }
 
@@ -651,16 +652,41 @@ async function paintSessions(): Promise<void> {
           (s) =>
             '<div class="setrow"><span style="display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:9px;background:var(--hover2);color:var(--mut);font-size:16px">' +
             ic(deviceIcon(s.client?.device ?? "unknown")) +
-            '</span><div class="grow"><b class="mono">' +
+            '</span><div class="grow" style="min-width:0"><b data-sesstitle="' +
             esc(s.id) +
+            '">' +
+            esc(s.label || sessTitle(s.client)) +
             (s.current ? ' <span class="badge badge-ok">' + t("acct_sess_current") + "</span>" : "") +
-            '</b><p class="mono">' +
+            '</b><div data-sessedit="' +
+            esc(s.id) +
+            '" style="display:none;gap:6px;margin-top:6px"><input class="inp mono" maxlength="64" value="' +
+            esc(s.label || "") +
+            '" placeholder="' +
+            esc(sessTitle(s.client)) +
+            '" style="flex:1;min-width:0;height:32px;font-size:13px">' +
+            '<button class="btn btn-default btn-sm" data-sesssave="' +
+            esc(s.id) +
+            '">' +
+            ic("check") +
+            '</button><button class="btn btn-ghost btn-sm" data-sesscancel="' +
+            esc(s.id) +
+            '">✕</button></div><p class="mono" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' +
+            esc(s.id + " · " + s.ip) +
+            '">#' +
+            esc(s.id.slice(0, 8)) +
+            " · " +
             esc(s.ip) +
             " · " +
             esc(new Date(s.createdAt || 0).toLocaleString()) +
-            '</p><p style="margin:2px 0 0;font-size:12px;color:var(--mut)">' +
-            esc(clientLabel(s.client)) +
+            (s.client?.lang && s.client.lang !== "?" ? " · " + esc(s.client.lang) : "") +
             "</p></div>" +
+            '<button class="btn btn-ghost btn-sm" data-sessrename="' +
+            esc(s.id) +
+            '" title="' +
+            t("acct_sess_rename") +
+            '">' +
+            ic("pencil") +
+            "</button>" +
             (s.current
               ? ""
               : '<button class="btn btn-ghost btn-sm" data-sessdel="' +
@@ -674,6 +700,36 @@ async function paintSessions(): Promise<void> {
         )
         .join("")
     : '<p class="card-d">' + t("acct_sess_none") + "</p>";
+  box.querySelectorAll("[data-sessrename]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = b.getAttribute("data-sessrename") || "";
+      box.querySelectorAll("[data-sessedit]").forEach((e) => {
+        (e as HTMLElement).style.display = e.getAttribute("data-sessedit") === id ? "flex" : "none";
+      });
+      const inp = box.querySelector('[data-sessedit="' + id + '"] input') as HTMLInputElement | null;
+      inp?.focus();
+      inp?.select();
+    })
+  );
+  box.querySelectorAll("[data-sesscancel]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const ed = box.querySelector('[data-sessedit="' + (b.getAttribute("data-sesscancel") || "") + '"]') as HTMLElement | null;
+      if (ed) ed.style.display = "none";
+    })
+  );
+  box.querySelectorAll("[data-sesssave]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = b.getAttribute("data-sesssave") || "";
+      const inp = box.querySelector('[data-sessedit="' + id + '"] input') as HTMLInputElement | null;
+      try {
+        await api("/api/auth/sessions/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify({ label: inp?.value ?? "" }) });
+        toast(t("acct_sess_renamed"));
+        paintSessions();
+      } catch (e) {
+        toast(t("acct_sess_fail"), e instanceof Error ? e.message : String(e), false);
+      }
+    })
+  );
   box.querySelectorAll("[data-sessdel]").forEach((b) =>
     b.addEventListener("click", async () => {
       try {

@@ -407,6 +407,8 @@ export const en: Dict = {
   acct_sessions_d: "Devices signed in to this account.",
   acct_sess_cur: "this one",
   acct_sess_revoke: "Revoke",
+  acct_sess_rename: "Rename",
+  acct_sess_renamed: "Session renamed",
   acct_sess_revoke_all: "Revoke all others",
   acct_sess_revoked: "Session revoked",
   acct_sess_fail: "Operation failed",

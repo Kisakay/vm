@@ -445,7 +445,7 @@ function roleOf(bearer: string | null): Role | null {
 // (unpollable otherwise). Revoked at logout, purged when expired.
 // "user" sessions carry userId + email (mail+password accounts).
 const SESSION_TTL_MS = 12 * 3600 * 1000;
-const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string; client: ClientInfo }>();
+const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string; client: ClientInfo; label?: string }>();
 
 /** Revokes an account's sessions (returns the count). Role change/reset/deletion. */
 function revokeUserSessions(userId: string, exceptToken?: string | null): number {
@@ -2526,7 +2526,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         if (p === "/api/auth/sessions" && req.method === "GET") {
           if (!me?.userId) return bad("user session required", 403);
           const cur = bearerOf(req);
-          const list: Array<{ id: string; current: boolean; createdAt: number; ip: string; expires: number; client: ClientInfo }> = [];
+          const list: Array<{ id: string; current: boolean; createdAt: number; ip: string; expires: number; client: ClientInfo; label: string }> = [];
           for (const [tok, s] of sessions) {
             if (s.userId !== me.userId) continue;
             if (s.expires < Date.now()) continue;
@@ -2537,6 +2537,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               ip: (s as any).ip ?? "?",
               expires: s.expires,
               client: (s as any).client ?? { browser: "?", os: "?", device: "unknown", lang: "?" },
+              label: typeof (s as any).label === "string" ? (s as any).label : "",
             });
           }
           return Response.json({ ok: true, sessions: list });
@@ -2566,6 +2567,20 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               sessions.delete(tok);
               audit("user-sessions", me.email ?? me.userId, `session revoked (${sm[1]})`, req);
               return Response.json({ ok: true });
+            }
+            return bad("session not found", 404);
+          }
+          if (sm && req.method === "PUT") {
+            if (!me?.userId) return bad("user session required", 403);
+            const b = (await req.json().catch(() => ({}))) as any;
+            const label = String(b.label ?? "").trim().slice(0, 64);
+            if ([...label].some((c) => c < " " && c !== "\t")) return bad("invalid label", 400);
+            for (const [tok, s] of sessions) {
+              if (s.userId !== me.userId) continue;
+              if (createHash("sha256").update(tok).digest("hex").slice(0, 16) !== sm[1]) continue;
+              (s as any).label = label;
+              audit("user-sessions", me.email ?? me.userId, `session renamed (${sm[1]})`, req);
+              return Response.json({ ok: true, label });
             }
             return bad("session not found", 404);
           }
