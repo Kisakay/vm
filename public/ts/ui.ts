@@ -74,6 +74,23 @@ export function skelCards(n = 3): string {
   return s;
 }
 
+/** Skeleton rows (lists: networks, audit, snapshots…): never raw text. */
+export function skelRows(n = 3, h = 44): string {
+  let s = "";
+  for (let i = 0; i < n; i++) s += '<div class="skel" style="height:' + h + 'px"></div>';
+  return '<div style="display:grid;gap:10px" aria-hidden="true">' + s + "</div>";
+}
+
+/** Skeleton page (whole views: users, nodes): title + rows. */
+export function skelPage(): string {
+  return (
+    '<div class="card" aria-hidden="true"><div class="card-c" style="display:grid;gap:10px">' +
+    '<div class="skel" style="height:22px;width:38%"></div>' +
+    skelRows(3) +
+    "</div></div>"
+  );
+}
+
 export function statCard(icon: string, val: string, lbl: string, up: boolean): string {
   return (
     '<div class="card stat"><svg class="ic' +

@@ -1,13 +1,13 @@
 import { ic, esc } from "../utils.js";
 import { api, fetchVMs } from "../api.js";
-import { view, toast } from "../ui.js";
+import { view, toast, skelPage } from "../ui.js";
 import { t } from "../i18n/index.js";
 import { VM_CACHE } from "../store.js";
 import type { UserAccount } from "../types.js";
 
 /** User accounts (admin): creation, profiles, roles, invitation, VM assignment + quotas. */
 export async function vUsers(): Promise<void> {
-  view('<div class="card empty">' + t("msg_load") + "</div>");
+  view(skelPage());
   try {
     const j = (await api("/api/users")) as { users: UserAccount[] };
     await fetchVMs();

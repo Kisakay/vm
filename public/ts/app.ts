@@ -1,5 +1,4 @@
-import { $ } from "./utils.js";
-import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv, HVS, HV } from "./store.js";
+import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal, hideSplash } from "./ui.js";
@@ -102,9 +101,6 @@ async function bootInner(): Promise<void> {
     }
     const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired, serialSsh: h.serialSsh || null };
     setEnvInfo(env);
-    const lang = document.documentElement.lang === "en" ? "en" : "fr";
-    $("env-text").textContent = h.mode === "remote" ? (lang === "fr" ? "remote · " + h.host : "remote · " + h.host) : "local";
-    $("env-ic").innerHTML = '<svg class="ic"><use href="#i-' + (h.mode === "remote" ? "globe" : "laptop") + '"/></svg>';
   } catch {
     /* backend unreachable: the login will show the error */
   }
@@ -129,13 +125,6 @@ async function bootInner(): Promise<void> {
       loadPersistedHv();
       // Selector = active nodes only (inactive ones remain manageable on the Nodes page).
       setHVs((hj.hypervisors || []).filter((h) => h.active !== 0));
-      if (HVS.length > 1) {
-        const cur = HVS.find((h) => h.name === HV) ?? HVS[0];
-        const lang = document.documentElement.lang === "en" ? "en" : "fr";
-        const host = cur.host ? " · " + cur.host : "";
-        $("env-text").textContent = cur.name + host + (lang === "fr" ? " (remote)" : " (remote)");
-        $("env-ic").innerHTML = '<svg class="ic"><use href="#i-globe"/></svg>';
-      }
     } catch {
       /* backend without multi-hv: single selection */
     }

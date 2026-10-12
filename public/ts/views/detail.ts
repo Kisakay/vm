@@ -1,7 +1,7 @@
 import { ic, esc, input, osIcon } from "../utils.js";
 import { VM_CACHE, ENV_INFO } from "../store.js";
 import { api, fetchVMs } from "../api.js";
-import { view, toast, logA } from "../ui.js";
+import { view, toast, logA, skelRows } from "../ui.js";
 import { t, fmtB, memU, dowShort } from "../i18n/index.js";
 import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
@@ -232,9 +232,9 @@ function paintDetail(): void {
     ic("camera") +
     t("d_snap_create") +
     "</button></div>" +
-    '<div id="snap-list"><p class="card-d">' +
-    t("msg_load") +
-    "</p></div></div></div>" +
+    '<div id="snap-list">' +
+    skelRows(2, 36) +
+    "</div></div></div>" +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("database") +
     t("bk_title") +
@@ -246,9 +246,9 @@ function paintDetail(): void {
     ic("database") +
     t("bk_create") +
     "</button></div>" +
-    '<div id="bk-list"><p class="card-d">' +
-    t("msg_load") +
-    "</p></div></div></div>" +
+    '<div id="bk-list">' +
+    skelRows(2, 36) +
+    "</div></div></div>" +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("calendar-clock") +
     t("sched_title") +

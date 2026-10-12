@@ -1,7 +1,7 @@
 import { ic, esc } from "../utils.js";
 import { VM_CACHE, ISO_CACHE, ENV_INFO, ROLE } from "../store.js";
 import { api, fetchVMs, fetchISOs } from "../api.js";
-import { view, skelCards, statCard, kv, toast } from "../ui.js";
+import { view, skelCards, skelRows, statCard, kv, toast } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
 import { startListTimer, startHostTimer } from "../timers.js";
@@ -18,9 +18,9 @@ export async function vDashboard(): Promise<void> {
       ' <span style="color:var(--faint);font-weight:400;font-size:12px">· ' +
       t("hv_live") +
       "</span></h2></div>" +
-      '<div class="card-c" id="d-host"><p class="card-d">' +
-      t("msg_load") +
-      "</p></div></div>" +
+      '<div class="card-c" id="d-host">' +
+      skelRows(3, 24) +
+      "</div></div>" +
       '<div class="cols2"><div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("activity") +
       t("act_title") +

@@ -1,6 +1,6 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
-import { view, toast } from "../ui.js";
+import { view, toast, skelPage, skelRows } from "../ui.js";
 import { t } from "../i18n/index.js";
 import type { Hypervisor } from "../types.js";
 
@@ -14,7 +14,7 @@ interface HvTest {
 
 /** Hypervisor nodes (admin): add, test, trust, activate, delete. */
 export async function vHypervisors(): Promise<void> {
-  view('<div class="card empty">' + t("msg_load") + "</div>");
+  view(skelPage());
   try {
     const j = (await api("/api/hypervisors")) as { hypervisors: Hypervisor[] };
     paintHvs(j.hypervisors || []);
@@ -57,7 +57,9 @@ function paintHvs(list: Hypervisor[]): void {
           (h) =>
             "<tr" +
             (h.active === 0 ? ' style="opacity:.55"' : "") +
-            '><td class="mono"><b>' +
+            '><td class="mono"><span class="node-heart' +
+            (h.active === 0 ? " off" : "") +
+            '" aria-hidden="true"><svg><use href="#i-heart"/></svg></span><b>' +
             esc(h.name) +
             "</b></td><td>" +
             '<div class="mono" style="font-size:12px">' +
@@ -170,7 +172,7 @@ function bindHvs(list: Hypervisor[]): void {
       const row = document.getElementById("hvtest-" + name);
       const box = document.getElementById("hvtest-box-" + name);
       if (row) row.style.display = "";
-      if (box) box.innerHTML = '<p class="card-d">' + t("msg_load") + "</p>";
+      if (box) box.innerHTML = skelRows(2, 40);
       try {
         const j = (await api("/api/hypervisors/" + encodeURIComponent(id) + "/test", { method: "POST" })) as { test: HvTest };
         const tst = j.test;

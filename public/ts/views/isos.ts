@@ -2,7 +2,7 @@ import { ic, esc } from "../utils.js";
 import { ISO_CACHE } from "../store.js";
 import { getBearer } from "../store.js";
 import { api, fetchISOs } from "../api.js";
-import { view, toast, logA } from "../ui.js";
+import { view, toast, logA, skelCards } from "../ui.js";
 import { t, fmtB } from "../i18n/index.js";
 import { go } from "../nav.js";
 import type { IsoDownload } from "../types.js";
@@ -103,7 +103,7 @@ export async function vIsos(): Promise<void> {
       t("iso_rescan") +
       "</button></div>" +
       '<div class="grid" id="iso-list" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' +
-      t("msg_load") +
+      skelCards(3) +
       "</div>"
   );
   const dz = document.getElementById("drop");

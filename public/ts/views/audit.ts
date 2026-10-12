@@ -1,6 +1,6 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
-import { view } from "../ui.js";
+import { view, skelRows } from "../ui.js";
 import { t } from "../i18n/index.js";
 import type { AuditEntry } from "../types.js";
 
@@ -26,7 +26,7 @@ export async function vAudit(): Promise<void> {
       t("msg_refresh") +
       "</button></div>" +
       '<div id="audit-list">' +
-      t("msg_load") +
+      skelRows(4, 34) +
       "</div></div></div>"
   );
   document.getElementById("audit-limit")?.addEventListener("change", (e) => {

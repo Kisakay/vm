@@ -39,11 +39,16 @@ input[type=checkbox].chk{width:16px;height:16px;accent-color:var(--accent);curso
 .splash .logo .ic{width:26px;height:26px;color:var(--txt)}
 .splash h1{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
 .splash p{margin:0;font-size:13px;color:var(--mut)}
-/* Beating green heart (loader). Respects prefers-reduced-motion. */
-.heartbeat{color:var(--ok-txt);transform-origin:center;animation:heartbeat 1.25s ease-in-out infinite}
-.heartbeat svg{width:34px;height:34px;fill:currentColor}
+.splash-bar{width:180px;height:3px;border-radius:999px;background:var(--hover2);overflow:hidden}
+.splash-bar i{display:block;height:100%;width:40%;border-radius:inherit;background:var(--accent);animation:loadslide 1.2s ease-in-out infinite}
+@keyframes loadslide{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+@media (prefers-reduced-motion:reduce){.splash-bar i{animation:none;width:100%}}
+/* Small beating green heart (active nodes, Pelican style). */
+.node-heart{display:inline-flex;vertical-align:-3px;margin-right:7px;color:var(--ok-txt);transform-origin:center;animation:heartbeat 1.6s ease-in-out infinite}
+.node-heart svg{width:14px;height:14px;fill:currentColor}
+.node-heart.off{color:var(--faint);animation:none}
 @keyframes heartbeat{0%,100%{transform:scale(1)}14%{transform:scale(1.28)}28%{transform:scale(1)}42%{transform:scale(1.22)}56%{transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){.heartbeat{animation:none}}
+@media (prefers-reduced-motion:reduce){.node-heart{animation:none}}
 .kbd{font-family:ui-monospace,monospace;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--mut);background:var(--hover)}
 /* Chrome autofill: neutralizes the yellow background on all forms
    (mail/password login, API key, TOTP, SMTP/accounts settings, creation…). */

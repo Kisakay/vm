@@ -173,5 +173,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .toast .ic{width:16px;height:16px;margin-top:2px;flex:none} .toast.ok .ic{color:var(--ok-txt)} .toast.err .ic{color:var(--danger-txt)}
 .toast small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-word}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
-.skel{border-radius:8px;background:var(--hover2);animation:pulse 1.4s ease-in-out infinite}
+.skel{border-radius:8px;background:linear-gradient(100deg,var(--hover2) 40%,var(--hover) 52%,var(--hover2) 60%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none;background:var(--hover2)}}
 @keyframes pulse{50%{opacity:.45}}

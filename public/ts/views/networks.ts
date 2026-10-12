@@ -1,6 +1,6 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
-import { view, toast, logA } from "../ui.js";
+import { view, toast, logA, skelRows } from "../ui.js";
 import { t } from "../i18n/index.js";
 import type { VirtNet } from "../types.js";
 
@@ -21,7 +21,7 @@ export async function vNetworks(): Promise<void> {
       t("net_create") +
       "</button></div></div>" +
       '<div class="card-c" id="net-list">' +
-      t("msg_load") +
+      skelRows(2, 52) +
       "</div></div>"
   );
   document.getElementById("net-go")?.addEventListener("click", createNet);
