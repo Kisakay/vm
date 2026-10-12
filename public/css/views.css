@@ -5,6 +5,7 @@
 .stat .ic{width:19px;height:19px;color:var(--faint)} .stat .up{color:var(--ok-txt)}
 .stat b{display:block;font-size:20px;font-weight:650;line-height:1.1} .stat span{font-size:12px;color:var(--mut)}
 .cols2{display:grid;grid-template-columns:1.2fr 1fr;gap:14px}
+.cols2>*{min-width:0}
 @media(max-width:860px){.cols2{grid-template-columns:1fr}}
 .actrow{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--border-soft);font-size:13px}
 .actrow:first-of-type{border-top:0}
@@ -20,7 +21,7 @@
 .toolbar .search{position:relative;flex:1;min-width:170px}
 .toolbar .search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
 .toolbar .search .inp{padding-left:32px}
-.seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;max-width:100%}
 .seg button{border:0;background:none;color:var(--faint);padding:7px 11px;cursor:pointer;display:grid;place-items:center}
 .seg button.on{background:var(--hover2);color:var(--txt)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
@@ -70,7 +71,8 @@ table.tbl tr:hover td{background:var(--hover)}
 .dhead .grow{flex:1;min-width:200px}
 .dhead h2{margin:0;font-size:21px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
 .dhead h2 .ic{color:var(--mut);width:22px;height:22px}
-.charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.charts>*{min-width:0}
 .chart{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px 10px;background:var(--bg2);
   display:flex;flex-direction:column;min-width:0}
 .chart .chead{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}
@@ -82,6 +84,8 @@ table.tbl tr:hover td{background:var(--hover)}
 .legend{display:flex;gap:12px;font-size:11.5px;color:var(--mut)}
 .dotk{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
 .cfg-field{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--border-soft)}
+.cfg-field>*{min-width:0}
+@media(max-width:480px){.cfg-field{grid-template-columns:1fr;gap:6px}.dhead .grow{min-width:0}.seg button{padding:7px 9px;font-size:12.5px}}
 .cfg-field:first-of-type{border-top:0}
 .cfg-field>span{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:8px}
 .cfg-field .inp{height:36px}
@@ -114,6 +118,11 @@ table.tbl tr:hover td{background:var(--hover)}
 .rmitem b{display:block;font-size:13.5px} .rmitem p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
 .setrow{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--border-soft)}
 .setrow:first-of-type{border-top:0} .setrow .grow{flex:1} .setrow b{display:block;font-size:13.5px} .setrow p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
+/* Settings sections: "My space" (user) vs "Administration" (admin). */
+.setsec{display:flex;align-items:center;gap:8px;margin:22px 2px 10px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.setsec:first-child{margin-top:2px}
+.setsec .ic{width:14px;height:14px}
+.setsec .badge{font-size:10px;padding:1px 8px;letter-spacing:.06em}
 #login{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:var(--bg)}
 .login-card{width:400px;max-width:100%;padding:34px 32px 26px;text-align:center}
 .login-card .logo{width:48px;height:48px;border-radius:14px;margin:0 auto 2px} .login-card .logo .ic{width:24px;height:24px}
