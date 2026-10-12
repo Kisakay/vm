@@ -49,7 +49,7 @@ input[type=checkbox].chk{width:16px;height:16px;accent-color:var(--accent);curso
 @keyframes loadslide{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
 @media (prefers-reduced-motion:reduce){.splash-bar i{animation:none;width:100%}}
 /* Small beating green heart (active nodes, Pelican style). */
-.node-heart{display:inline-flex;vertical-align:-3px;margin-right:7px;color:var(--ok-txt);transform-origin:center;animation:heartbeat 1.6s ease-in-out infinite}
+.node-heart{display:inline-flex;vertical-align:-3px;margin-right:7px;color:color-mix(in srgb, #34d399 70%, var(--txt));transform-origin:center;animation:heartbeat 1.6s ease-in-out infinite}
 .node-heart svg{width:14px;height:14px;fill:currentColor}
 .node-heart.off{color:var(--faint);animation:none}
 /* Node state: heart + label (replaces the badge). */
