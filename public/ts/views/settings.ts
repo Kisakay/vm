@@ -61,11 +61,10 @@ export function vSettings(): void {
     "</div></div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("th_bg") +
-    '</b></div><div>' +
+    '</b><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
     '<div class="seg">' +
     BGS.map((b) => '<button type="button" data-bg="' + b.id + '">' + esc(t("th_bg_" + b.id)) + "</button>").join("") +
     "</div>" +
-    '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">' +
     '<div class="colorpick" id="ac-bg-custom">' +
     '<button type="button" class="swatch" data-well title="' +
     esc(t("th_custom")) +
