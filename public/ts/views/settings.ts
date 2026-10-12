@@ -9,11 +9,7 @@ export function vSettings(): void {
   view(
     (NEED_ADMIN ? claimCard() : "") +
     settingsNav() +
-    '<div class="setsec">' +
-    ic("user") +
-    t("sec_user") +
-    "</div>" +
-    '<div class="card" id="set-card-prefs"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" id="set-card-prefs" data-tab="prefs" data-tab="prefs"><div class="card-h"><h2 class="card-t">' +
     ic("settings") +
     t("set_title") +
     "</h2></div><div class=\"card-c\">" +
@@ -59,15 +55,8 @@ export function vSettings(): void {
     "</button></div>" +
     "</div></div>" +
     (EMAIL ? accountCard() : "") +
-    (ROLE === "admin"
-      ? '<div class="setsec">' +
-        ic("shield-check") +
-        t("sec_admin") +
-        ' <span class="badge" style="border-color:var(--danger-bd);color:var(--danger-txt)">admin</span></div>' +
-        smtpCard() +
-        testsCard()
-      : "") +
-    '<div class="card" style="margin-top:14px" id="set-card-about"><div class="card-h"><h2 class="card-t">' +
+    (ROLE === "admin" ? smtpCard() + testsCard() : "") +
+    '<div class="card" style="margin-top:14px" id="set-card-about" data-tab="about" data-tab="about"><div class="card-h"><h2 class="card-t">' +
     ic("server") +
     t("set_about") +
     "</h2></div>" +
@@ -76,11 +65,14 @@ export function vSettings(): void {
     "</p></div></div>"
   );
   document.getElementById("set-theme")?.addEventListener("click", toggleTheme);
-  document.querySelectorAll("[data-scroll]").forEach((b) => {
+  document.querySelectorAll("[data-settab]").forEach((b) => {
     b.addEventListener("click", () => {
-      document.getElementById(b.getAttribute("data-scroll") || "")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      SET_TAB = b.getAttribute("data-settab") || "prefs";
+      paintSetTab();
+      document.getElementById("view")?.scrollTo({ top: 0 });
     });
   });
+  paintSetTab();
   const fr = document.getElementById("lg-fr");
   const en = document.getElementById("lg-en");
   document.getElementById("set-clear")?.addEventListener("click", () => {
@@ -135,7 +127,7 @@ export function vSettings(): void {
 /** "SMTP" card (admin): send test, kept out of the preferences to separate admin/user. */
 function smtpCard(): string {
   return (
-    '<div class="card" style="margin-top:14px" id="set-card-smtp"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-smtp" data-tab="smtp"><div class="card-h"><h2 class="card-t">' +
     ic("send") +
     t("set_smtp") +
     '</h2><p class="card-d">' +
@@ -151,30 +143,41 @@ function smtpCard(): string {
   );
 }
 
-/** Settings sub-navigation (anchors, without touching the #/… router). */
+/** Settings sub-navigation: tabs (only one section visible). */
+let SET_TAB = "prefs";
 function settingsNav(): string {
-  const chips: Array<[string, string]> = [["set-card-prefs", t("set_title")]];
-  if (EMAIL) chips.push(["set-card-profile", t("prof_title")], ["set-card-security", t("sec_security")], ["set-card-ssh", t("acct_ssh")], ["set-card-sess", t("acct_sessions")]);
-  if (ROLE === "admin") chips.push(["set-card-smtp", t("set_smtp")], ["set-card-tests", t("tst_title")]);
-  chips.push(["set-card-about", t("set_about")]);
+  const chips: Array<[string, string]> = [["prefs", t("set_title")]];
+  if (EMAIL) chips.push(["profile", t("prof_title")], ["security", t("sec_security")], ["ssh", t("acct_ssh")], ["sess", t("acct_sessions")]);
+  if (ROLE === "admin") chips.push(["smtp", t("set_smtp")], ["tests", t("tst_title")]);
+  chips.push(["about", t("set_about")]);
   return (
     '<div class="subnav">' +
-    chips.map(([id, label]) => '<button type="button" data-scroll="' + id + '">' + esc(label) + "</button>").join("") +
+    chips.map(([id, label]) => '<button type="button" data-settab="' + id + '">' + esc(label) + "</button>").join("") +
     "</div>"
   );
+}
+
+/** Shows the current tab (pre-rendered content: instant switch, no loader). */
+function paintSetTab(): void {
+  const chips = [...document.querySelectorAll("[data-settab]")];
+  if (!chips.some((b) => b.getAttribute("data-settab") === SET_TAB)) {
+    SET_TAB = chips[0]?.getAttribute("data-settab") ?? "prefs";
+  }
+  chips.forEach((b) => b.classList.toggle("on", b.getAttribute("data-settab") === SET_TAB));
+  document.querySelectorAll("[data-tab]").forEach((el) => {
+    el.classList.toggle("on", el.getAttribute("data-tab") === SET_TAB);
+  });
 }
 
 /** "24/7 test health" card (admin): last run of the vm-tests timer. */
 function testsCard(): string {
   return (
-    '<div class="card" style="margin-top:14px" id="set-card-tests"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-tests" data-tab="tests"><div class="card-h"><h2 class="card-t">' +
     ic("activity") +
     t("tst_title") +
     '</h2></div><div class="card-c"><p class="card-d">' +
     t("tst_d") +
-    '</p><div id="tst-box"><p class="card-d">' +
-    t("msg_load") +
-    "</p></div></div></div>"
+    '</p><div id="tst-box"><div class="skel" style="height:64px"></div></div></div></div>'
   );
 }
 
@@ -284,7 +287,7 @@ function bindClaim(): void {
 /** "My account" card (account sessions): profile, password, TOTP, SSH, sessions. */
 function accountCard(): string {
   return (
-    '<div class="card" style="margin-top:14px" id="set-card-profile"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-profile" data-tab="profile"><div class="card-h"><h2 class="card-t">' +
     ic("user") +
     t("prof_title") +
     '</h2></div><div class="card-c">' +
@@ -318,7 +321,7 @@ function accountCard(): string {
     esc(EMAIL ?? "?") +
     "</span></div>" +
     "</div></div>" +
-    '<div class="card" style="margin-top:14px" id="set-card-security"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-security" data-tab="security"><div class="card-h"><h2 class="card-t">' +
     ic("shield-check") +
     t("sec_security") +
     '</h2></div><div class="card-c">' +
@@ -338,17 +341,15 @@ function accountCard(): string {
     "</button></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("acct_totp") +
-    '</b><p id="ac-totp-state">' +
-    t("msg_load") +
-    "</p>" +
+    '</b><div id="ac-totp-state"><div class="skel" style="height:20px"></div></div>' +
     '<div id="ac-totp-box"></div></div><span id="ac-totp-actions"></span></div>' +
     "</div></div>" +
-    '<div class="card" style="margin-top:14px" id="set-card-ssh"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-ssh" data-tab="ssh"><div class="card-h"><h2 class="card-t">' +
     ic("key-round") +
     t("acct_ssh") +
     '</h2></div><div class="card-c"><p class="card-d">' +
     t("acct_ssh_d") +
-    '</p><div id="ac-ssh-list"></div>' +
+    '</p><div id="ac-ssh-list"><div class="skel" style="height:56px"></div></div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
     '<input id="ac-ssh-key" class="inp mono" style="flex:2;min-width:200px" autocomplete="off" spellcheck="false" placeholder="' +
     t("acct_ssh_add_ph") +
@@ -360,12 +361,12 @@ function accountCard(): string {
     ic("plus") +
     t("acct_ssh_add") +
     "</button></div></div></div>" +
-    '<div class="card" style="margin-top:14px" id="set-card-sess"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-sess" data-tab="sess"><div class="card-h"><h2 class="card-t">' +
     ic("laptop") +
     t("acct_sessions") +
     '</h2></div><div class="card-c"><p class="card-d">' +
     t("acct_sessions_d") +
-    '</p><div id="ac-sess-list"></div>' +
+    '</p><div id="ac-sess-list"><div class="skel" style="height:56px"></div></div>' +
     '<button class="btn btn-outline btn-sm" id="ac-sess-all" style="margin-top:8px">' +
     t("acct_sess_revoke_all") +
     "</button></div></div>"
