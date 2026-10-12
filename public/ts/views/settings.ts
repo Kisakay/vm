@@ -8,11 +8,12 @@ import { toggleTheme } from "../ui-theme.js";
 export function vSettings(): void {
   view(
     (NEED_ADMIN ? claimCard() : "") +
+    settingsNav() +
     '<div class="setsec">' +
     ic("user") +
     t("sec_user") +
     "</div>" +
-    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" id="set-card-prefs"><div class="card-h"><h2 class="card-t">' +
     ic("settings") +
     t("set_title") +
     "</h2></div><div class=\"card-c\">" +
@@ -66,7 +67,7 @@ export function vSettings(): void {
         smtpCard() +
         testsCard()
       : "") +
-    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-about"><div class="card-h"><h2 class="card-t">' +
     ic("server") +
     t("set_about") +
     "</h2></div>" +
@@ -75,6 +76,11 @@ export function vSettings(): void {
     "</p></div></div>"
   );
   document.getElementById("set-theme")?.addEventListener("click", toggleTheme);
+  document.querySelectorAll("[data-scroll]").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.getElementById(b.getAttribute("data-scroll") || "")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
   const fr = document.getElementById("lg-fr");
   const en = document.getElementById("lg-en");
   document.getElementById("set-clear")?.addEventListener("click", () => {
@@ -129,7 +135,7 @@ export function vSettings(): void {
 /** "SMTP" card (admin): send test, kept out of the preferences to separate admin/user. */
 function smtpCard(): string {
   return (
-    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-smtp"><div class="card-h"><h2 class="card-t">' +
     ic("send") +
     t("set_smtp") +
     '</h2><p class="card-d">' +
@@ -145,10 +151,23 @@ function smtpCard(): string {
   );
 }
 
+/** Settings sub-navigation (anchors, without touching the #/… router). */
+function settingsNav(): string {
+  const chips: Array<[string, string]> = [["set-card-prefs", t("set_title")]];
+  if (EMAIL) chips.push(["set-card-profile", t("prof_title")], ["set-card-security", t("sec_security")], ["set-card-ssh", t("acct_ssh")], ["set-card-sess", t("acct_sessions")]);
+  if (ROLE === "admin") chips.push(["set-card-smtp", t("set_smtp")], ["set-card-tests", t("tst_title")]);
+  chips.push(["set-card-about", t("set_about")]);
+  return (
+    '<div class="subnav">' +
+    chips.map(([id, label]) => '<button type="button" data-scroll="' + id + '">' + esc(label) + "</button>").join("") +
+    "</div>"
+  );
+}
+
 /** "24/7 test health" card (admin): last run of the vm-tests timer. */
 function testsCard(): string {
   return (
-    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-tests"><div class="card-h"><h2 class="card-t">' +
     ic("activity") +
     t("tst_title") +
     '</h2></div><div class="card-c"><p class="card-d">' +
@@ -265,9 +284,9 @@ function bindClaim(): void {
 /** "My account" card (account sessions): profile, password, TOTP, SSH, sessions. */
 function accountCard(): string {
   return (
-    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
-    ic("users") +
-    t("acct_title") +
+    '<div class="card" style="margin-top:14px" id="set-card-profile"><div class="card-h"><h2 class="card-t">' +
+    ic("user") +
+    t("prof_title") +
     '</h2></div><div class="card-c">' +
     '<div class="setrow"><div class="grow"><b>' +
     t("prof_title") +
@@ -298,6 +317,11 @@ function accountCard(): string {
     '</b></div><span class="badge mono">' +
     esc(EMAIL ?? "?") +
     "</span></div>" +
+    "</div></div>" +
+    '<div class="card" style="margin-top:14px" id="set-card-security"><div class="card-h"><h2 class="card-t">' +
+    ic("shield-check") +
+    t("sec_security") +
+    '</h2></div><div class="card-c">' +
     '<div class="setrow"><div class="grow"><b>' +
     t("acct_chpw") +
     "</b><p>" +
@@ -319,7 +343,7 @@ function accountCard(): string {
     "</p>" +
     '<div id="ac-totp-box"></div></div><span id="ac-totp-actions"></span></div>' +
     "</div></div>" +
-    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-ssh"><div class="card-h"><h2 class="card-t">' +
     ic("key-round") +
     t("acct_ssh") +
     '</h2></div><div class="card-c"><p class="card-d">' +
@@ -336,7 +360,7 @@ function accountCard(): string {
     ic("plus") +
     t("acct_ssh_add") +
     "</button></div></div></div>" +
-    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-sess"><div class="card-h"><h2 class="card-t">' +
     ic("laptop") +
     t("acct_sessions") +
     '</h2></div><div class="card-c"><p class="card-d">' +
@@ -524,28 +548,34 @@ async function paintSessions(): Promise<void> {
   let list: SessUI[] = [];
   try {
     const j = (await api("/api/auth/sessions")) as { sessions: SessUI[] };
-    list = (j.sessions || []).filter((s) => !s.current);
+    list = j.sessions || [];
   } catch {
     box.innerHTML = '<p class="card-d">' + t("msg_err") + "</p>";
     return;
   }
+  list.sort((a, b) => Number(b.current || false) - Number(a.current || false));
   box.innerHTML = list.length
     ? list
         .map(
           (s) =>
             '<div class="setrow"><div class="grow"><b class="mono">' +
             esc(s.id) +
+            (s.current ? ' <span class="badge badge-ok">' + t("acct_sess_current") + "</span>" : "") +
             '</b><p class="mono">' +
             esc(s.ip) +
             " · " +
             esc(new Date(s.createdAt || 0).toLocaleString()) +
-            '</p></div><button class="btn btn-ghost btn-sm" data-sessdel="' +
-            esc(s.id) +
-            '" title="' +
-            t("acct_sess_revoke") +
-            '">' +
-            ic("ban") +
-            "</button></div>"
+            "</p></div>" +
+            (s.current
+              ? ""
+              : '<button class="btn btn-ghost btn-sm" data-sessdel="' +
+                esc(s.id) +
+                '" title="' +
+                t("acct_sess_revoke") +
+                '">' +
+                ic("ban") +
+                "</button>") +
+            "</div>"
         )
         .join("")
     : '<p class="card-d">' + t("acct_sess_none") + "</p>";
