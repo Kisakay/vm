@@ -231,9 +231,9 @@ function paintUsers(users: UserAccount[]): void {
               .map((o) => '<option value="' + esc(o.id) + '">' + esc(fullName(o) || o.email) + "</option>")
               .join("") +
             "</select></label>" +
-            '<button class="btn btn-outline btn-sm" data-udel="' +
+            '<button class="btn btn-outline btn-outline-danger btn-sm" data-udel="' +
             esc(u.id) +
-            '" style="border-color:var(--danger-bd);color:var(--danger-txt)">' +
+            '">' +
             ic("trash-2") +
             t("users_delete_go") +
             "</button></div></td></tr>"

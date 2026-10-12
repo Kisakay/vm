@@ -122,6 +122,7 @@ export function setAccent(hex: string | null): void {
   } catch {
     /* storage unavailable */
   }
+  persistThemeVars();
 }
 
 /** Mixes two hex colors (#rrggbb): w = share of a (0..1). Pure, tested. */
@@ -198,6 +199,7 @@ export function setBg(id: string): void {
   } catch {
     /* storage unavailable */
   }
+  persistThemeVars();
 }
 
 /** Free background: derives the palette from a hex, persists. */
@@ -216,9 +218,33 @@ export function setBgCustom(hex: string): void {
   } catch {
     /* storage unavailable */
   }
+  persistThemeVars();
 }
 
-/** To call at boot after initTheme (inline overrides win over the theme). */
+/** Snapshot of the overrides (accent + background) for pre-paint application (inline head). */
+function persistThemeVars(): void {
+  try {
+    const vars: Record<string, string> = {};
+    const a = accent();
+    if (a) {
+      vars["--accent"] = a;
+      vars["--accent-txt"] = inkFor(a);
+    }
+    const bg = bgPreset();
+    if (bg === "custom") {
+      const hex = bgCustom();
+      const d = hex ? deriveBg(hex) : null;
+      if (d) Object.assign(vars, d);
+    } else {
+      const p = BGS.find((b) => b.id === bg);
+      if (p?.vars) Object.assign(vars, p.vars);
+    }
+    if (Object.keys(vars).length) localStorage.setItem("vm_theme_vars", JSON.stringify(vars));
+    else localStorage.removeItem("vm_theme_vars");
+  } catch {
+    /* storage unavailable */
+  }
+}
 export function initCustomTheme(): void {
   setAccent(accent());
   const bg = bgPreset();

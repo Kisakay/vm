@@ -159,7 +159,7 @@ export function vSettings(): void {
       toast(t("set_smtp_ok"), to);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      res.innerHTML = '<span class="badge" style="border-color:var(--danger-bd);color:var(--danger-txt)">' + ic("x") + esc(msg) + "</span>";
+      res.innerHTML = '<span class="badge badge-danger">' + ic("x") + esc(msg) + "</span>";
       toast(t("set_smtp_fail"), msg, false);
     }
     if (btn) {
@@ -308,7 +308,7 @@ async function paintTests(): Promise<void> {
 /** "Admin account required" card: the API key has no email; create the first admin account. */
 function claimCard(): string {
   return (
-    '<div class="card" style="margin-top:14px;border-color:var(--danger-bd)"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card card-danger" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
     ic("shield-check") +
     t("claim_title") +
     '</h2></div><div class="card-c"><p class="card-d">' +

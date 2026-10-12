@@ -213,7 +213,7 @@ function paintDetail(): void {
     t("d_write") +
     ' <b id="d-wr-v">–</b></span></div></div>' +
     "</div></div></div>" +
-    '<div class="cols2" style="margin-top:14px;align-items:start">' +
+    '<div class="cols2" style="margin-top:14px">' +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("camera") +
     t("d_snaps") +
