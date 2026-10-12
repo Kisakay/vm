@@ -36,6 +36,10 @@ export async function act(name: string, action: string, silent = false): Promise
 export async function bulkAct(action: string, label: string): Promise<void> {
   const names = Object.keys(SELECT).filter((n) => SELECT[n]);
   if (!names.length) return;
+  const bar = document.getElementById("bulkbar");
+  if (bar?.classList.contains("busy")) return;
+  bar?.classList.add("busy");
+  for (const b of ["bulk-start", "bulk-stop", "bulk-del"]) document.getElementById(b)?.classList.add("busy");
   let ok = 0;
   let ko = 0;
   for (const n of names) {
@@ -45,6 +49,8 @@ export async function bulkAct(action: string, label: string): Promise<void> {
   clearSelection();
   toast(label + " : " + ok + " ok" + (ko ? " / " + ko + " " + t("msg_bulk_ko") : ""), names.join(", "), !ko);
   await fetchVMs();
+  bar?.classList.remove("busy");
+  for (const b of ["bulk-start", "bulk-stop", "bulk-del"]) document.getElementById(b)?.classList.remove("busy");
   renderCurrent();
 }
 

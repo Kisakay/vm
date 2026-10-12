@@ -133,7 +133,80 @@ table.tbl tr:hover td{background:var(--hover)}
 .rmitem.later .ric{color:var(--faint)}
 .rmitem b{display:block;font-size:13.5px} .rmitem p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
 .setrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--border-soft)}
-.setrow:first-of-type{border-top:0} .setrow .grow{flex:1} .setrow b{display:block;font-size:13.5px} .setrow p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
+.setrow:first-of-type{border-top:0} .setrow .grow{flex:1;min-width:0} .setrow b{display:block;font-size:13.5px} .setrow p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
+/* Profile: avatar + actions with breathing room, hint detached from the text. */
+.prof-avatar-row{display:flex;gap:14px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.prof-avatar-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.prof-avatar-hint{margin-top:12px !important}
+/* Sessions: title + "current session" badge spaced out, never stuck together. */
+.sess-grow{min-width:0}
+.sess-title{display:flex !important;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px}
+.sess-cur{display:inline-flex;align-items:center;border-radius:6px;border:1px solid color-mix(in srgb, #34d399 42%, transparent);
+  background:color-mix(in srgb, #34d399 14%, transparent);color:color-mix(in srgb, #34d399 45%, var(--txt));
+  padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+/* TOTP: centered card, QR + secret + confirmation aligned. */
+.totp-row{align-items:flex-start}
+.totp-actions{margin-top:10px}
+.totp-setup{display:grid;gap:12px;justify-items:center;text-align:center;margin-top:12px;max-width:340px}
+.totp-setup .card-d{margin:0}
+.totp-qr{border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0;max-width:210px;background:#fff}
+.totp-qr svg{display:block;max-width:100%;height:auto}
+.totp-secret{display:flex;gap:8px;align-items:stretch;width:100%;justify-content:center}
+.totp-secret code{flex:1;min-width:0;word-break:break-all;font-size:13px;background:var(--hover2);border-radius:8px;padding:8px 10px;text-align:left}
+.totp-confirm{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.totp-confirm .inp{width:130px;text-align:center}
+/* Email: badge + button grouped, never squashed. */
+.email-side{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.email-side .badge{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.email-status{margin-top:8px}
+.email-status:empty{display:none}
+/* Custom background: swatch + "Custom" tag clickable, popover never clipped. */
+.badge-custom{cursor:pointer;font:inherit}
+.badge-custom:hover{border-color:var(--mut);color:var(--txt)}
+.colorpick{overflow:visible}
+.setrow,.card-c{overflow:visible}
+/* Appearance card: tiered sections, never overlapping. */
+.appear-sec{padding:13px 0;border-top:1px solid var(--border-soft)}
+.appear-sec:first-of-type{border-top:0;padding-top:2px}
+.appear-sec:last-child{padding-bottom:0}
+.appear-sec>b{display:block;font-size:13.5px}
+.appear-sec>p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
+.appear-sec .seg{margin-top:10px}
+.acc-grid{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:flex-start}
+.acc-item{display:flex;flex-direction:column;align-items:center;gap:7px;background:none;border:1px solid transparent;
+  border-radius:10px;padding:9px 10px 7px;cursor:pointer;color:var(--mut);font-size:11px;font-weight:600;min-width:66px}
+.acc-item:hover{background:var(--hover);color:var(--txt)}
+.acc-item.on{border-color:var(--accent);color:var(--txt);background:var(--hover)}
+.acc-item .swatch{width:30px;height:30px;margin:0}
+.acc-grid .colorpick{align-self:center;margin:9px 4px 7px}
+.bg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+.bg-item{display:flex;flex-direction:column;gap:9px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;
+  padding:10px;cursor:pointer;color:var(--txt);font-size:12.5px;font-weight:600;text-align:left}
+.bg-item:hover{border-color:var(--mut)}
+.bg-item.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.bg-mini{display:block;height:56px;border-radius:8px;background:var(--pv-bg,var(--bg));
+  border:1px solid var(--border-soft);padding:8px;overflow:hidden}
+.bg-mini i{display:block;height:15px;border-radius:4px;background:var(--pv-card,var(--card));border:1px solid var(--border-soft)}
+.bg-mini em{display:block;height:6px;border-radius:3px;background:var(--pv-mut,var(--faint));margin-top:6px;width:62%;opacity:.85}
+.bg-name{display:flex;align-items:center;gap:8px}
+.appear-customrow{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+/* Live preview: exact mirror (real components, live vars), inert. */
+.appear-preview{margin-top:10px;border:1px solid var(--border);border-radius:12px;overflow:hidden;pointer-events:none;background:var(--bg)}
+.pv-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border-soft);background:var(--bg2)}
+.pv-logo{width:22px;height:22px;border-radius:7px;background:var(--accent);flex:none}
+.pv-line{height:10px;width:34%;border-radius:5px;background:var(--hover2);border:1px solid var(--border-soft)}
+.pv-search{margin-left:auto;height:22px;width:30%;border-radius:6px;border:1px solid var(--border)}
+.pv-body{padding:12px;display:grid;gap:10px}
+.pv-card{background:var(--card);border:1px solid var(--border-soft);border-radius:10px;padding:12px}
+.pv-card>b{font-size:13px}
+.pv-card p{margin:4px 0 10px;font-size:12px;color:var(--mut)}
+.pv-btns{display:flex;gap:8px;flex-wrap:wrap}
+.pv-badges{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pv-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pv-kpi{background:var(--card);border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px;
+  display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);min-width:0}
+.pv-kpi b{font-size:17px;color:var(--txt)}
+@media(max-width:560px){.pv-kpis{grid-template-columns:1fr 1fr}.bg-grid{grid-template-columns:1fr 1fr}}
 /* Settings sections: "My space" (user) vs "Administration" (admin). */
 .setsec{display:flex;align-items:center;gap:8px;margin:22px 2px 10px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
 .setsec:first-child{margin-top:2px}

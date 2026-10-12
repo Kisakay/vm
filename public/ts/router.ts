@@ -55,6 +55,8 @@ export function route(): void {
   stopSerial();
   stopAllTimers();
   const r = parseHash();
+  // The grouped actions bar only belongs to the machines list.
+  if (r.name !== "machines") document.getElementById("bulkbar")?.classList.remove("show");
   // Public password page (invite / reset): no auth.
   if (r.name === "set-password" || r.name.startsWith("set-password?")) {
     const m = (location.hash || "").match(/token=([0-9a-f]+)/);

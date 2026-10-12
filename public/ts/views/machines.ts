@@ -395,10 +395,31 @@ function bindCards(box: HTMLElement): void {
 }
 
 export function paintBulk(): void {
+  // Purges vanished VMs (deleted / other hypervisor): otherwise the counter lies.
+  const alive = new Set(VM_CACHE.map((v) => v.name));
+  for (const k of Object.keys(SELECT)) {
+    if (!SELECT[k] || !alive.has(k)) delete SELECT[k];
+  }
   const n = Object.keys(SELECT).length;
   const bar = document.getElementById("bulkbar");
   if (!bar) return;
-  bar.classList.toggle("show", n > 0);
+  // The bar only makes sense on the machines list.
+  const onMachines = (location.hash || "").startsWith("#/machines") || (location.hash || "") === "" || (location.hash || "") === "#";
+  bar.classList.toggle("show", n > 0 && onMachines);
+  bar.setAttribute("aria-hidden", n > 0 && onMachines ? "false" : "true");
   const lbl = document.getElementById("bulk-n");
   if (lbl) lbl.textContent = String(n);
+  // "Select all" checkbox: checked / indeterminate depending on the actual selection.
+  const all = document.getElementById("sel-all") as HTMLInputElement | null;
+  if (all) {
+    const ids = filteredVMs().map((v) => v.name);
+    const sel = ids.filter((id) => SELECT[id]).length;
+    all.checked = ids.length > 0 && sel === ids.length;
+    all.indeterminate = sel > 0 && sel < ids.length;
+  }
+}
+
+/** Hides the bar outside the list (navigation) without losing the selection. */
+export function hideBulk(): void {
+  document.getElementById("bulkbar")?.classList.remove("show");
 }

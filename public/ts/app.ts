@@ -3,13 +3,13 @@ import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal, hideSplash } from "./ui.js";
 import { initTheme, initCustomTheme, toggleTheme } from "./ui-theme.js";
-import { initRouter } from "./router.js";
+import { initRouter, renderCurrent } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
 import { doLogin, logout, enterApp, paintLogin, forgotPassword, renderSetPassword } from "./auth.js";
 import { refresh, confirmDelete, bulkAct, askDel } from "./actions.js";
 import { renderOnboarding } from "./views/onboarding.js";
-import { SELECT } from "./store.js";
-import { paintMachines } from "./views/machines.js";
+import { SELECT, clearSelection } from "./store.js";
+import { paintMachines, paintBulk } from "./views/machines.js";
 import type { EnvInfo } from "./types.js";
 
 function bindStatic(): void {
@@ -39,8 +39,20 @@ function bindStatic(): void {
     if (n.length) askDel(n);
   });
   document.getElementById("bulk-clear")?.addEventListener("click", () => {
-    for (const k of Object.keys(SELECT)) delete SELECT[k];
+    clearSelection();
+    paintBulk();
     paintMachines();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && Object.keys(SELECT).length) {
+      clearSelection();
+      paintBulk();
+      paintMachines();
+    }
+  });
+  // Language change: re-renders the current view (the settings tab is kept).
+  window.addEventListener("vm:langchange", () => {
+    if (document.getElementById("view-inner")?.innerHTML) renderCurrent();
   });
 }
 

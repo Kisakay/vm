@@ -3,7 +3,7 @@ import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, se
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
-import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, bgCustom, setBg, setBgCustom, hexToHsv, hsvToHex } from "../ui-theme.js";
+import { theme, setTheme, ACCENTS, BGS, accent, setAccent, bgPreset, bgCustom, setBg, setBgCustom, hexToHsv, hsvToHex } from "../ui-theme.js";
 import { qrSvg } from "../qr.js";
 
 /** Current settings tab (module state, like DETAIL/WZ). */
@@ -13,72 +13,15 @@ export function vSettings(): void {
   view(
     (NEED_ADMIN ? claimCard() : "") +
     settingsNav() +
-    '<div class="card" id="set-card-prefs" data-tab="prefs" data-tab="prefs"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" id="set-card-prefs" data-tab="prefs"><div class="card-h"><h2 class="card-t">' +
     ic("settings") +
     t("set_title") +
     "</h2></div><div class=\"card-c\">" +
-    '<div class="setrow"><div class="grow"><b>' +
-    t("set_theme") +
-    "</b><p>" +
-    t("set_theme_d") +
-    '</p></div><button class="btn btn-outline btn-sm" id="set-theme">' +
-    ic("sun") +
-    t("set_switch") +
-    "</button></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("set_lang") +
     "</b><p>" +
     t("set_lang_d") +
     '</p></div><div class="seg"><button id="lg-fr">FR</button><button id="lg-en">EN</button></div></div>' +
-    '<div class="setrow"><div class="grow"><b>' +
-    t("th_accent") +
-    "</b><p>" +
-    t("th_accent_d") +
-    '</p><div class="swatches">' +
-    ACCENTS.map(
-      (a) =>
-        '<button type="button" class="swatch" data-acc="' +
-        a.id +
-        '" title="' +
-        esc(a.id) +
-        '" aria-label="' +
-        esc(a.id) +
-        '"' +
-        (a.color ? ' style="background:' + a.color + '"' : ' style="background:conic-gradient(var(--txt) 50%, var(--bg) 50%)"') +
-        "></button>"
-    ).join("") +
-    '<div class="colorpick" id="ac-accent-custom">' +
-    '<button type="button" class="swatch" data-well title="' +
-    esc(t("th_custom")) +
-    '" aria-label="' +
-    esc(t("th_custom")) +
-    '"></button>' +
-    '<div class="colorpop" hidden><div class="sv" data-sv><span data-cursor></span></div>' +
-    '<input type="range" class="hue" data-hue min="0" max="360" step="1">' +
-    '<div class="hexrow"><span class="hexprev" data-preview></span>' +
-    '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#38bdf8"></div>' +
-    "</div></div>" +
-    "</div></div></div>" +
-    '<div class="setrow"><div class="grow"><b>' +
-    t("th_bg") +
-    '</b><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
-    '<div class="seg">' +
-    BGS.map((b) => '<button type="button" data-bg="' + b.id + '">' + esc(t("th_bg_" + b.id)) + "</button>").join("") +
-    "</div>" +
-    '<div class="colorpick" id="ac-bg-custom">' +
-    '<button type="button" class="swatch" data-well title="' +
-    esc(t("th_custom")) +
-    '" aria-label="' +
-    esc(t("th_custom")) +
-    '"></button>' +
-    '<div class="colorpop" hidden><div class="sv" data-sv><span data-cursor></span></div>' +
-    '<input type="range" class="hue" data-hue min="0" max="360" step="1">' +
-    '<div class="hexrow"><span class="hexprev" data-preview></span>' +
-    '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#0b1220"></div>' +
-    "</div></div>" +
-    '<span class="badge" id="ac-bg-tag">' +
-    esc(t("th_custom")) +
-    "</span></div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("set_version") +
     "</b><p>" +
@@ -107,9 +50,10 @@ export function vSettings(): void {
     t("set_clear_btn") +
     "</button></div>" +
     "</div></div>" +
+    appearanceCard() +
     (EMAIL ? accountCard() : "") +
     (ROLE === "admin" ? smtpCard() + testsCard() : "") +
-    '<div class="card" style="margin-top:14px" id="set-card-about" data-tab="about" data-tab="about"><div class="card-h"><h2 class="card-t">' +
+    '<div class="card" style="margin-top:14px" id="set-card-about" data-tab="about"><div class="card-h"><h2 class="card-t">' +
     ic("server") +
     t("set_about") +
     "</h2></div>" +
@@ -117,7 +61,6 @@ export function vSettings(): void {
     t("set_about_d") +
     "</p></div></div>"
   );
-  document.getElementById("set-theme")?.addEventListener("click", toggleTheme);
   document.querySelectorAll("[data-settab]").forEach((b) => {
     b.addEventListener("click", () => {
       SET_TAB = b.getAttribute("data-settab") || "prefs";
@@ -135,6 +78,23 @@ export function vSettings(): void {
   });
   mountColorPop("ac-accent-custom", () => accent() ?? "#38bdf8", (hex) => setAccent(hex));
   mountColorPop("ac-bg-custom", () => bgCustom() ?? "#0b1220", (hex) => setBgCustom(hex));
+  // The "Custom" tag opens the same popover as the swatch (no OS dialog).
+  document.getElementById("ac-bg-tag")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const root = document.getElementById("ac-bg-custom");
+    const pop = root?.querySelector(".colorpop") as HTMLElement | null;
+    const well = root?.querySelector("[data-well]") as HTMLElement | null;
+    if (!pop) return;
+    const open = pop.hidden;
+    document.querySelectorAll(".colorpop").forEach((x) => (x as HTMLElement).hidden = true);
+    if (open) (well as HTMLElement | null)?.click();
+  });
+  document.querySelectorAll("[data-mode]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const m = b.getAttribute("data-mode");
+      if (m === "light" || m === "dark") { setTheme(m); paintThemeUI(); }
+    });
+  });
   document.querySelectorAll("[data-bg]").forEach((b) => {
     b.addEventListener("click", () => {
       setBg(b.getAttribute("data-bg") || "default");
@@ -193,6 +153,120 @@ export function vSettings(): void {
   if (EMAIL) bindAccount();
   if (ROLE === "admin") paintTests();
 
+/** "Appearance" card: mode, accent, background + live preview (exact mirror, live CSS vars). */
+function appearanceCard(): string {
+  const accItems = ACCENTS.map(
+    (a) =>
+      '<button type="button" class="acc-item" data-acc="' +
+      a.id +
+      '" title="' +
+      esc(t("th_acc_" + a.id)) +
+      '">' +
+      '<span class="swatch"' +
+      (a.color ? ' style="background:' + a.color + '"' : ' style="background:conic-gradient(var(--txt) 50%, var(--bg) 50%)"') +
+      '></span><span>' +
+      esc(t("th_acc_" + a.id)) +
+      "</span></button>"
+  ).join("");
+  const bgItems = BGS.map((b) => {
+    const v = b.vars;
+    const st = v
+      ? ' style="--pv-bg:' + v["--bg"] + ";--pv-card:" + v["--card"] + ";--pv-mut:" + v["--mut"] + '"'
+      : "";
+    return (
+      '<button type="button" class="bg-item" data-bg="' +
+      b.id +
+      '"' +
+      st +
+      '><span class="bg-mini" aria-hidden="true"><i></i><em></em></span><span class="bg-name">' +
+      esc(t("th_bg_" + b.id)) +
+      "</span></button>"
+    );
+  }).join("");
+  return (
+    '<div class="card appear" id="set-card-appearance" data-tab="appearance"><div class="card-h"><h2 class="card-t">' +
+    ic("sun") +
+    t("th_appearance") +
+    '</h2><p class="card-d">' +
+    t("th_appearance_d") +
+    "</p></div>" +
+    '<div class="card-c">' +
+    '<div class="appear-sec"><b>' +
+    t("th_mode") +
+    "</b><p>" +
+    t("set_theme_d") +
+    '</p><div class="seg" style="margin-top:10px"><button type="button" data-mode="light">' +
+    ic("sun") +
+    t("th_mode_light") +
+    '</button><button type="button" data-mode="dark">' +
+    ic("moon") +
+    t("th_mode_dark") +
+    "</button></div></div>" +
+    '<div class="appear-sec"><b>' +
+    t("th_accent") +
+    "</b><p>" +
+    t("th_accent_d") +
+    '</p><div class="acc-grid">' +
+    accItems +
+    '<div class="colorpick" id="ac-accent-custom">' +
+    '<button type="button" class="swatch" data-well title="' +
+    esc(t("th_custom")) +
+    '" aria-label="' +
+    esc(t("th_custom")) +
+    '"></button>' +
+    '<div class="colorpop" hidden><div class="sv" data-sv><span data-cursor></span></div>' +
+    '<input type="range" class="hue" data-hue min="0" max="360" step="1">' +
+    '<div class="hexrow"><span class="hexprev" data-preview></span>' +
+    '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#38bdf8"></div>' +
+    "</div></div>" +
+    "</div></div>" +
+    '<div class="appear-sec"><b>' +
+    t("th_bg") +
+    "</b><p>" +
+    t("th_bg_d") +
+    '</p><div class="bg-grid">' +
+    bgItems +
+    "</div>" +
+    '<div class="appear-customrow">' +
+    '<div class="colorpick" id="ac-bg-custom" data-custom-wrap>' +
+    '<button type="button" class="swatch" data-well title="' +
+    esc(t("th_custom")) +
+    '" aria-label="' +
+    esc(t("th_custom")) +
+    '"></button>' +
+    '<div class="colorpop" hidden><div class="sv" data-sv><span data-cursor></span></div>' +
+    '<input type="range" class="hue" data-hue min="0" max="360" step="1">' +
+    '<div class="hexrow"><span class="hexprev" data-preview></span>' +
+    '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#0b1220"></div>' +
+    "</div></div>" +
+    '<button type="button" class="badge badge-custom" id="ac-bg-tag" data-custom-open>' +
+    esc(t("th_custom")) +
+    "</button></div></div>" +
+    '<div class="appear-sec"><b>' +
+    t("th_preview") +
+    "</b><p>" +
+    t("th_preview_d") +
+    "</p>" +
+    '<div class="appear-preview" aria-hidden="true">' +
+    '<div class="pv-top"><span class="pv-logo"></span><span class="pv-line"></span><span class="pv-search"></span></div>' +
+    '<div class="pv-body"><div class="pv-card"><b>VM-01</b><p>Debian 12 · 2 vCPU · 4 GiB</p>' +
+    '<div class="pv-btns"><button type="button" class="btn btn-default btn-sm" tabindex="-1">' +
+    t("start") +
+    '</button><button type="button" class="btn btn-outline btn-sm" tabindex="-1">' +
+    t("stop") +
+    '</button></div><div class="pv-badges"><span class="badge badge-ok">' +
+    t("st_running") +
+    '</span><span class="badge">linux</span><span class="badge mono">4 GiB</span></div></div>' +
+    '<div class="pv-kpis"><div class="pv-kpi"><b>8</b><span>' +
+    t("st_vms") +
+    "</span></div>" +
+    '<div class="pv-kpi"><b>16</b><span>vCPU</span></div>' +
+    '<div class="pv-kpi"><span class="node-heart" aria-hidden="true"><svg class="ic"><use href="#i-heart"/></svg></span><span>live</span></div>' +
+    "</div></div></div>" +
+    "</div>" +
+    "</div></div>"
+  );
+}
 /** "SMTP" card (admin): send test, kept out of the preferences to separate admin/user. */
 function smtpCard(): string {
   return (
@@ -214,7 +288,7 @@ function smtpCard(): string {
 
 /** Settings sub-navigation: tabs (only one section visible). */
 function settingsNav(): string {
-  const chips: Array<[string, string]> = [["prefs", t("set_title")]];
+  const chips: Array<[string, string]> = [["prefs", t("set_title")], ["appearance", t("th_appearance")]];
   if (EMAIL) chips.push(["profile", t("prof_title")], ["security", t("sec_security")], ["ssh", t("acct_ssh")], ["sess", t("acct_sessions")]);
   if (ROLE === "admin") chips.push(["smtp", t("set_smtp")], ["tests", t("tst_title")]);
   chips.push(["about", t("set_about")]);
@@ -227,6 +301,8 @@ function settingsNav(): string {
 
 /** Mirrors the current accent/background on the swatch (dots + seg). */
 function paintThemeUI(): void {
+  const mode = theme();
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-mode") === mode));
   const cur = accent();
   document.querySelectorAll("[data-acc]").forEach((b) => {
     const p = ACCENTS.find((a) => a.id === b.getAttribute("data-acc"));
@@ -506,15 +582,15 @@ function accountCard(): string {
     t("prof_title") +
     "</b><p>" +
     t("prof_d") +
-    '</p><div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
+    '</p><div class="prof-avatar-row">' +
     '<img id="ac-avatar" src="" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;display:none;border:2px solid var(--border)" onerror="this.style.display=\'none\'\">' +
-    '<label class="btn btn-outline btn-sm" style="cursor:pointer">' +
+    '<div class="prof-avatar-btns"><label class="btn btn-outline btn-sm" style="cursor:pointer">' +
     t("prof_avatar") +
     '<input id="ac-avatar-file" type="file" accept=".png,.jpg,.jpeg,.webp" style="display:none"></label>' +
     '<button class="btn btn-ghost btn-sm" id="ac-avatar-rm">' +
     t("prof_avatar_rm") +
-    "</button></div>" +
-    '<p class="card-d" style="margin-top:10px">' +
+    "</button></div></div>" +
+    '<p class="card-d prof-avatar-hint">' +
     t("prof_avatar_d") +
     '</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
     '<input id="ac-first" class="inp" style="flex:1;min-width:140px" maxlength="64" autocomplete="given-name" placeholder="' +
@@ -544,12 +620,12 @@ function accountCard(): string {
     ic("check") +
     t("acct_email_confirm") +
     "</button></div>" +
-    '<div id="ac-email-status" style="margin-top:8px"></div></div><span class="badge mono" id="ac-email-badge">' +
+    '<div id="ac-email-status" class="email-status"></div></div><div class="email-side"><span class="badge mono" id="ac-email-badge">' +
     esc(EMAIL ?? "?") +
     "</span>" +
     '<button class="btn btn-outline btn-sm" id="ac-email-change">' +
     t("acct_email_change") +
-    "</button></div>" +
+    "</button></div></div>" +
     "</div></div>" +
     '<div class="card" style="margin-top:14px" id="set-card-security" data-tab="security"><div class="card-h"><h2 class="card-t">' +
     ic("shield-check") +
@@ -569,10 +645,10 @@ function accountCard(): string {
     ic("check") +
     t("acct_chpw_btn") +
     "</button></div>" +
-    '<div class="setrow"><div class="grow"><b>' +
+    '<div class="setrow totp-row"><div class="grow"><b>' +
     t("acct_totp") +
     '</b><div id="ac-totp-state"><div class="skel" style="height:20px"></div></div>' +
-    '<div id="ac-totp-box"></div></div><span id="ac-totp-actions"></span></div>' +
+    '<div id="ac-totp-box"></div><div id="ac-totp-actions" class="totp-actions"></div></div></div>' +
     "</div></div>" +
     '<div class="card" style="margin-top:14px" id="set-card-ssh" data-tab="ssh"><div class="card-h"><h2 class="card-t">' +
     ic("key-round") +
@@ -732,6 +808,31 @@ function bindAccount(): void {
       emailStatus('<span class="badge badge-danger">' + esc(e instanceof Error ? e.message : String(e)) + "</span>");
     }
   });
+  document.getElementById("ac-ssh-add")?.addEventListener("click", async () => {
+    const key = (document.getElementById("ac-ssh-key") as HTMLInputElement | null)?.value.trim() ?? "";
+    const label = (document.getElementById("ac-ssh-label") as HTMLInputElement | null)?.value.trim() ?? "";
+    if (!key) return;
+    try {
+      await api("/api/auth/ssh-keys", { method: "POST", body: JSON.stringify({ key, label }) });
+      const ki = document.getElementById("ac-ssh-key") as HTMLInputElement | null;
+      const li = document.getElementById("ac-ssh-label") as HTMLInputElement | null;
+      if (ki) ki.value = "";
+      if (li) li.value = "";
+      toast(t("acct_ssh_added"));
+      paintSshKeys();
+    } catch (e) {
+      toast(t("acct_ssh_fail"), e instanceof Error ? e.message : String(e), false);
+    }
+  });
+  document.getElementById("ac-sess-all")?.addEventListener("click", async () => {
+    try {
+      await api("/api/auth/sessions?all=1", { method: "DELETE" });
+      toast(t("acct_sess_revoked"));
+      paintSessions();
+    } catch (e) {
+      toast(t("acct_sess_fail"), e instanceof Error ? e.message : String(e), false);
+    }
+  });
   paintTotpState();
   paintSshKeys();
   paintSessions();
@@ -786,26 +887,6 @@ async function paintSshKeys(): Promise<void> {
       }
     })
   );
-  document.getElementById("ac-ssh-add")?.addEventListener(
-    "click",
-    async () => {
-      const key = (document.getElementById("ac-ssh-key") as HTMLInputElement | null)?.value.trim() ?? "";
-      const label = (document.getElementById("ac-ssh-label") as HTMLInputElement | null)?.value.trim() ?? "";
-      if (!key) return;
-      try {
-        await api("/api/auth/ssh-keys", { method: "POST", body: JSON.stringify({ key, label }) });
-        const ki = document.getElementById("ac-ssh-key") as HTMLInputElement | null;
-        const li = document.getElementById("ac-ssh-label") as HTMLInputElement | null;
-        if (ki) ki.value = "";
-        if (li) li.value = "";
-        toast(t("acct_ssh_added"));
-        paintSshKeys();
-      } catch (e) {
-        toast(t("acct_ssh_fail"), e instanceof Error ? e.message : String(e), false);
-      }
-    },
-    { once: true }
-  );
 }
 
 interface SessUI {
@@ -852,11 +933,11 @@ async function paintSessions(): Promise<void> {
           (s) =>
             '<div class="setrow"><span style="display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:9px;background:var(--hover2);color:var(--mut);font-size:16px">' +
             ic(deviceIcon(s.client?.device ?? "unknown")) +
-            '</span><div class="grow" style="min-width:0"><b data-sesstitle="' +
+            '</span><div class="grow sess-grow"><b class="sess-title" data-sesstitle="' +
             esc(s.id) +
             '">' +
             esc(s.label || sessTitle(s.client)) +
-            (s.current ? ' <span class="badge badge-ok" style="margin-left:6px">' + t("acct_sess_current") + "</span>" : "") +
+            (s.current ? '<span class="sess-cur">' + t("acct_sess_current") + "</span>" : "") +
             '</b><div data-sessedit="' +
             esc(s.id) +
             '" style="display:none;gap:6px;margin-top:6px"><input class="inp mono" maxlength="64" value="' +
@@ -941,19 +1022,6 @@ async function paintSessions(): Promise<void> {
       }
     })
   );
-  document.getElementById("ac-sess-all")?.addEventListener(
-    "click",
-    async () => {
-      try {
-        await api("/api/auth/sessions?all=1", { method: "DELETE" });
-        toast(t("acct_sess_revoked"));
-        paintSessions();
-      } catch (e) {
-        toast(t("acct_sess_fail"), e instanceof Error ? e.message : String(e), false);
-      }
-    },
-    { once: true }
-  );
 }
 
 async function paintTotpState(): Promise<void> {
@@ -1003,22 +1071,20 @@ async function paintTotpState(): Promise<void> {
         qr = ""; // fallback: secret + URL as text
       }
       box.innerHTML =
-        '<div style="display:grid;gap:10px;justify-items:center;text-align:center">' +
-        '<p class="card-d" style="margin:0">' +
+        '<div class="totp-setup">' +
+        '<p class="card-d">' +
         t("acct_totp_scan") +
         "</p>" +
-        (qr ? '<div style="border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0;max-width:210px">' + qr + "</div>" : "") +
-        "</div>" +
-        '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
-        '<code class="mono" style="flex:1;min-width:0;word-break:break-all;font-size:13px;background:var(--hover2);border-radius:8px;padding:8px 10px">' +
+        (qr ? '<div class="totp-qr">' + qr + "</div>" : "") +
+        '<div class="totp-secret"><code class="mono">' +
         esc(j.secret) +
         '</code><button class="btn btn-outline btn-sm" id="ac-totp-copy">' +
         t("d_copy") +
         "</button></div>" +
-        '<div style="display:flex;gap:8px;margin-top:8px"><input id="ac-totp-code" class="inp mono" inputmode="numeric" placeholder="123456" maxlength="8" style="width:130px">' +
+        '<div class="totp-confirm"><input id="ac-totp-code" class="inp mono" inputmode="numeric" placeholder="123456" maxlength="8">' +
         '<button class="btn btn-default btn-sm" id="ac-totp-go">' +
         t("acct_totp_enable") +
-        "</button></div>";
+        "</button></div></div>";
       document.getElementById("ac-totp-copy")?.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(j.secret);
