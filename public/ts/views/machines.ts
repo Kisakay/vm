@@ -134,12 +134,12 @@ function paintPending(host: HTMLElement): void {
       "</b> G · <b>" +
       p.disk +
       "G</b></span></div></div>" +
-      '<div class="card-f" style="margin-top:auto"><button class="btn btn-default btn-sm" data-setup="' +
+      '<div class="card-f" style="margin-top:auto"><button class="btn btn-default btn-sm needs-owner" data-setup="' +
       esc(p.id) +
       '">' +
       ic("plus") +
       t("pend_setup") +
-      '</button><button class="btn btn-ghost btn-sm" data-penddel="' +
+      '</button><button class="btn btn-ghost btn-sm needs-owner" data-penddel="' +
       esc(p.id) +
       '" title="' +
       t("del_go") +

@@ -24,7 +24,7 @@ import type { ScheduleEntry } from "./lib.ts";
 import type { ClientInfo } from "./lib.ts";
 import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserTotpPending, getUserTotpPending, setUserProfile, setUserAvatar, setUserRole, setUserEmail, createEmailChange, getEmailChange, bumpEmailChangeAttempts, deleteEmailChange, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, getVmMeta, setVmMeta, listVmMeta, createPending, getPending, listPending, pendingDisplayExists, getPendingByDisplay, deletePending, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
-import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, emailChangeMail } from "./smtp.ts";
+import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, emailChangeMail, pendingMail } from "./smtp.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -678,7 +678,19 @@ async function createPendingVm(b: any, req: Request, hv: HV, T: string): Promise
   }
   audit("pending", T + display, `reserved for ${own.user.email} (${vcpus}c/${memMiB}M/${diskGB}G)`, req);
   notify("vm.pending", { hv: hv.name, vm: display, owner: own.user.email });
-  return Response.json({ ok: true, pending: true, id, message: `VM '${display}' awaiting setup (${own.user.email} will configure the software)` });
+  // Closed loop on the user side: best-effort mail with a direct link to the setup.
+  let mailed = false;
+  const cfg = smtpConfigFromEnv();
+  if (cfg) {
+    try {
+      const m = pendingMail(APP_URL, own.user.email, display, `${vcpus}c/${memMiB}M/${diskGB}G`, id);
+      await sendMail(cfg, own.user.email, m.subject, m.text);
+      mailed = true;
+    } catch (e: any) {
+      audit("pending", T + display, "mail de setup impossible: " + (e?.message ?? e), req);
+    }
+  }
+  return Response.json({ ok: true, pending: true, id, mailed, setupUrl: `${APP_URL}/#/setup/${id}`, message: `VM '${display}' awaiting setup (${own.user.email} will configure the software${mailed ? "" : "; mail not sent, send them the link"})` });
 }
 
 export interface CloudCreateOpts {

@@ -1,6 +1,6 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
 import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib.ts";
-import { inviteMail, resetMail, emailChangeMail } from "./smtp.ts";
+import { inviteMail, resetMail, emailChangeMail, pendingMail } from "./smtp.ts";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -147,6 +147,8 @@ const rst = resetMail("https://vm.example.com/", "u@x.com", "TOK456");
 eq(rst.text.includes("#/set-password?token=TOK456"), true, "reset mail (trailing base slash handled)");
 const emc = emailChangeMail("new@x.com", "123456");
 eq(emc.subject.length > 0 && emc.text.includes("123456") && emc.text.includes("new@x.com"), true, "email change mail");
+const pma = pendingMail("https://vm.example.com/", "u@x.com", "win10-ltsc", "2c/4096M/40G", "PID123");
+eq(pma.subject.includes("win10-ltsc") && pma.text.includes("u@x.com") && pma.text.includes("#/setup/PID123") && pma.text.includes("2c/4096M/40G"), true, "pending install mail (trailing base slash handled)");
 
 eq(parseGraphics("<graphics type='vnc' port='5901' listen='0.0.0.0'/>")?.passwd, false, "vnc without passwd");
 eq(parseGraphics('<graphics type="vnc" port="5901" passwd="secret"/>')?.passwd, true, "vnc with passwd (quotes)");

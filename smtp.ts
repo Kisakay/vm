@@ -62,6 +62,18 @@ export function resetMail(appUrl: string, email: string, token: string): { subje
   };
 }
 
+/** An admin reserves a VM for you: it is up to you to install the software (pending install). */
+export function pendingMail(appUrl: string, email: string, display: string, specs: string, pendingId: string): { subject: string; text: string } {
+  const link = `${appUrl.replace(/\/$/, "")}/#/setup/${pendingId}`;
+  return {
+    subject: `Set up your VM '${display}' (VM Manager)`,
+    text:
+      `Hello,\n\nA machine '${display}' (${specs}) was reserved for ${email}.\n` +
+      `It is up to you to set up the software (ISO or cloud install) via this link:\n${link}\n\n` +
+      `If this does not concern you, ignore this message.\n`,
+  };
+}
+
 function buildMessage(from: string, to: string, subject: string, text: string): string {
   const id = randomBytes(8).toString("hex");
   const lines = [

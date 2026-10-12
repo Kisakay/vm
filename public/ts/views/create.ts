@@ -988,8 +988,8 @@ async function doCreate(): Promise<void> {
             expiresAt: WZ.expiresAt || undefined,
           }
       ),
-    })) as { message: string; pending?: boolean };
-    toast(j.message);
+    })) as { message: string; pending?: boolean; mailed?: boolean; setupUrl?: string };
+    toast(j.message, j.pending && j.setupUrl ? j.setupUrl : "", j.pending ? j.mailed !== false : true);
     logA("create " + WZ.name);
     if (WZ) {
       WZ.password = "";
