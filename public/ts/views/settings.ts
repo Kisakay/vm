@@ -5,6 +5,9 @@ import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
 import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, setBg } from "../ui-theme.js";
 
+/** Current settings tab (module state, like DETAIL/WZ). */
+let SET_TAB = "prefs";
+
 export function vSettings(): void {
   view(
     (NEED_ADMIN ? claimCard() : "") +
@@ -188,7 +191,6 @@ function smtpCard(): string {
 }
 
 /** Settings sub-navigation: tabs (only one section visible). */
-let SET_TAB = "prefs";
 function settingsNav(): string {
   const chips: Array<[string, string]> = [["prefs", t("set_title")]];
   if (EMAIL) chips.push(["profile", t("prof_title")], ["security", t("sec_security")], ["ssh", t("acct_ssh")], ["sess", t("acct_sessions")]);
