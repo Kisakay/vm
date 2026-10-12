@@ -179,7 +179,7 @@ function paintUsers(users: UserAccount[]): void {
             "</td></tr>" +
             '<tr id="uform-' +
             esc(u.id) +
-            '" style="display:none"><td colspan="5"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">' +
+            '" style="display:none"><td colspan="5"><div class="frow">' +
             '<label class="lbl">' +
             t("prof_first") +
             '<br><input class="inp" data-ufirst="' +
@@ -220,7 +220,7 @@ function paintUsers(users: UserAccount[]): void {
             ic("check") +
             t("users_save") +
             "</button></div>" +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">' +
+            '<div class="frow" style="margin-top:10px">' +
             '<label class="lbl">' +
             t("users_delete_transfer") +
             '<br><select class="inp" data-utransfer="' +

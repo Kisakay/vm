@@ -98,7 +98,7 @@ function paintHvs(list: Hypervisor[]): void {
             '"></div></td></tr>' +
             '<tr id="hvform-' +
             esc(h.name) +
-            '" style="display:none"><td colspan="5"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end" data-hvform="' +
+            '" style="display:none"><td colspan="5"><div class="frow" data-hvform="' +
             esc(h.name) +
             '">' +
             '<label class="lbl">' +

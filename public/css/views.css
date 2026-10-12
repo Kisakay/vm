@@ -90,6 +90,10 @@ table.tbl tr:hover td{background:var(--hover)}
 .dotk{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
 .cfg-field{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--border-soft)}
 .cfg-field>*{min-width:0}
+/* Aligned form row (label + input + button same height). */
+.frow{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.frow>.lbl{margin:0;display:grid;gap:4px;align-content:start}
+.frow>.btn{height:36px}
 @media(max-width:480px){.cfg-field{grid-template-columns:1fr;gap:6px}.dhead .grow{min-width:0}.seg button{padding:7px 9px;font-size:12.5px}}
 .cfg-field:first-of-type{border-top:0}
 .cfg-field>span{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:8px}
