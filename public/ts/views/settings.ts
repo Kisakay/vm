@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
 import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, setBg } from "../ui-theme.js";
+import { qrSvg } from "../qr.js";
 
 /** Current settings tab (module state, like DETAIL/WZ). */
 let SET_TAB = "prefs";
@@ -600,6 +601,23 @@ interface SessUI {
   createdAt: number;
   ip: string;
   expires: number;
+  client?: { browser: string; os: string; device: string; lang: string };
+}
+
+/** Lucide icon depending on the session device (see parseClient). */
+function deviceIcon(device: string): string {
+  if (device === "phone") return "smartphone";
+  if (device === "tablet") return "tablet";
+  if (device === "laptop") return "laptop";
+  if (device === "server") return "server";
+  return "monitor";
+}
+
+/** Readable client line (browser · OS · language), never empty. */
+function clientLabel(c: SessUI["client"]): string {
+  if (!c) return t("sess_unknown");
+  const parts = [c.browser, c.os, c.lang].filter((p) => p && p !== "?");
+  return parts.length ? parts.join(" · ") : t("sess_unknown");
 }
 
 async function paintSessions(): Promise<void> {
@@ -618,13 +636,17 @@ async function paintSessions(): Promise<void> {
     ? list
         .map(
           (s) =>
-            '<div class="setrow"><div class="grow"><b class="mono">' +
+            '<div class="setrow"><span style="display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:9px;background:var(--hover2);color:var(--mut);font-size:16px">' +
+            ic(deviceIcon(s.client?.device ?? "unknown")) +
+            '</span><div class="grow"><b class="mono">' +
             esc(s.id) +
             (s.current ? ' <span class="badge badge-ok">' + t("acct_sess_current") + "</span>" : "") +
             '</b><p class="mono">' +
             esc(s.ip) +
             " · " +
             esc(new Date(s.createdAt || 0).toLocaleString()) +
+            '</p><p style="margin:2px 0 0;font-size:12px;color:var(--mut)">' +
+            esc(clientLabel(s.client)) +
             "</p></div>" +
             (s.current
               ? ""
@@ -705,10 +727,18 @@ async function paintTotpState(): Promise<void> {
   setup.addEventListener("click", async () => {
     try {
       const j = (await api("/api/auth/totp-setup")) as { secret: string; url: string };
+      let qr = "";
+      try {
+        qr = qrSvg(j.url, 5);
+      } catch {
+        qr = ""; // fallback: secret + URL as text
+      }
       box.innerHTML =
         '<p class="card-d">' +
         t("acct_totp_scan") +
-        '</p><p class="mono" style="word-break:break-all;font-size:13px">' +
+        "</p>" +
+        (qr ? '<div style="margin:4px 0 8px;max-width:210px"><div style="border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0">' + qr + "</div></div>" : "") +
+        '<p class="mono" style="word-break:break-all;font-size:13px">' +
         esc(j.secret) +
         '</p><p class="mono" style="word-break:break-all;font-size:11px;color:var(--faint)">' +
         esc(j.url) +

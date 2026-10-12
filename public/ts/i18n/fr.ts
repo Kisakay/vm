@@ -412,6 +412,7 @@ export const fr: Dict = {
   acct_sess_fail: "Operation failed",
   acct_sess_none: "No other sessions.",
   acct_sess_current: "Current session",
+  sess_unknown: "Unknown client",
   acct_ssh: "SSH keys",
   acct_ssh_d: "Keys allowed on your serial consoles (ssh -p 2222).",
   acct_ssh_add_ph: "ssh-ed25519 AAAA…",

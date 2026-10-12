@@ -94,6 +94,18 @@ ok(other?.id?.length === 16, "sessions: 2nd listed with id");
 ok((await J("DELETE", `/api/auth/sessions/${other.id}`, undefined, S)).ok === true, "other session revoked");
 ok((await J("GET", "/api/auth/verify", undefined, S2)).ok !== true, "revoked session → 401");
 ok((await J("DELETE", "/api/auth/sessions/" + ((await J("GET", "/api/auth/sessions", undefined, S)).sessions as any[])[0].id, undefined, S)).ok !== true, "current session not revocable (400)");
+// ---- Sessions: client (browser/OS/device/language from the headers) ----
+const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const lgChrome: any = await (
+  await fetch(API + "/api/auth/user-login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "User-Agent": CHROME_UA, "Accept-Language": "fr-FR,fr;q=0.9" },
+    body: JSON.stringify({ email: "root@ex.com", password: "GoodPassword123" }),
+  })
+).json();
+ok(lgChrome.ok === true && !!lgChrome.session, "login with custom UA");
+const mine = ((await J("GET", "/api/auth/sessions", undefined, lgChrome.session)).sessions as any[]).find((x) => x.current);
+ok(mine?.client?.browser === "Chrome 131" && mine?.client?.os === "Windows" && mine?.client?.device === "desktop" && mine?.client?.lang === "fr-FR", "session exposes the parsed client");
 
 // ---- Admin management ----
 const cu = await J("POST", "/api/users", { email: "u2@ex.com", first_name: "U", last_name: "Two", role: "user" });

@@ -611,3 +611,59 @@ export function parseSumsLine(sumsText: string, filename: string): string | null
   }
   return null;
 }
+
+export type ClientDevice = "phone" | "tablet" | "laptop" | "desktop" | "server" | "unknown";
+
+export interface ClientInfo {
+  browser: string;
+  os: string;
+  device: ClientDevice;
+  lang: string;
+}
+
+/** Non-browser agents (scripts/API): server icon, no useful OS. */
+const SERVER_AGENTS = [/curl\//i, /\bwget\//i, /python-requests/i, /go-http-client/i, /undici\//i, /^node\//i, /^bun\//i, /^deno\//i];
+
+/** Summarizes a User-Agent + Accept-Language into bounded labels (sessions). Pure, tested. */
+export function parseClient(ua: string, acceptLang: string): ClientInfo {
+  const u = (ua || "").slice(0, 512);
+  let lang = "?";
+  const lm = /^\s*([A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})?)/.exec(acceptLang || "");
+  if (lm) lang = lm[1];
+  if (!u) return { browser: "?", os: "?", device: "unknown", lang };
+  if (SERVER_AGENTS.some((re) => re.test(u))) {
+    const m = /^([A-Za-z][A-Za-z0-9+_.-]*)(?:\/(\S+))?/.exec(u.trim());
+    return { browser: m ? m[1] + (m[2] ? " " + m[2].split(".").slice(0, 2).join(".") : "") : "?", os: "?", device: "server", lang };
+  }
+  const isIPhone = /iPhone/i.test(u) || /iPod/i.test(u);
+  const isIPad = /iPad/i.test(u);
+  const isAndroid = /Android/i.test(u);
+  const isMobile = /Mobile/i.test(u) || /IEMobile|Windows Phone/i.test(u);
+  let device: ClientDevice;
+  if (isIPhone || (isAndroid && isMobile) || (/Windows Phone/i.test(u))) device = "phone";
+  else if (isIPad || (isAndroid && !isMobile) || /Tablet|PlayBook/i.test(u) || (/Macintosh/i.test(u) && isMobile)) device = "tablet";
+  // macOS → laptop by heuristic (no distinct MacBook/iMac signal in the UA).
+  else if (/Macintosh/i.test(u) || /CrOS/i.test(u)) device = "laptop";
+  else if (/Windows NT/i.test(u) || /Linux|X11/i.test(u)) device = "desktop";
+  else device = "unknown";
+  let browser = "?";
+  let m: RegExpMatchArray | null;
+  if ((m = /EdgA?iOS?\/([\d.]+)/.exec(u)) || (m = /Edg\/([\d.]+)/.exec(u))) browser = "Edge " + m[1].split(".")[0];
+  else if (/OPR\/([\d.]+)/.exec(u) || /\bOpera\//.exec(u)) browser = "Opera";
+  else if ((m = /SamsungBrowser\/([\d.]+)/.exec(u))) browser = "Samsung " + m[1].split(".")[0];
+  else if ((m = /CriOS\/([\d.]+)/.exec(u))) browser = "Chrome " + m[1].split(".")[0];
+  else if ((m = /FxiOS\/([\d.]+)/.exec(u))) browser = "Firefox " + m[1].split(".")[0];
+  else if (!/Chrome\/|Chromium\//.test(u) && (m = /Version\/([\d.]+).*Safari\//.exec(u))) browser = "Safari " + m[1].split(".")[0];
+  else if ((m = /Firefox\/([\d.]+)/.exec(u))) browser = "Firefox " + m[1].split(".")[0];
+  else if ((m = /(?:Chrome|Chromium)\/([\d.]+)/.exec(u))) browser = "Chrome " + m[1].split(".")[0];
+  else if ((m = /^([A-Za-z][A-Za-z0-9+_.-]*)(?:\/(\S+))?/.exec(u.trim()))) browser = m[1] + (m[2] ? " " + m[2].split(".").slice(0, 2).join(".") : "");
+  let os = "?";
+  if (isIPhone) os = "iOS";
+  else if (isIPad) os = "iPadOS";
+  else if (isAndroid) os = "Android";
+  else if (/Windows NT/i.test(u)) os = "Windows";
+  else if (/Macintosh|Mac OS X/i.test(u)) os = "macOS";
+  else if (/CrOS/i.test(u)) os = "ChromeOS";
+  else if (/Linux|X11/i.test(u)) os = "Linux";
+  return { browser, os, device, lang };
+}

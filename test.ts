@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -234,6 +234,23 @@ eq(parseHvPoolPath("<pool><target><path>/var/lib/libvirt/images</path></target><
 eq(parseHvPoolPath("<pool><name>x</name></pool>"), null, "pool path absent");
 eq(parseSumsLine("abcd1234  debian-13-genericcloud-amd64.qcow2\n", "other.iso"), null, "sums of another file ignored");
 eq(parseSumsLine("ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890  ./debian-13-genericcloud-amd64.qcow2\n", "debian-13-genericcloud-amd64.qcow2"), "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890", "sums match basename + lowercase");
+
+// Session client (User-Agent + language): browser/OS/device bounded.
+const CHROME_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+eq(parseClient(CHROME_WIN, "fr-FR,fr;q=0.9"), { browser: "Chrome 131", os: "Windows", device: "desktop", lang: "fr-FR" }, "client chrome/windows");
+const SAFARI_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";
+eq(parseClient(SAFARI_IOS, "en-US,en;q=0.9"), { browser: "Safari 17", os: "iOS", device: "phone", lang: "en-US" }, "client safari/iphone");
+const FF_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+eq(parseClient(FF_LINUX, "de"), { browser: "Firefox 133", os: "Linux", device: "desktop", lang: "de" }, "client firefox/linux");
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+eq(parseClient(ANDROID, ""), { browser: "Chrome 131", os: "Android", device: "phone", lang: "?" }, "client android phone");
+const IPAD = "Mozilla/5.0 (iPad; CPU OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";
+eq(parseClient(IPAD, "fr"), { browser: "Safari 17", os: "iPadOS", device: "tablet", lang: "fr" }, "client ipad tablet");
+const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+eq(parseClient(MAC, "fr-FR"), { browser: "Chrome 131", os: "macOS", device: "laptop", lang: "fr-FR" }, "client mac laptop");
+eq(parseClient("curl/8.5.0", ""), { browser: "curl 8.5", os: "?", device: "server", lang: "?" }, "curl client = server");
+eq(parseClient("", ""), { browser: "?", os: "?", device: "unknown", lang: "?" }, "empty client = unknown");
+eq(parseClient("Wget/1.21 (linux-gnu)", "en"), { browser: "Wget 1.21", os: "?", device: "server", lang: "en" }, "wget client = server");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

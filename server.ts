@@ -19,8 +19,9 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
+import { parseClient, parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
+import type { ClientInfo } from "./lib.ts";
 import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
@@ -220,6 +221,11 @@ function clientIp(req: Request): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
     || (req as any).socket?.remoteAddress
     || "unknown";
+}
+
+/** Client of a session (browser/OS/device/language): captured at login. */
+function clientOf(req: Request): ClientInfo {
+  return parseClient(req.headers.get("user-agent") ?? "", req.headers.get("accept-language") ?? "");
 }
 function noteFail(ip: string): void {
   const now = Date.now();
@@ -439,7 +445,7 @@ function roleOf(bearer: string | null): Role | null {
 // (unpollable otherwise). Revoked at logout, purged when expired.
 // "user" sessions carry userId + email (mail+password accounts).
 const SESSION_TTL_MS = 12 * 3600 * 1000;
-const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string }>();
+const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string; client: ClientInfo }>();
 
 /** Revokes an account's sessions (returns the count). Role change/reset/deletion. */
 function revokeUserSessions(userId: string, exceptToken?: string | null): number {
@@ -717,7 +723,7 @@ async function publicAccountRoute(p: string, req: Request): Promise<Response | n
     }
     const sess = randomBytes(24).toString("hex");
     const dbRole = u.role === "admin" ? "admin" : "user";
-    sessions.set(sess, { role: dbRole, userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
+    sessions.set(sess, { role: dbRole, userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req), client: clientOf(req) });
     audit("user-login", u.email, "session 12h", req);
     return Response.json({ ok: true, session: sess, role: dbRole, user_id: u.id, email: u.email, first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "", expiresIn: SESSION_TTL_MS / 1000 });
   }
@@ -2048,7 +2054,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             }
           }
           const sess = randomBytes(24).toString("hex");
-          sessions.set(sess, { role, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
+          sessions.set(sess, { role, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req), client: clientOf(req) });
           audit("login", role, "session 12h", req);
           return Response.json({ ok: true, session: sess, role, needAdminAccount: needAdmin(), expiresIn: SESSION_TTL_MS / 1000 });
         }
@@ -2079,7 +2085,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           setUserProfile(u.id, first, last);
           setUserPassword(u.id, await Bun.password.hash(String(b.password)));
           const sess2 = randomBytes(24).toString("hex");
-          sessions.set(sess2, { role: "admin", userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req) });
+          sessions.set(sess2, { role: "admin", userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req), client: clientOf(req) });
           audit("admin-claim", u.email, "first admin account (API key)", req);
           return Response.json({ ok: true, session: sess2, role: "admin", user_id: u.id, email: u.email, first_name: first.trim(), last_name: last.trim(), avatar: "", needAdminAccount: false, expiresIn: SESSION_TTL_MS / 1000 });
         }
@@ -2514,7 +2520,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
         if (p === "/api/auth/sessions" && req.method === "GET") {
           if (!me?.userId) return bad("user session required", 403);
           const cur = bearerOf(req);
-          const list: Array<{ id: string; current: boolean; createdAt: number; ip: string; expires: number }> = [];
+          const list: Array<{ id: string; current: boolean; createdAt: number; ip: string; expires: number; client: ClientInfo }> = [];
           for (const [tok, s] of sessions) {
             if (s.userId !== me.userId) continue;
             if (s.expires < Date.now()) continue;
@@ -2524,6 +2530,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               createdAt: (s as any).createdAt ?? 0,
               ip: (s as any).ip ?? "?",
               expires: s.expires,
+              client: (s as any).client ?? { browser: "?", os: "?", device: "unknown", lang: "?" },
             });
           }
           return Response.json({ ok: true, sessions: list });
