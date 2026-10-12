@@ -78,11 +78,23 @@ function paintStatic(): void {
     if (reader) rb.textContent = t("role_reader");
   }
   const bs = document.getElementById("bulk-start");
-  if (bs) bs.innerHTML = ic("play") + t("bulk_start");
+  if (bs) {
+    bs.innerHTML = ic("play");
+    bs.title = t("bulk_start");
+    bs.setAttribute("aria-label", t("bulk_start"));
+  }
   const bp = document.getElementById("bulk-stop");
-  if (bp) bp.innerHTML = ic("power") + t("bulk_stop");
+  if (bp) {
+    bp.innerHTML = ic("power");
+    bp.title = t("bulk_stop");
+    bp.setAttribute("aria-label", t("bulk_stop"));
+  }
   const bd = document.getElementById("bulk-del");
-  if (bd) bd.innerHTML = ic("trash-2") + t("bulk_delete");
+  if (bd) {
+    bd.innerHTML = ic("trash-2");
+    bd.title = t("bulk_delete");
+    bd.setAttribute("aria-label", t("bulk_delete"));
+  }
   const rf = document.getElementById("refresh-btn");
   if (rf) rf.title = t("msg_refresh");
 }
