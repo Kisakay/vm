@@ -57,9 +57,7 @@ function paintHvs(list: Hypervisor[]): void {
           (h) =>
             "<tr" +
             (h.active === 0 ? ' style="opacity:.55"' : "") +
-            '><td class="mono"><span class="node-heart' +
-            (h.active === 0 ? " off" : "") +
-            '" aria-hidden="true"><svg><use href="#i-heart"/></svg></span><b>' +
+            '><td class="mono"><b>' +
             esc(h.name) +
             "</b></td><td>" +
             '<div class="mono" style="font-size:12px">' +
