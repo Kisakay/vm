@@ -667,3 +667,36 @@ export function parseClient(ua: string, acceptLang: string): ClientInfo {
   else if (/Linux|X11/i.test(u)) os = "Linux";
   return { browser, os, device, lang };
 }
+
+/** Local date YYYY-MM-DD (safe lexicographic comparisons). */
+export function todayStr(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+
+/** Optional expiry: "" → null, otherwise valid YYYY-MM-DD and not past (throws otherwise). */
+export function parseExpiryDate(s: string, today = todayStr()): string | null {
+  const t = (s || "").trim();
+  if (!t) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new Error("invalid date (YYYY-MM-DD)");
+  const [y, m, d] = t.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    throw new Error("nonexistent date");
+  }
+  if (t < today) throw new Error("date already past");
+  return t;
+}
+
+/** True if the expiry is reached (date comparison, not time). */
+export function isExpired(expiresAt: string | null, today = todayStr()): boolean {
+  return !!expiresAt && expiresAt <= today;
+}
+
+/** VM description: trim + 280 chars max (throws otherwise). */
+export function checkVmDescription(s: string): string {
+  const t = (s || "").trim();
+  if (t.length > 280) throw new Error("description: 280 characters maximum");
+  if (/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f]/.test(t)) throw new Error("description: control characters forbidden");
+  return t;
+}

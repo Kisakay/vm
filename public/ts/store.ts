@@ -1,4 +1,4 @@
-import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile } from "./types.js";
+import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile, PendingVm } from "./types.js";
 import { t } from "./i18n/index.js";
 
 /** Mutable global app state (stored here to avoid import cycles). */
@@ -7,6 +7,7 @@ export const HIST_N = 90;
 
 export let VM_CACHE: VM[] = [];
 export let ISO_CACHE: IsoFile[] = [];
+export let PENDING_CACHE: PendingVm[] = [];
 export let ENV_INFO: EnvInfo = { mode: "?", host: null, console: false, totpRequired: false, serialSsh: null };
 export let ROLE: Role = "admin";
 export let SESSION: string | null = null;
@@ -64,6 +65,10 @@ export function paintHvSelect(): void {
 
 export function setVmCache(vms: VM[]): void {
   VM_CACHE = vms;
+}
+
+export function setPendingCache(pending: PendingVm[]): void {
+  PENDING_CACHE = pending;
 }
 
 export function setIsoCache(isos: IsoFile[]): void {

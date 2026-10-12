@@ -46,6 +46,14 @@ await new Promise<void>((resolve, reject) => {
 });
 ok(true, "server started (local + fakebin-cloud)");
 
+// Accounts for the pending setup (separate connection, as in prod).
+const { openUsersDb: openUdb, createUser: mkUser, setUserPassword: setPw } = await import(VM_SRC + "/users.ts");
+openUdb(USERS_DB);
+const U1 = mkUser("owner@ex.com");
+await setPw(U1.id, await Bun.password.hash("GoodPassword123"));
+const U2 = mkUser("other2@ex.com");
+await setPw(U2.id, await Bun.password.hash("GoodPassword123"));
+
 const API = `http://127.0.0.1:${HTTP_PORT}`;
 const KEY = "d".repeat(40);
 const post = async (path: string, body: unknown, key = KEY) =>
@@ -182,6 +190,61 @@ const del: any = await (await fetch(API + `/api/vms/${vmId}?deleteStorage=true`,
 ok(del.ok === true, "DELETE cloud ok");
 ok(!existsSync(`${ISO}/${vmId}-seed.iso`), "seed deleted on DELETE");
 ok(!vols().includes(`${vmId}.qcow2`), "overlay deleted on DELETE");
+
+// 11. Delegated pending setup: reservation without domain, finalization by the owner.
+const nopend: any = await post("/api/vms", { name: "web-pend", pending: true, diskSize: "20G", memory: "2G", cpu: 1 });
+ok(nopend.ok !== true, "pending without owner rejected");
+const badown: any = await post("/api/vms", { name: "web-pend", pending: true, owner: "unknown@ex.com" });
+ok(badown.ok !== true, "pending with unknown owner rejected");
+const pend: any = await post("/api/vms", {
+  name: "web-pend", pending: true, diskSize: "20G", memory: "2G", cpu: 1,
+  owner: "owner@ex.com", description: "srv de test", expiresAt: "2099-01-01",
+});
+ok(pend.ok === true && pend.pending === true && !!pend.id, "pending created");
+const duppend: any = await post("/api/vms", { name: "web-pend", iso: "/srv/isos/x.iso" });
+ok(duppend.ok !== true, "display reserved in pending → 409");
+const li: any = await get("/api/vms");
+ok(li.pending?.some((p: any) => p.display === "web-pend" && p.description === "test srv"), "pending listed (admin)");
+const lgu1: any = await post("/api/auth/user-login", { email: "owner@ex.com", password: "GoodPassword123" }, "");
+ok(lgu1.ok === true && !!lgu1.session, "login owner");
+const S1 = lgu1.session as string;
+const lgu2: any = await post("/api/auth/user-login", { email: "other2@ex.com", password: "GoodPassword123" }, "");
+const S2 = lgu2.session as string;
+const li1: any = await get("/api/vms", S1);
+ok(li1.pending?.length === 1 && li1.pending[0].display === "web-pend", "pending visible to the owner");
+ok(li1.vms?.length === 0, "no VM for the owner");
+const li2: any = await get("/api/vms", S2);
+ok((li2.pending?.length ?? 0) === 0, "pending invisible to others");
+const setupOther: any = await post(`/api/vms/pending/${pend.id}/setup`, { method: "cloud", cloud: cloud({ hostname: "x" }) }, S2);
+ok(setupOther.ok !== true, "setup by a third party rejected");
+const setupBad: any = await post(`/api/vms/pending/${pend.id}/setup`, { method: "cloud", cloud: cloud({ hostname: "Web!" }) }, S1);
+ok(setupBad.ok !== true, "invalid setup rejected (pending kept)");
+const li1b: any = await get("/api/vms", S1);
+ok(li1b.pending?.length === 1, "pending kept after failure");
+const setupOk: any = await post(`/api/vms/pending/${pend.id}/setup`, { name: "ignore-moi", method: "iso", iso: "/srv/isos/debian.iso" }, S1);
+ok(setupOk.ok === true && setupOk.method === "iso", "ISO setup by the owner (name ignored)");
+const li1c: any = await get("/api/vms", S1);
+ok((li1c.pending?.length ?? 0) === 0, "pending consumed");
+ok(li1c.vms?.some((v: any) => v.name === "web-pend" && v.description === "test srv" && v.expiresAt === "2099-01-01"), "VM created with meta");
+execSync(`mkdir -p ${STATE}/running && touch ${STATE}/running/${setupOk.id}`);
+// 12. Expiration: stale pending cancelled, expired VM shut down (30 s loop).
+const { createPending: mkPend } = await import(VM_SRC + "/users.ts");
+mkPend({ id: "pend-exp", display: "web-exp", description: "", expiresAt: "2000-01-01", owner: U1.id, cpu: 1, mem: 2, disk: 20, pool: "default", quota: null });
+let gone = false;
+for (let i = 0; i < 20 && !gone; i++) {
+  await new Promise((r) => setTimeout(r, 3000));
+  const chk: any = await get("/api/vms");
+  gone = !(chk.pending ?? []).some((p: any) => p.display === "web-exp");
+}
+ok(gone, "stale pending auto-cancelled");
+const { setVmMeta: setMeta } = await import(VM_SRC + "/users.ts");
+setMeta(setupOk.id, { expiresAt: "2000-01-01" });
+let off = false;
+for (let i = 0; i < 20 && !off; i++) {
+  await new Promise((r) => setTimeout(r, 3000));
+  off = !existsSync(`${STATE}/running/${setupOk.id}`);
+}
+ok(off, "expired VM auto-shut down");
 
 srv.kill();
 

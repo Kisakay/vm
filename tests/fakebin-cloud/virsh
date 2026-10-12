@@ -23,10 +23,15 @@ optval() {
 case "$1" in
   list) ls "$ST/doms" 2>/dev/null ;;
   dominfo)
-    # clash check: exists only if domain created
+    # clash check: exists only if domain created; running if flag present
     n="$2"
     [ -f "$ST/doms/$n" ] || { echo "error: no domain" >&2; exit 1; }
-    echo "Name: $n"; echo "State: shut off"
+    if [ -f "$ST/running/$n" ]; then echo "State: running"; else echo "State: shut off"; fi
+    echo "Name: $n"
+    ;;
+  shutdown)
+    rm -f "$ST/running/$2"
+    echo "shutdown $2" >> "$ST/calls.log"
     ;;
   pool-list) printf ' Name                 State      Autostart\n-------------------------------------------\n default              active     yes\n' ;;
   pool-dumpxml) echo "<pool type='dir'><name>$2</name><target><path>$ST/pool</path></target></pool>" ;;

@@ -18,7 +18,6 @@ export interface WizardState {
   isos: IsoFile[];
   pools: PoolInfo[];
   pool: string;
-  preset: string;
   users: Array<{ id: string; email: string }>;
   owner: string;
   quota: string;
@@ -31,17 +30,14 @@ export interface WizardState {
   password2: string;
   /** Assignment to an account: option collapsed by default (checkbox). */
   assign: boolean;
+  description: string;
+  expiresAt: string;
+  /** Delegate the software to the owner (pending setup). */
+  delegate: boolean;
   sudo: boolean;
   cloudOk: boolean;
   cloudPool: string;
 }
-
-export const PRESETS: Record<string, { cpu: number; mem: number; disk: number }> = {
-  S: { cpu: 1, mem: 2, disk: 20 },
-  M: { cpu: 2, mem: 4, disk: 40 },
-  L: { cpu: 4, mem: 8, disk: 80 },
-  XL: { cpu: 8, mem: 16, disk: 140 },
-};
 
 let WZ: WizardState | null = null;
 
@@ -53,7 +49,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "", assign: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", users: [], owner: "", quota: "", assign: false, description: "", expiresAt: "", delegate: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -109,27 +105,69 @@ function paintWizard(): void {
       t("w_name_hint") +
       "</p></div>" +
       '<div><label class="lbl">' +
-      t("w_preset") +
-      '</label><div class="presets">' +
-      Object.keys(PRESETS)
-        .map(
-          (k) =>
-            '<button type="button" class="preset' +
-            (WZ && WZ.preset === k ? " on" : "") +
-            '" data-p="' +
-            k +
-            '">' +
-            k +
-            ' <span class="mono" style="opacity:.7">' +
-            PRESETS[k].cpu +
-            "c · " +
-            PRESETS[k].mem +
-            "G · " +
-            PRESETS[k].disk +
-            "G</span></button>"
-        )
-        .join("") +
-      "</div></div></div>";
+      t("w_desc") +
+      '</label><input id="w-desc" class="inp" maxlength="280" placeholder="' +
+      t("w_desc_ph") +
+      '" value="' +
+      esc(WZ.description) +
+      '">' +
+      "</div>" +
+      '<div><label class="lbl">' +
+      t("w_expires") +
+      '</label><input id="w-expires" class="inp mono" type="date" value="' +
+      esc(WZ.expiresAt) +
+      '">' +
+      '<p class="card-d">' +
+      t("w_expires_hint") +
+      "</p></div>" +
+      (WZ.users.length
+        ? '<div><label class="lbl">' +
+          t("w_owner") +
+          "</label>" +
+          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;margin-bottom:10px">' +
+          '<input type="checkbox" class="chk" id="w-assign"' +
+          (WZ.assign ? " checked" : "") +
+          ">" +
+          t("w_assign") +
+          "</label>" +
+          (WZ.assign
+            ? (WZ.users.length > 5
+              ? '<div class="owner-search" style="margin-bottom:8px">' +
+                ic("search") +
+                '<input id="w-owner-q" class="inp" placeholder="' +
+                t("w_owner_search") +
+                '" autocomplete="off"></div>'
+              : "") +
+              '<div class="owner-list" id="w-owner-list" role="radiogroup" aria-label="' +
+              t("w_owner") +
+              '">' +
+              WZ.users.map((u) => ownerOpt(u.id, u.email, u.email, WZ?.owner === u.id)).join("") +
+              "</div>" +
+              '<div class="owner-quota' +
+              (WZ.owner ? "" : " off") +
+              '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
+              t("w_quota") +
+              "</label>" +
+              '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
+              t("w_quota_hint") +
+              '" value="' +
+              esc(WZ.quota) +
+              '"' +
+              (WZ.owner ? "" : " disabled") +
+              "></div>" +
+              '<p class="card-d" style="margin:8px 0 0">' +
+              t("w_owner_hint") +
+              "</p></div>"
+            : "") +
+          "</div>"
+        : '<div><label class="lbl">' +
+          t("w_owner") +
+          '</label><p class="card-d">' +
+          t("w_owner_nousers") +
+          ' <a href="#/users">' +
+          t("w_owner_create") +
+          "</a></p></div>") +
+      "</div>";
   }
   if (s === 2 && WZ) {
     const methodRow =
@@ -330,53 +368,14 @@ function paintWizard(): void {
           ) +
           "</div>"
         : "") +
-      (WZ.users.length
-        ? '<div><label class="lbl">' +
-          t("w_owner") +
-          "</label>" +
-          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;margin-bottom:10px">' +
-          '<input type="checkbox" class="chk" id="w-assign"' +
-          (WZ.assign ? " checked" : "") +
-          ">" +
-          t("w_assign") +
-          "</label>" +
-          (WZ.assign
-            ? (WZ.users.length > 5
-              ? '<div class="owner-search" style="margin-bottom:8px">' +
-                ic("search") +
-                '<input id="w-owner-q" class="inp" placeholder="' +
-                t("w_owner_search") +
-                '" autocomplete="off"></div>'
-              : "") +
-              '<div class="owner-list" id="w-owner-list" role="radiogroup" aria-label="' +
-              t("w_owner") +
-              '">' +
-              WZ.users.map((u) => ownerOpt(u.id, u.email, u.email, WZ?.owner === u.id)).join("") +
-              "</div>" +
-              '<div class="owner-quota' +
-              (WZ.owner ? "" : " off") +
-              '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
-              t("w_quota") +
-              "</label>" +
-              '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
-              t("w_quota_hint") +
-              '" value="' +
-              esc(WZ.quota) +
-              '"' +
-              (WZ.owner ? "" : " disabled") +
-              "></div>" +
-              '<p class="card-d" style="margin:8px 0 0">' +
-              t("w_owner_hint") +
-              "</p></div>"
-            : "") +
-          "</div>"
-        : '<div><label class="lbl">' +
-          t("w_owner") +
-          '</label><p class="card-d">' +
-          t("w_owner_nousers") +
-          ' <a href="#/users">' +
-          t("w_owner_create") +
-          "</a></p></div>") +
+      '<div><label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer">' +
+      '<input type="checkbox" class="chk" id="w-delegate"' +
+      (WZ.delegate ? " checked" : "") +
+      ">" +
+      t("w_delegate") +
+      '</label><p class="card-d" style="margin-top:6px">' +
+      t("w_delegate_hint") +
+      "</p></div>" +
       '<div class="recap" style="margin-top:10px">' +
       '<div><b class="mono">' +
       esc(WZ.name) +
@@ -393,6 +392,9 @@ function paintWizard(): void {
       (WZ.pool ? " · " + esc(WZ.pool) : "") +
       '<span id="w-recap-owner">' +
       (WZ.owner ? " · → " + esc(WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "") +
+      "</span>" +
+      '<span id="w-recap-delegate">' +
+      (WZ.delegate ? " · " + esc(t("w_delegate_on")) : "") +
       "</span>" +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
@@ -435,17 +437,6 @@ function paintWizard(): void {
       "</div></div>"
   );
   if (s === 1) {
-    document.querySelectorAll(".preset").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (!WZ) return;
-        const p = PRESETS[b.getAttribute("data-p") || "M"];
-        WZ.preset = b.getAttribute("data-p") || "M";
-        WZ.cpu = p.cpu;
-        WZ.mem = p.mem;
-        WZ.disk = p.disk;
-        paintWizard();
-      });
-    });
     document.getElementById("w-next")?.addEventListener("click", () => {
       if (!WZ) return;
       const n = input("w-name").value.trim();
@@ -454,8 +445,44 @@ function paintWizard(): void {
         return;
       }
       WZ.name = n;
+      WZ.description = input("w-desc").value;
+      WZ.expiresAt = input("w-expires").value;
       WZ.step = 2;
       paintWizard();
+    });
+    document.getElementById("w-assign")?.addEventListener("change", (e) => {
+      if (!WZ) return;
+      WZ.assign = (e.target as HTMLInputElement).checked;
+      if (!WZ.assign) {
+        WZ.owner = "";
+        WZ.quota = "";
+      }
+      paintWizard();
+    });
+    document.querySelectorAll("#w-owner-list .owner-opt").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (!WZ) return;
+        WZ.owner = b.getAttribute("data-oid") || "";
+        document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
+          const on = o.getAttribute("data-oid") === WZ?.owner;
+          o.classList.toggle("on", !!on);
+          o.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        const qr = document.getElementById("w-quota-row");
+        const qi = document.getElementById("w-quota") as HTMLInputElement | null;
+        if (qr) qr.classList.toggle("off", !WZ.owner);
+        if (qi) qi.disabled = !WZ.owner;
+      });
+    });
+    document.getElementById("w-owner-q")?.addEventListener("input", (e) => {
+      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
+        const txt = (o.textContent || "").toLowerCase();
+        (o as HTMLElement).style.display = !q || txt.includes(q) ? "" : "none";
+      });
+    });
+    document.getElementById("w-quota")?.addEventListener("input", (e) => {
+      if (WZ) WZ.quota = (e.target as HTMLInputElement).value;
     });
   }
   if (s === 2) {
@@ -633,42 +660,17 @@ function paintWizard(): void {
       const lbl = document.querySelector('#w-pool-menu [data-droplabel]') as HTMLElement | null;
       if (lbl) lbl.textContent = v;
     });
-    document.getElementById("w-assign")?.addEventListener("change", (e) => {
+    document.getElementById("w-delegate")?.addEventListener("change", (e) => {
       if (!WZ) return;
-      WZ.assign = (e.target as HTMLInputElement).checked;
-      if (!WZ.assign) {
-        WZ.owner = "";
-        WZ.quota = "";
+      WZ.delegate = (e.target as HTMLInputElement).checked;
+      if (WZ.delegate && !WZ.owner) {
+        WZ.delegate = false;
+        (e.target as HTMLInputElement).checked = false;
+        toast(t("w_delegate"), t("w_delegate_need_owner"), false);
+        return;
       }
-      paintWizard();
-    });
-    document.querySelectorAll("#w-owner-list .owner-opt").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (!WZ) return;
-        WZ.owner = b.getAttribute("data-oid") || "";
-        // Targeted re-render: radio states + quota + summary, without losing the rest.
-        document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
-          const on = o.getAttribute("data-oid") === WZ?.owner;
-          o.classList.toggle("on", !!on);
-          o.setAttribute("aria-checked", on ? "true" : "false");
-        });
-        const qr = document.getElementById("w-quota-row");
-        const qi = document.getElementById("w-quota") as HTMLInputElement | null;
-        if (qr) qr.classList.toggle("off", !WZ.owner);
-        if (qi) qi.disabled = !WZ.owner;
-        paintRecapOwner();
-      });
-    });
-    document.getElementById("w-owner-q")?.addEventListener("input", (e) => {
-      // Live filtering without re-render (keeps focus in the field).
-      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
-      document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
-        const txt = (o.textContent || "").toLowerCase();
-        (o as HTMLElement).style.display = !q || txt.includes(q) ? "" : "none";
-      });
-    });
-    document.getElementById("w-quota")?.addEventListener("input", (e) => {
-      if (WZ) WZ.quota = (e.target as HTMLInputElement).value;
+      paintRecapOwner();
+      paintRecapDelegate();
     });
     document.getElementById("w-go")?.addEventListener("click", doCreate);
   }
@@ -679,6 +681,13 @@ function paintRecapOwner(): void {
   const el = document.getElementById("w-recap-owner");
   if (!el || !WZ) return;
   el.textContent = WZ.owner ? " · → " + (WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "";
+}
+
+/** "Pending setup" note in the summary. */
+function paintRecapDelegate(): void {
+  const el = document.getElementById("w-recap-delegate");
+  if (!el || !WZ) return;
+  el.textContent = WZ.delegate ? " · " + t("w_delegate_on") : "";
 }
 
 const CLOUD_DISTROS = ["debian-13", "ubuntu-24.04"];
@@ -932,7 +941,20 @@ async function doCreate(): Promise<void> {
     const j = (await api("/api/vms", {
       method: "POST",
       body: JSON.stringify(
-        WZ.method === "cloud"
+        WZ.delegate && WZ.owner
+          ? {
+            name: WZ.name,
+            pending: true,
+            diskSize: String(WZ.disk) + "G",
+            memory: String(WZ.mem) + "G",
+            cpu: WZ.cpu,
+            pool: WZ.pool || undefined,
+            owner: WZ.owner,
+            backupQuota: quota,
+            description: WZ.description.trim() || undefined,
+            expiresAt: WZ.expiresAt || undefined,
+          }
+          : WZ.method === "cloud"
           ? {
             name: WZ.name,
             method: "cloud",
@@ -942,6 +964,8 @@ async function doCreate(): Promise<void> {
             pool: WZ.pool || undefined,
             owner: WZ.owner || undefined,
             backupQuota: quota,
+            description: WZ.description.trim() || undefined,
+            expiresAt: WZ.expiresAt || undefined,
             cloud: {
               distro: WZ.distro,
               hostname: cloudHostname(),
@@ -960,14 +984,20 @@ async function doCreate(): Promise<void> {
             pool: WZ.pool || undefined,
             owner: WZ.owner || undefined,
             backupQuota: quota,
+            description: WZ.description.trim() || undefined,
+            expiresAt: WZ.expiresAt || undefined,
           }
       ),
-    })) as { message: string };
+    })) as { message: string; pending?: boolean };
     toast(j.message);
     logA("create " + WZ.name);
     if (WZ) {
       WZ.password = "";
       WZ.password2 = "";
+    }
+    if (j.pending) {
+      go("#/machines");
+      return;
     }
     go("#/vm/" + encodeURIComponent(WZ.name));
   } catch (e) {

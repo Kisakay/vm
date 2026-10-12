@@ -1,5 +1,5 @@
-import { getBearer, onUnauthorized, setVmCache, setIsoCache, HV } from "./store.js";
-import type { VM, IsoFile } from "./types.js";
+import { getBearer, onUnauthorized, setVmCache, setIsoCache, setPendingCache, HV } from "./store.js";
+import type { VM, IsoFile, PendingVm } from "./types.js";
 
 export interface ApiOptions {
   method?: string;
@@ -42,6 +42,7 @@ export async function fetchVMs(): Promise<VM[]> {
   const j = await api("/api/vms");
   const vms = (j as { vms: VM[] }).vms;
   setVmCache(vms);
+  setPendingCache(((j as { pending?: PendingVm[] }).pending || []) as PendingVm[]);
   return vms;
 }
 

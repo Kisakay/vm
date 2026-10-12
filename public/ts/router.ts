@@ -12,6 +12,7 @@ import { vIsos } from "./views/isos.js";
 import { vRoadmap } from "./views/roadmap.js";
 import { vSettings } from "./views/settings.js";
 import { vDetail, isDetailOpen, paintDetailHead, stopDetail } from "./views/detail.js";
+import { vSetup } from "./views/setup.js";
 import { vSerial, stopSerial } from "./views/serial.js";
 import { vNetworks } from "./views/networks.js";
 import { vAudit } from "./views/audit.js";
@@ -19,7 +20,7 @@ import { vUsers } from "./views/users.js";
 import { vHypervisors } from "./views/hypervisors.js";
 import { renderOnboarding } from "./views/onboarding.js";
 
-const TITLES: Record<Exclude<RouteName, "vm" | "serial" | "onboarding">, string> = {
+const TITLES: Record<Exclude<RouteName, "vm" | "serial" | "setup" | "onboarding">, string> = {
   dashboard: "t_dashboard",
   machines: "t_machines",
   create: "t_create",
@@ -82,7 +83,7 @@ export function route(): void {
     go("#/dashboard");
     return;
   }
-  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users" || r.name === "serial" || r.name === "hypervisors")) {
+  if (ROLE === "reader" && (r.name === "create" || r.name === "audit" || r.name === "users" || r.name === "serial" || r.name === "hypervisors" || r.name === "setup")) {
     go("#/dashboard");
     return;
   }
@@ -99,6 +100,11 @@ export function route(): void {
   if (r.name === "serial") {
     setTitle(t("serial_title") + " · " + (r.param || ""));
     vSerial(r.param || "");
+    return;
+  }
+  if (r.name === "setup") {
+    setTitle(t("setup_title"));
+    vSetup(r.param || "");
     return;
   }
   if (!(r.name in TITLES)) {

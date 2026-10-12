@@ -1,12 +1,12 @@
 import { ic, esc, mib, osIcon } from "../utils.js";
-import { VM_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQuery, setMachView, setMachSort } from "../store.js";
-import { fetchVMs } from "../api.js";
-import { view } from "../ui.js";
+import { VM_CACHE, PENDING_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQuery, setMachView, setMachSort } from "../store.js";
+import { fetchVMs, api } from "../api.js";
+import { view, toast, expiryBadge } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
 import { startListTimer } from "../timers.js";
 import { go } from "../nav.js";
 import { act, openConsole } from "../actions.js";
-import type { VM } from "../types.js";
+import type { VM, PendingVm } from "../types.js";
 
 export async function vMachines(): Promise<void> {
   view(
@@ -81,7 +81,9 @@ function sortVal(v: VM, k: string): string | number {
 
 export function filteredVMs(): VM[] {
   const q = (MACH_Q || "").toLowerCase();
-  const vms = VM_CACHE.filter((v) => v.name.toLowerCase().indexOf(q) !== -1);
+  const vms = VM_CACHE.filter(
+    (v) => v.name.toLowerCase().indexOf(q) !== -1 || (v.description || "").toLowerCase().indexOf(q) !== -1
+  );
   const k = MACH_SORT.key;
   const d = MACH_SORT.dir;
   vms.sort((a, b) => {
@@ -92,16 +94,89 @@ export function filteredVMs(): VM[] {
   return vms;
 }
 
+function filteredPending(): PendingVm[] {
+  const q = (MACH_Q || "").toLowerCase();
+  return PENDING_CACHE.filter((p) => p.display.toLowerCase().indexOf(q) !== -1 || (p.description || "").toLowerCase().indexOf(q) !== -1);
+}
+
+/** "Pending setup" cards (above the list, in both modes). */
+function paintPending(host: HTMLElement): void {
+  const list = filteredPending();
+  const wrap = document.createElement("div");
+  wrap.className = "grid";
+  wrap.style.marginBottom = list.length ? "14px" : "0";
+  list.forEach((p) => {
+    const el = document.createElement("div");
+    el.className = "card vmcard";
+    el.style.display = "flex";
+    el.style.flexDirection = "column";
+    el.innerHTML =
+      '<div class="card-h" style="display:flex;gap:10px;align-items:flex-start">' +
+      '<div style="flex:1;min-width:0"><h2 class="card-t">' +
+      ic("clock") +
+      '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">' +
+      esc(p.display) +
+      "</span></h2>" +
+      '<div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge">' +
+      t("w_delegate_on") +
+      "</span>" +
+      expiryBadge(p.expiresAt) +
+      "</div>" +
+      (p.description ? '<p class="card-d" style="margin-top:8px">' + esc(p.description) + "</p>" : "") +
+      "</div></div>" +
+      '<div class="card-c" style="padding-top:12px">' +
+      '<div class="spec">' +
+      ic("cpu") +
+      "<span><b>" +
+      p.cpu +
+      "</b> vCPU · <b>" +
+      Math.round(p.mem / 1024) +
+      "</b> G · <b>" +
+      p.disk +
+      "G</b></span></div></div>" +
+      '<div class="card-f" style="margin-top:auto"><button class="btn btn-default btn-sm" data-setup="' +
+      esc(p.id) +
+      '">' +
+      ic("plus") +
+      t("pend_setup") +
+      '</button><button class="btn btn-ghost btn-sm" data-penddel="' +
+      esc(p.id) +
+      '" title="' +
+      t("del_go") +
+      '">' +
+      ic("trash-2") +
+      "</button></div>";
+    el.querySelector("[data-setup]")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      go("#/setup/" + encodeURIComponent(p.id));
+    });
+    el.querySelector("[data-penddel]")?.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      try {
+        await api("/api/vms/pending/" + encodeURIComponent(p.id), { method: "DELETE" });
+        toast(t("pend_cancelled"));
+        await fetchVMs();
+        paintMachines();
+      } catch (e) {
+        toast(t("msg_err"), e instanceof Error ? e.message : String(e), false);
+      }
+    });
+    wrap.appendChild(el);
+  });
+  host.appendChild(wrap);
+}
+
 export function paintCards(): void {
   const box = document.getElementById("cards");
   if (!box) return;
   box.className = "grid";
+  box.innerHTML = "";
+  paintPending(box);
   const vms = filteredVMs();
-  if (!vms.length) {
+  if (!vms.length && !filteredPending().length) {
     box.innerHTML = '<div class="card empty">' + t("none_vm") + "</div>";
     return;
   }
-  box.innerHTML = "";
   vms.forEach((v) => {
     const running = /running/i.test(v.state);
     const os = v.os || { family: "other", label: "?" };
@@ -127,7 +202,11 @@ export function paintCards(): void {
       (running ? t("st_running") : t("st_stopped")) +
       '</span><span class="badge">' +
       esc(os.label) +
-      "</span></div></div></div>" +
+      "</span>" +
+      expiryBadge(v.expiresAt) +
+      "</div>" +
+      (v.description ? '<p class="card-d" style="margin:8px 0 0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">' + esc(v.description) + "</p>" : "") +
+      "</div></div>" +
       '<div class="card-c" style="padding-top:12px">' +
       '<div class="spec">' +
       ic("cpu") +
@@ -178,8 +257,9 @@ export function paintCards(): void {
 export function paintTable(): void {
   const box = document.getElementById("cards");
   if (!box) return;
-  box.className = "card";
-  (box as HTMLElement).style.overflow = "hidden";
+  box.className = "";
+  box.innerHTML = "";
+  paintPending(box);
   const vms = filteredVMs();
   const th = (k: string, l: string): string => {
     const a = MACH_SORT.key === k ? (MACH_SORT.dir === 1 ? " ▲" : " ▼") : "";
@@ -246,7 +326,10 @@ export function paintTable(): void {
       );
     })
     .join("");
-  box.innerHTML =
+  const card = document.createElement("div");
+  card.className = "card";
+  card.style.overflow = "hidden";
+  card.innerHTML =
     '<table class="tbl"><tr><th><input type="checkbox" class="chk" id="sel-all"></th>' +
     th("name", t("col_vm")) +
     th("state", t("col_state")) +
@@ -257,6 +340,7 @@ export function paintTable(): void {
     "</th><th></th></tr>" +
     (rows || '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:26px">' + t("none_vm") + "</td></tr>") +
     "</table>";
+  box.appendChild(card);
   box.querySelectorAll("[data-sort]").forEach((h) => {
     h.addEventListener("click", () => {
       setMachSort(h.getAttribute("data-sort") || "name");

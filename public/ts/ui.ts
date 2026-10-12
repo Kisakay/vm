@@ -1,4 +1,5 @@
 import { $, ic, esc } from "./utils.js";
+import { t } from "./i18n/index.js";
 
 /** Hides the loading screen (static overlay). Idempotent. */
 export function hideSplash(): void {
@@ -81,7 +82,15 @@ export function skelRows(n = 3, h = 44): string {
   return '<div style="display:grid;gap:10px" aria-hidden="true">' + s + "</div>";
 }
 
-/** Skeleton page (whole views: users, nodes): title + rows. */
+/** Expiry badge (VM or pending): empty if no date. */
+export function expiryBadge(expiresAt: string | null | undefined): string {
+  if (!expiresAt) return "";
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const now = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  if (expiresAt <= now) return '<span class="badge badge-danger">' + t("pend_expired") + "</span>";
+  return '<span class="badge">' + t("pend_expires") + " " + esc(expiresAt) + "</span>";
+}
 export function skelPage(): string {
   return (
     '<div class="card" aria-hidden="true"><div class="card-c" style="display:grid;gap:10px">' +

@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient } from "./lib.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib.ts";
 import { inviteMail, resetMail } from "./smtp.ts";
 
 let fails = 0;
@@ -251,6 +251,26 @@ eq(parseClient(MAC, "fr-FR"), { browser: "Chrome 131", os: "macOS", device: "lap
 eq(parseClient("curl/8.5.0", ""), { browser: "curl 8.5", os: "?", device: "server", lang: "?" }, "curl client = server");
 eq(parseClient("", ""), { browser: "?", os: "?", device: "unknown", lang: "?" }, "empty client = unknown");
 eq(parseClient("Wget/1.21 (linux-gnu)", "en"), { browser: "Wget 1.21", os: "?", device: "server", lang: "en" }, "wget client = server");
+
+// Description + expiry (wizard step 1).
+eq(checkVmDescription("  srv web  "), "srv web", "description trim");
+let descThrew = 0;
+try { checkVmDescription("x".repeat(281)); } catch { descThrew++; }
+try { checkVmDescription("a\rb"); } catch { descThrew++; }
+eq(descThrew, 2, "description rejections (length/control)");
+eq(parseExpiryDate("", "2026-10-12"), null, "empty expiry = null");
+eq(parseExpiryDate("2026-10-13", "2026-10-12"), "2026-10-13", "expiry future");
+eq(parseExpiryDate("2026-10-12", "2026-10-12"), "2026-10-12", "expiry today");
+let expThrew = 0;
+try { parseExpiryDate("12/10/2026", "2026-10-12"); } catch { expThrew++; }
+try { parseExpiryDate("2026-02-30", "2026-10-12"); } catch { expThrew++; }
+try { parseExpiryDate("2026-10-11", "2026-10-12"); } catch { expThrew++; }
+eq(expThrew, 3, "expiry rejections (format/nonexistent/past)");
+eq(isExpired(null, "2026-10-12"), false, "no expiry = never expired");
+eq(isExpired("2026-10-13", "2026-10-12"), false, "future = active");
+eq(isExpired("2026-10-12", "2026-10-12"), true, "day D = expired");
+eq(isExpired("2026-10-11", "2026-10-12"), true, "past = expired");
+eq(/^\d{4}-\d{2}-\d{2}$/.test(todayStr()), true, "todayStr format");
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

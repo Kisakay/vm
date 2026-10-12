@@ -42,6 +42,8 @@ export function openUsersDb(path: string): Database {
   }
   mkdirSync(dirname(path), { recursive: true });
   db = new Database(path, { create: true });
+  // Concurrent writes (API + timer): wait for the lock instead of failing.
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec(`CREATE TABLE IF NOT EXISTS users(
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass_hash TEXT,
@@ -307,6 +309,15 @@ export function unassignVm(vm: string): void {
   needDb().query("DELETE FROM vm_meta WHERE vm = ?").run(vm);
 }
 
+/** Idempotent additive migrations of `vm_meta` (description, expiry). */
+function ensureVmMetaColumns(): void {
+  const cols = new Set(
+    (needDb().query("PRAGMA table_info(vm_meta)").all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!cols.has("description")) needDb().exec("ALTER TABLE vm_meta ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  if (!cols.has("expires_at")) needDb().exec("ALTER TABLE vm_meta ADD COLUMN expires_at TEXT");
+}
+
 /** Storage pool of a VM (chosen at creation, default 'default'). */
 export function vmPool(vm: string): string {
   try {
@@ -318,13 +329,206 @@ export function vmPool(vm: string): string {
 }
 
 export function setVmPool(vm: string, pool: string): void {
+  ensureVmMetaColumns();
   needDb().query("INSERT INTO vm_meta(vm, pool) VALUES(?,?) ON CONFLICT(vm) DO UPDATE SET pool = excluded.pool").run(vm, pool);
+}
+
+export interface VmMeta {
+  pool: string;
+  description: string;
+  expiresAt: string | null;
+}
+
+/** Meta of a VM (pool + description + expiry). Missing = defaults. */
+export function getVmMeta(vm: string): VmMeta {
+  try {
+    ensureVmMetaColumns();
+    const r = needDb().query("SELECT pool, description, expires_at FROM vm_meta WHERE vm = ?").get(vm) as {
+      pool: string;
+      description: string;
+      expires_at: string | null;
+    } | null;
+    if (!r) return { pool: "default", description: "", expiresAt: null };
+    return { pool: r.pool || "default", description: r.description || "", expiresAt: r.expires_at || null };
+  } catch {
+    return { pool: "default", description: "", expiresAt: null };
+  }
+}
+
+/** Partial meta update (undefined fields = unchanged). */
+export function setVmMeta(vm: string, patch: { pool?: string; description?: string; expiresAt?: string | null }): void {
+  ensureVmMetaColumns();
+  const cur = getVmMeta(vm);
+  const pool = patch.pool ?? cur.pool;
+  const description = patch.description ?? cur.description;
+  const expiresAt = patch.expiresAt === undefined ? cur.expiresAt : patch.expiresAt;
+  needDb()
+    .query("INSERT INTO vm_meta(vm, pool, description, expires_at) VALUES(?,?,?,?) ON CONFLICT(vm) DO UPDATE SET pool = excluded.pool, description = excluded.description, expires_at = excluded.expires_at")
+    .run(vm, pool, description, expiresAt);
+}
+
+/** All metas (expiry loop). */
+export function listVmMeta(): Array<{ vm: string; pool: string; description: string; expiresAt: string | null }> {
+  try {
+    ensureVmMetaColumns();
+    return (needDb().query("SELECT vm, pool, description, expires_at FROM vm_meta").all() as Array<{
+      vm: string;
+      pool: string;
+      description: string;
+      expires_at: string | null;
+    }>).map((r) => ({ vm: r.vm, pool: r.pool || "default", description: r.description || "", expiresAt: r.expires_at || null }));
+  } catch {
+    return [];
+  }
 }
 
 /** Backup quota of a VM (default 3 if not configured). */
 export function vmQuota(vm: string): number {
   const r = needDb().query("SELECT max_backups FROM vm_quota WHERE vm = ?").get(vm) as { max_backups: number } | null;
   return r ? r.max_backups : 3;
+}
+
+export interface PendingVm {
+  id: string;
+  display: string;
+  description: string;
+  expiresAt: string | null;
+  owner: string;
+  cpu: number;
+  mem: number;
+  disk: number;
+  pool: string;
+  quota: number | null;
+  createdAt: number;
+}
+
+function ensurePendingTable(): void {
+  needDb().exec(`CREATE TABLE IF NOT EXISTS vm_pending(
+    id TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL, description TEXT NOT NULL DEFAULT '',
+    expires_at TEXT, owner TEXT NOT NULL, cpu INTEGER NOT NULL, mem INTEGER NOT NULL,
+    disk INTEGER NOT NULL, pool TEXT NOT NULL DEFAULT 'default', quota INTEGER, created_at INTEGER NOT NULL);`);
+}
+
+/** Creates a "pending setup" reservation (no libvirt domain). */
+export function createPending(p: Omit<PendingVm, "createdAt">): PendingVm {
+  ensurePendingTable();
+  const row: PendingVm = { ...p, createdAt: Date.now() };
+  needDb()
+    .query("INSERT INTO vm_pending(id, display, description, expires_at, owner, cpu, mem, disk, pool, quota, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+    .run(row.id, row.display, row.description, row.expiresAt, row.owner, row.cpu, row.mem, row.disk, row.pool, row.quota, row.createdAt);
+  return row;
+}
+
+function pendingRow(r: {
+  id: string;
+  display: string;
+  description: string;
+  expires_at: string | null;
+  owner: string;
+  cpu: number;
+  mem: number;
+  disk: number;
+  pool: string;
+  quota: number | null;
+  created_at: number;
+}): PendingVm {
+  return {
+    id: r.id,
+    display: r.display,
+    description: r.description || "",
+    expiresAt: r.expires_at || null,
+    owner: r.owner,
+    cpu: r.cpu,
+    mem: r.mem,
+    disk: r.disk,
+    pool: r.pool || "default",
+    quota: r.quota,
+    createdAt: r.created_at,
+  };
+}
+
+export function getPending(id: string): PendingVm | null {
+  try {
+    ensurePendingTable();
+    const r = needDb().query("SELECT * FROM vm_pending WHERE id = ?").get(id) as {
+      id: string;
+      display: string;
+      description: string;
+      expires_at: string | null;
+      owner: string;
+      cpu: number;
+      mem: number;
+      disk: number;
+      pool: string;
+      quota: number | null;
+      created_at: number;
+    } | null;
+    return r ? pendingRow(r) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function listPending(): PendingVm[] {
+  try {
+    ensurePendingTable();
+    return (needDb().query("SELECT * FROM vm_pending ORDER BY created_at").all() as Array<{
+      id: string;
+      display: string;
+      description: string;
+      expires_at: string | null;
+      owner: string;
+      cpu: number;
+      mem: number;
+      disk: number;
+      pool: string;
+      quota: number | null;
+      created_at: number;
+    }>).map(pendingRow);
+  } catch {
+    return [];
+  }
+}
+
+export function pendingDisplayExists(display: string): boolean {
+  try {
+    ensurePendingTable();
+    return !!needDb().query("SELECT id FROM vm_pending WHERE display = ?").get(display);
+  } catch {
+    return false;
+  }
+}
+
+export function getPendingByDisplay(display: string): PendingVm | null {
+  try {
+    ensurePendingTable();
+    const r = needDb().query("SELECT * FROM vm_pending WHERE display = ?").get(display) as {
+      id: string;
+      display: string;
+      description: string;
+      expires_at: string | null;
+      owner: string;
+      cpu: number;
+      mem: number;
+      disk: number;
+      pool: string;
+      quota: number | null;
+      created_at: number;
+    } | null;
+    return r ? pendingRow(r) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function deletePending(id: string): boolean {
+  try {
+    ensurePendingTable();
+    const r = needDb().query("DELETE FROM vm_pending WHERE id = ?").run(id);
+    return Number(r.changes ?? 0) > 0;
+  } catch {
+    return false;
+  }
 }
 
 export function setVmQuota(vm: string, max: number): void {

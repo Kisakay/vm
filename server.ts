@@ -19,10 +19,10 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, append
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
-import { parseClient, parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
+import { parseClient, parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
 import type { ClientInfo } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserTotpPending, getUserTotpPending, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserTotpPending, getUserTotpPending, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, getVmMeta, setVmMeta, listVmMeta, createPending, getPending, listPending, pendingDisplayExists, getPendingByDisplay, deletePending, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -611,6 +611,76 @@ function applyOwner(
   audit("assign", vm, `${note} -> ${out.user.email}${out.quota !== null ? ` quota=${out.quota}` : ""}`, req);
 }
 
+/** Creates a "pending setup" reservation (POST /api/vms {pending:true}):
+ *  identity + hardware + owner, WITHOUT a libvirt domain. The software will be
+ *  configured later (by the owner via /pending/:id/setup). */
+async function createPendingVm(b: any, req: Request, hv: HV, T: string): Promise<Response> {
+  if (!udb()) return bad("accounts disabled", 503);
+  const display = String(b?.name ?? "").trim();
+  if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)");
+  try {
+    if (resolveVmId(display) !== null) return bad(`name '${display}' already in use`, 409);
+  } catch {}
+  try {
+    if (pendingDisplayExists(display)) return bad(`name '${display}' already reserved (pending setup)`, 409);
+  } catch {}
+  const clash = await run(virshCmd(["dominfo", display]));
+  if (clash.code === 0) {
+    try {
+      setVmName(display, display);
+    } catch {}
+    return bad(`name '${display}' already in use`, 409);
+  }
+  const memMiB = parseMemToMiB(String(b?.memory ?? "4G"));
+  const diskStr = parseDiskToG(String(b?.diskSize ?? "40G"));
+  // parseDiskToG normalizes to a string ("20G"/"512M"): the pending stores numeric.
+  const diskGB = (() => {
+    const m = /^([\d.]+)([GMK])$/.exec(diskStr);
+    if (!m) return 40;
+    const n = parseFloat(m[1]);
+    const g = m[2] === "G" ? n : m[2] === "M" ? n / 1024 : n / 1048576;
+    return Math.max(1, Math.round(g));
+  })();
+  const vcpus = Number(b?.cpu ?? 2);
+  if (!Number.isInteger(vcpus) || vcpus < 1 || vcpus > 64) return bad("invalid cpu (1-64)");
+  const poolReq = String(b?.pool ?? "").trim();
+  if (poolReq && !NAME_RE.test(poolReq)) return bad("invalid pool (a-z, 0-9, _ - .)", 400);
+  const rp = await resolvePool(poolReq || undefined);
+  if (!rp.ok) return bad(rp.error ?? "pool unavailable", 400);
+  const own: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
+  const ownErr = checkOwner(b, own);
+  if (ownErr) return ownErr;
+  if (!own.user) return bad("pending setup requires an assigned account (who will configure the VM)", 400);
+  let description = "";
+  let expiresAt: string | null = null;
+  try {
+    description = checkVmDescription(b.description ?? "");
+    expiresAt = parseExpiryDate(b.expiresAt ?? "");
+  } catch (e: any) {
+    return bad(e?.message ?? "invalid meta", 400);
+  }
+  const id = randomUUID();
+  try {
+    createPending({
+      id,
+      display,
+      description,
+      expiresAt,
+      owner: own.user.id,
+      cpu: vcpus,
+      mem: memMiB,
+      disk: diskGB,
+      pool: rp.pool as string,
+      quota: own.quota,
+    });
+  } catch {
+    return bad(`name '${display}' already reserved (pending setup)`, 409);
+  }
+  audit("pending", T + display, `reserved for ${own.user.email} (${vcpus}c/${memMiB}M/${diskGB}G)`, req);
+  notify("vm.pending", { hv: hv.name, vm: display, owner: own.user.email });
+  return Response.json({ ok: true, pending: true, id, message: `VM '${display}' awaiting setup (${own.user.email} will configure the software)` });
+}
+
 export interface CloudCreateOpts {
   distro: string;
   hostname: string;
@@ -1067,6 +1137,41 @@ setInterval(() => {
       }
       }
     }
+    // Expiration (dates, not times): expired pendings cancelled, expired
+    // VMs powered off (once a day, best-effort).
+    void (async () => {
+    try {
+      if (udb()) {
+        const today = todayStr();
+        for (const pd of listPending()) {
+          if (!isExpired(pd.expiresAt, today)) continue;
+          const key = "exp-pending/" + pd.id;
+          if (schedDone.get(key) === today) continue;
+          schedDone.set(key, today);
+          deletePending(pd.id);
+          audit("expiry", pd.display, "pending cancelled (date exceeded)");
+          notify("vm.expired", { vm: pd.display, pending: true });
+        }
+        for (const m of listVmMeta()) {
+          if (!isExpired(m.expiresAt, today)) continue;
+          const key = "exp-vm/" + m.vm;
+          if (schedDone.get(key) === today) continue;
+          const st = await run(virshCmd(["dominfo", m.vm]));
+          if (st.code !== 0) continue;
+          if (!/State:\s*running/i.test(st.out)) {
+            schedDone.set(key, today);
+            continue;
+          }
+          const r = await run(virshCmd(["shutdown", m.vm]));
+          if (r.code === 0) schedDone.set(key, today);
+          audit("expiry", vmDisp(m.vm), r.code === 0 ? "powered off (date exceeded)" : "shutdown failed: " + (r.err || ""));
+          notify("vm.expired", { vm: vmDisp(m.vm), ok: r.code === 0 });
+        }
+      }
+    } catch (e: any) {
+      console.error("[expiry] " + (e?.message ?? e));
+    }
+    })();
   } catch (e: any) {
     console.error("[sched] " + (e?.message ?? e));
   }
@@ -2620,10 +2725,24 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
 
         if (p === "/api/vms" && req.method === "GET") {
           const all = await listVMs();
+          const withMeta = (v: (typeof all)[number]) => {
+            if (!udb()) return v;
+            try {
+              const m = getVmMeta(v.uuid);
+              return { ...v, description: m.description, expiresAt: m.expiresAt };
+            } catch {
+              return v;
+            }
+          };
+          const pendAll = udb() ? listPending() : [];
           if (role === "user") {
             if (!me?.userId || !udb()) return bad("user session required", 403);
             const mine = new Set(ownedVms(me.userId).map((id) => vmDisp(id)));
-            return Response.json({ ok: true, vms: all.filter((v) => mine.has(v.name)) });
+            return Response.json({
+              ok: true,
+              vms: all.filter((v) => mine.has(v.name)).map(withMeta),
+              pending: pendAll.filter((pd) => pd.owner === me.userId),
+            });
           }
           // P4: the admin sees owner + quota per VM (best-effort).
           if (udb()) {
@@ -2637,8 +2756,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
                   if (!cache.has(oid)) cache.set(oid, getUserById(oid)?.email ?? "");
                   owner = cache.get(oid) || null;
                 }
-                return { ...v, owner, quota: vmQuota(v.uuid) };
+                return { ...withMeta(v), owner, quota: vmQuota(v.uuid) };
               }),
+              pending: pendAll,
             });
           }
           return Response.json({ ok: true, vms: all });
@@ -2913,6 +3033,13 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
 
         if (p === "/api/vms" && req.method === "POST") {
           const b = (await req.json().catch(() => ({}))) as any;
+          if (b.pending === true) return createPendingVm(b, req, hv, T);
+          return doCreateVm(b, req, hv, T);
+        }
+
+        // Creation body (shared: direct creation + finalization of a pending).
+        // ignorePendingId = finalization: the reservation in progress does not block.
+        async function doCreateVm(b: any, req: Request, hv: HV, T: string, ignorePendingId?: string | null): Promise<Response> {
           const { name, iso, diskSize = "40G", memory = "4G", cpu = 2, method, cloud } = b;
           const isCloud = (method ?? "iso") === "cloud";
           if (method !== undefined && method !== "iso" && method !== "cloud") {
@@ -2921,6 +3048,14 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           // `name` = display (unique, charset unchanged); the libvirt name is a uuidv4.
           const display = String(name ?? "").trim();
           if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)");
+          let description = "";
+          let expiresAt: string | null = null;
+          try {
+            description = checkVmDescription(b.description ?? "");
+            expiresAt = parseExpiryDate(b.expiresAt ?? "");
+          } catch (e: any) {
+            return bad(e?.message ?? "invalid meta", 400);
+          }
           if (!isCloud) {
             if (!iso || String(iso).includes(";") || String(iso).includes("|") || String(iso).includes("$")) return bad("invalid ISO path");
           }
@@ -2930,6 +3065,12 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (!Number.isInteger(vcpus) || vcpus < 1 || vcpus > 64) return bad("invalid cpu (1-64)");
           try {
             if (udb() && resolveVmId(display) !== null) return bad(`name '${display}' already in use`, 409);
+          } catch {}
+          try {
+            if (udb()) {
+              const clash = getPendingByDisplay(display);
+              if (clash && clash.id !== ignorePendingId) return bad(`name '${display}' already reserved (pending setup)`, 409);
+            }
           } catch {}
           // Safety net: unmapped libvirt domain with the same name (created outside the panel).
           const clash = await run(virshCmd(["dominfo", display]));
@@ -3060,6 +3201,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             try {
               if (udb()) setVmPool(vmId, poolName);
             } catch {}
+            try {
+              if (udb()) setVmMeta(vmId, { description, expiresAt });
+            } catch {}
             applyOwner(vmId, own, "created", req);
             return Response.json({ ok: true, id: vmId, method: isCloud ? "cloud" : "iso", message: `VM '${display}' created on ${remoteHost()} (${vcpus} CPU, ${memMiB} MiB, ${disk} pool ${poolName}${rp.auto ? " auto" : ""}${img2 ? " cloud " + img2.label + " (seed kept)" : ""})`, pool: poolName, poolAuto: !!rp.auto });
           }
@@ -3148,7 +3292,65 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           audit("create", T + display, `${vcpus}c/${memMiB}M/${disk} local` + (isCloud ? " cloud:" + (cloudOut.opts as CloudCreateOpts).distro : ""), req);
           notify("vm.created", { hv: hv.name, vm: display, cpu: vcpus, memory: memMiB, disk });
           applyOwner(vmId, own, "created", req);
+          try {
+            if (udb()) setVmMeta(vmId, { pool: poolName, description, expiresAt });
+          } catch {}
           return Response.json({ ok: true, id: vmId, method: isCloud ? "cloud" : "iso", message: `VM '${display}' created (${vcpus} CPU, ${memMiB} MiB, ${disk})` + (isCloud ? " cloud " + CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro].label + " (seed kept)" : "") });
+        }
+
+        if (p === "/api/vms/pending" && req.method === "GET") {
+          if (!udb()) return bad("accounts disabled", 503);
+          const all = listPending();
+          const mine = role === "admin" ? all : all.filter((pd) => isUserSession && me?.userId === pd.owner);
+          return Response.json({ ok: true, pending: mine });
+        }
+
+        {
+          const pm = p.match(/^\/api\/vms\/pending\/([^/]+)(\/.*)?$/);
+          if (pm) {
+            if (!udb()) return bad("accounts disabled", 503);
+            const pid = decodeURIComponent(pm[1]);
+            const rest = pm[2] ?? "";
+            const pd = getPending(pid);
+            if (!pd) return bad("pending not found", 404);
+            const canSee = role === "admin" || (isUserSession && me?.userId === pd.owner);
+            if (!canSee) return bad("VM not assigned to this account", 403);
+            if (rest === "/setup" && req.method === "POST") {
+              const b = (await req.json().catch(() => ({}))) as any;
+              const ownerUser = getUserById(pd.owner);
+              const b2 = {
+                name: pd.display,
+                diskSize: String(pd.disk) + "G",
+                memory: String(pd.mem) + "M",
+                cpu: pd.cpu,
+                pool: pd.pool,
+                owner: ownerUser?.email ?? pd.owner,
+                backupQuota: pd.quota ?? undefined,
+                description: pd.description,
+                expiresAt: pd.expiresAt ?? undefined,
+                method: b.method,
+                iso: b.iso,
+                cloud: b.cloud,
+              };
+              const resp = await doCreateVm(b2, req, hv, T, pid);
+              const j = (await resp.clone().json().catch(() => null)) as { ok?: boolean } | null;
+              if (resp.status >= 200 && resp.status < 300 && j?.ok) {
+                deletePending(pid);
+                audit("pending", T + pd.display, "setup completed", req);
+                notify("vm.pending-done", { hv: hv.name, vm: pd.display });
+              }
+              return resp;
+            }
+            if (rest === "" && req.method === "DELETE") {
+              if (role !== "admin" && !(isUserSession && me?.userId === pd.owner)) {
+                return bad("admin required", 403);
+              }
+              deletePending(pid);
+              audit("pending", T + pd.display, "reservation cancelled", req);
+              return Response.json({ ok: true });
+            }
+            return bad("unknown route", 404);
+          }
         }
 
         if (p === "/api/vms/define" && req.method === "POST") {

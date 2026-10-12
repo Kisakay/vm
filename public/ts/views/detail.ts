@@ -1,7 +1,7 @@
 import { ic, esc, input, osIcon } from "../utils.js";
 import { VM_CACHE, ENV_INFO } from "../store.js";
 import { api, fetchVMs } from "../api.js";
-import { view, toast, logA, skelRows } from "../ui.js";
+import { view, toast, logA, skelRows, expiryBadge } from "../ui.js";
 import { t, fmtB, memU, dowShort } from "../i18n/index.js";
 import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
@@ -119,7 +119,10 @@ function vmHead(name: string): string {
     '</span><span class="badge">' +
     esc(os.label) +
     "</span>" +
+    expiryBadge(v.expiresAt) +
     g +
+    "</div>" +
+    (v.description ? '<p class="card-d" style="margin-top:8px;max-width:640px">' + esc(v.description) + "</p>" : "") +
     "</div></div>" +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-default needs-owner" data-console>' +
     ic("monitor") +

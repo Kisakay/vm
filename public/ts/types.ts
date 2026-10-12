@@ -38,6 +38,25 @@ export interface VM {
   /** Provided for the admin: owner + backup quota. */
   owner?: string | null;
   quota?: number;
+  /** Meta (wizard step 1): description + expiration date. */
+  description?: string | null;
+  expiresAt?: string | null;
+}
+
+export interface PendingVm {
+  id: string;
+  display: string;
+  description: string;
+  expiresAt: string | null;
+  owner: string;
+  cpu: number;
+  /** RAM in MiB (like maxMemKiB/1024). */
+  mem: number;
+  /** Disk in GiB (number). */
+  disk: number;
+  pool: string;
+  quota: number | null;
+  createdAt: number;
 }
 
 export interface IsoFile {
@@ -236,4 +255,5 @@ export type RouteName =
   | "hypervisors"
   | "onboarding"
   | "vm"
-  | "serial";
+  | "serial"
+  | "setup";
