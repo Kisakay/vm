@@ -124,11 +124,60 @@ export function setAccent(hex: string | null): void {
   }
 }
 
+/** Mixes two hex colors (#rrggbb): w = share of a (0..1). Pure, tested. */
+export function mixHex(a: string, b: string, w: number): string {
+  const pa = parseHex(a);
+  const pb = parseHex(b);
+  if (!pa || !pb) return a;
+  const m = (x: number, y: number) => Math.round(x * w + y * (1 - w));
+  return rgbToHex(m(pa[0], pb[0]), m(pa[1], pb[1]), m(pa[2], pb[2]));
+}
+
+function parseHex(hex: string): [number, number, number] | null {
+  const m = hex.replace("#", "");
+  const full = m.length === 3 ? m.split("").map((c) => c + c).join("") : m;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const h = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, "0");
+  return "#" + h(r) + h(g) + h(b);
+}
+
+/** Full set derived from a free background (consistent texts + hovers). Pure, tested. */
+export function deriveBg(hex: string): Record<string, string> | null {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
+  const ink = inkFor(hex);
+  return {
+    "--bg": hex,
+    "--bg2": mixHex(ink, hex, 0.04),
+    "--card": mixHex(ink, hex, 0.07),
+    "--border": mixHex(ink, hex, 0.16),
+    "--border-soft": mixHex(ink, hex, 0.09),
+    "--txt": ink,
+    "--mut": mixHex(ink, hex, 0.62),
+    "--faint": mixHex(ink, hex, 0.42),
+    "--hover": mixHex(ink, hex, 0.09),
+    "--hover2": mixHex(ink, hex, 0.13),
+  };
+}
+
 export function bgPreset(): string {
   try {
     return localStorage.getItem("vm_bg") || "default";
   } catch {
     return "default";
+  }
+}
+
+export function bgCustom(): string | null {
+  try {
+    const v = localStorage.getItem("vm_bg_custom");
+    return v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null;
+  } catch {
+    return null;
   }
 }
 
@@ -139,12 +188,31 @@ export function setBg(id: string): void {
     for (const k of Object.keys(b.vars)) root.style.removeProperty(k);
   }
   const p = BGS.find((b) => b.id === id);
-  if (p?.vars) {
+  if (p && p.id !== "custom" && p.vars) {
     for (const [k, v] of Object.entries(p.vars)) root.style.setProperty(k, v);
   }
   try {
-    if (p?.vars) localStorage.setItem("vm_bg", id);
-    else localStorage.removeItem("vm_bg");
+    if (p && p.id !== "custom" && p.vars) localStorage.setItem("vm_bg", id);
+    else if (id !== "custom") localStorage.removeItem("vm_bg");
+    else localStorage.setItem("vm_bg", "custom");
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Free background: derives the palette from a hex, persists. */
+export function setBgCustom(hex: string): void {
+  const vars = deriveBg(hex);
+  if (!vars) return;
+  const root = document.documentElement;
+  for (const b of BGS) {
+    if (!b.vars) continue;
+    for (const k of Object.keys(b.vars)) root.style.removeProperty(k);
+  }
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  try {
+    localStorage.setItem("vm_bg", "custom");
+    localStorage.setItem("vm_bg_custom", hex);
   } catch {
     /* storage unavailable */
   }
@@ -153,5 +221,11 @@ export function setBg(id: string): void {
 /** To call at boot after initTheme (inline overrides win over the theme). */
 export function initCustomTheme(): void {
   setAccent(accent());
-  if (bgPreset() !== "default") setBg(bgPreset());
+  const bg = bgPreset();
+  if (bg === "custom") {
+    const hex = bgCustom();
+    if (hex) setBgCustom(hex);
+  } else if (bg !== "default") {
+    setBg(bg);
+  }
 }

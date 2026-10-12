@@ -3,7 +3,7 @@ import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, se
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
-import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, setBg } from "../ui-theme.js";
+import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, bgCustom, setBg, setBgCustom } from "../ui-theme.js";
 import { qrSvg } from "../qr.js";
 
 /** Current settings tab (module state, like DETAIL/WZ). */
@@ -55,6 +55,9 @@ export function vSettings(): void {
     t("th_bg") +
     '</b></div><div class="seg">' +
     BGS.map((b) => '<button type="button" data-bg="' + b.id + '">' + esc(t("th_bg_" + b.id)) + "</button>").join("") +
+    '<input type="color" class="colorwell" id="ac-bg-custom" title="' +
+    esc(t("th_custom")) +
+    '" value="#0b1220">' +
     "</div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("set_version") +
@@ -119,6 +122,10 @@ export function vSettings(): void {
       setBg(b.getAttribute("data-bg") || "default");
       paintThemeUI();
     });
+  });
+  document.getElementById("ac-bg-custom")?.addEventListener("input", (e) => {
+    setBgCustom((e.target as HTMLInputElement).value);
+    paintThemeUI();
   });
   paintThemeUI();
   const fr = document.getElementById("lg-fr");
@@ -215,6 +222,12 @@ function paintThemeUI(): void {
   if (cw && cur) cw.value = cur;
   const bg = bgPreset();
   document.querySelectorAll("[data-bg]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-bg") === bg));
+  const bc = document.getElementById("ac-bg-custom") as HTMLInputElement | null;
+  if (bc) {
+    const hex = bgCustom();
+    if (hex) bc.value = hex;
+    bc.classList.toggle("on", bg === "custom");
+  }
 }
 
 /** Shows the current tab (pre-rendered content: instant switch, no loader). */
