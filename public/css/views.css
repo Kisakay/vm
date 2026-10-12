@@ -144,15 +144,23 @@ table.tbl tr:hover td{background:var(--hover)}
 .subnav button{border:1px solid var(--border);background:transparent;color:var(--mut);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
 .subnav button:hover{background:var(--hover);color:var(--txt);border-color:var(--mut)}
 .subnav button.on{background:var(--hover2);color:var(--txt);border-color:var(--accent)}
-/* Accent swatches (settings): dots + custom color. */
+/* Accent swatches (settings): dots. */
 .swatches{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
 .swatch{width:30px;height:30px;border-radius:50%;border:2px solid var(--border);cursor:pointer;padding:0;transition:border-color .15s,transform .15s}
 .swatch:hover{transform:scale(1.08)}
 .swatch.on{border-color:var(--txt);box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--txt)}
-input[type="color"].colorwell{width:30px;height:30px;border:2px solid var(--border);border-radius:50%;background:none;cursor:pointer;padding:0}
-input[type="color"].colorwell::-webkit-color-swatch-wrapper{padding:2px}
-input[type="color"].colorwell::-webkit-color-swatch{border:none;border-radius:50%}
-input[type="color"].colorwell::-moz-color-swatch{border:none;border-radius:50%}
+/* Custom picker (popover, replaces the OS dialog): SV square + hue + hex. */
+.colorpick{position:relative;display:inline-flex}
+.colorpop{position:absolute;z-index:60;bottom:calc(100% + 8px);left:0;width:224px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:var(--shadow);display:grid;gap:10px}
+.colorpop[hidden]{display:none}
+.colorpop .sv{position:relative;height:130px;border-radius:8px;cursor:crosshair;touch-action:none}
+.colorpop .sv span{position:absolute;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);transform:translate(-50%,-50%);pointer-events:none}
+.colorpop input[type="range"].hue{-webkit-appearance:none;appearance:none;width:100%;height:12px;border-radius:999px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);cursor:pointer}
+.colorpop input[type="range"].hue::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.35);box-shadow:0 1px 4px rgba(0,0,0,.4);margin-top:-2px}
+.colorpop input[type="range"].hue::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.35)}
+.colorpop .hexrow{display:flex;gap:8px;align-items:center}
+.colorpop .hexrow .inp{height:32px;font-size:13px;flex:1;min-width:0}
+.colorpop .hexprev{width:28px;height:28px;flex:none;border-radius:8px;border:1px solid var(--border)}
 /* Settings tabs: only the active section is visible. */
 [data-tab]{display:none}
 [data-tab].on{display:block;animation:vin .18s ease-out}

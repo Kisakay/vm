@@ -3,7 +3,7 @@ import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, se
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
-import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, bgCustom, setBg, setBgCustom } from "../ui-theme.js";
+import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, bgCustom, setBg, setBgCustom, hexToHsv, hsvToHex } from "../ui-theme.js";
 import { qrSvg } from "../qr.js";
 
 /** Current settings tab (module state, like DETAIL/WZ). */
@@ -47,17 +47,33 @@ export function vSettings(): void {
         (a.color ? ' style="background:' + a.color + '"' : ' style="background:conic-gradient(var(--txt) 50%, var(--bg) 50%)"') +
         "></button>"
     ).join("") +
-    '<input type="color" class="colorwell" id="ac-accent-custom" title="' +
+    '<div class="colorpick" id="ac-accent-custom">' +
+    '<button type="button" class="swatch" data-well title="' +
     esc(t("th_custom")) +
-    '" value="#38bdf8">' +
+    '" aria-label="' +
+    esc(t("th_custom")) +
+    '"></button>' +
+    '<div class="colorpop" hidden><div class="sv" data-sv><span data-cursor></span></div>' +
+    '<input type="range" class="hue" data-hue min="0" max="360" step="1">' +
+    '<div class="hexrow"><span class="hexprev" data-preview></span>' +
+    '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#38bdf8"></div>' +
+    "</div></div>" +
     "</div></div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("th_bg") +
     '</b></div><div class="seg">' +
     BGS.map((b) => '<button type="button" data-bg="' + b.id + '">' + esc(t("th_bg_" + b.id)) + "</button>").join("") +
-    '<input type="color" class="colorwell" id="ac-bg-custom" title="' +
+    '<div class="colorpick" id="ac-bg-custom">' +
+    '<button type="button" class="swatch" data-well title="' +
     esc(t("th_custom")) +
-    '" value="#0b1220">' +
+    '" aria-label="' +
+    esc(t("th_custom")) +
+    '"></button>' +
+    '<div class="colorpop" hidden><div class="sv" data-sv><span data-cursor></span></div>' +
+    '<input type="range" class="hue" data-hue min="0" max="360" step="1">' +
+    '<div class="hexrow"><span class="hexprev" data-preview></span>' +
+    '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#0b1220"></div>' +
+    "</div></div>" +
     "</div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("set_version") +
@@ -113,19 +129,13 @@ export function vSettings(): void {
       paintThemeUI();
     });
   });
-  document.getElementById("ac-accent-custom")?.addEventListener("input", (e) => {
-    setAccent((e.target as HTMLInputElement).value);
-    paintThemeUI();
-  });
+  mountColorPop("ac-accent-custom", () => accent() ?? "#38bdf8", (hex) => setAccent(hex));
+  mountColorPop("ac-bg-custom", () => bgCustom() ?? "#0b1220", (hex) => setBgCustom(hex));
   document.querySelectorAll("[data-bg]").forEach((b) => {
     b.addEventListener("click", () => {
       setBg(b.getAttribute("data-bg") || "default");
       paintThemeUI();
     });
-  });
-  document.getElementById("ac-bg-custom")?.addEventListener("input", (e) => {
-    setBgCustom((e.target as HTMLInputElement).value);
-    paintThemeUI();
   });
   paintThemeUI();
   const fr = document.getElementById("lg-fr");
@@ -218,15 +228,134 @@ function paintThemeUI(): void {
     const p = ACCENTS.find((a) => a.id === b.getAttribute("data-acc"));
     b.classList.toggle("on", (p?.color ?? null) === cur);
   });
-  const cw = document.getElementById("ac-accent-custom") as HTMLInputElement | null;
-  if (cw && cur) cw.value = cur;
+  paintWell("ac-accent-custom", cur);
   const bg = bgPreset();
   document.querySelectorAll("[data-bg]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-bg") === bg));
-  const bc = document.getElementById("ac-bg-custom") as HTMLInputElement | null;
-  if (bc) {
-    const hex = bgCustom();
-    if (hex) bc.value = hex;
-    bc.classList.toggle("on", bg === "custom");
+  const bc = document.getElementById("ac-bg-custom");
+  bc?.classList.toggle("on", bg === "custom");
+  paintWell("ac-bg-custom", bgCustom());
+}
+
+/** Mirrors the color on the swatch + popover fields. */
+function paintWell(id: string, hex: string | null): void {
+  const root = document.getElementById(id);
+  if (!root) return;
+  const well = root.querySelector("[data-well]") as HTMLElement | null;
+  if (well) {
+    well.style.background = hex ?? "conic-gradient(var(--txt) 50%, var(--bg) 50%)";
+    well.classList.toggle("on", id === "ac-bg-custom" ? bgPreset() === "custom" : !!hex);
+  }
+  if (hex) syncColorPop(root, hex);
+}
+
+/** Mounts the custom popover (SV square + hue + hex, live). */
+function mountColorPop(id: string, get: () => string, set: (hex: string) => void): void {
+  const root = document.getElementById(id);
+  if (!root) return;
+  const well = root.querySelector("[data-well]") as HTMLElement | null;
+  const pop = root.querySelector(".colorpop") as HTMLElement | null;
+  const sv = root.querySelector("[data-sv]") as HTMLElement | null;
+  const cursor = root.querySelector("[data-cursor]") as HTMLElement | null;
+  const hue = root.querySelector("[data-hue]") as HTMLInputElement | null;
+  const hexIn = root.querySelector("[data-hex]") as HTMLInputElement | null;
+  const preview = root.querySelector("[data-preview]") as HTMLElement | null;
+  if (!well || !pop || !sv || !cursor || !hue || !hexIn || !preview) return;
+  let hsv = hexToHsv(get()) ?? { h: 210, s: 70, v: 90 };
+
+  const render = () => {
+    const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
+    well.style.background = hex;
+    sv.style.background =
+      "linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(" + hsv.h + ",100%,50%))";
+    cursor.style.left = hsv.s + "%";
+    cursor.style.top = 100 - hsv.v + "%";
+    if (document.activeElement !== hue) hue.value = String(hsv.h);
+    if (document.activeElement !== hexIn) hexIn.value = hex;
+    preview.style.background = hex;
+  };
+  const pick = () => {
+    const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
+    set(hex);
+    render();
+    paintThemeUI();
+  };
+  const fromEvent = (e: PointerEvent) => {
+    const r = sv.getBoundingClientRect();
+    hsv.s = Math.max(0, Math.min(100, ((e.clientX - r.left) / Math.max(1, r.width)) * 100));
+    hsv.v = Math.max(0, Math.min(100, 100 - ((e.clientY - r.top) / Math.max(1, r.height)) * 100));
+  };
+  well.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = pop.hidden;
+    document.querySelectorAll(".colorpop").forEach((p) => (p as HTMLElement).hidden = true);
+    if (open) {
+      hsv = hexToHsv(get()) ?? hsv;
+      render();
+      pop.hidden = false;
+    } else {
+      pop.hidden = true;
+    }
+  });
+  sv.addEventListener("pointerdown", (e) => {
+    (sv as HTMLElement).setPointerCapture?.((e as PointerEvent).pointerId);
+    fromEvent(e as PointerEvent);
+    pick();
+    const move = (m: PointerEvent) => {
+      fromEvent(m);
+      pick();
+    };
+    const up = () => {
+      sv.removeEventListener("pointermove", move as EventListener);
+      sv.removeEventListener("pointerup", up as EventListener);
+      sv.removeEventListener("pointercancel", up as EventListener);
+    };
+    sv.addEventListener("pointermove", move as EventListener);
+    sv.addEventListener("pointerup", up as EventListener);
+    sv.addEventListener("pointercancel", up as EventListener);
+  });
+  hue.addEventListener("input", () => {
+    hsv.h = Number(hue.value) || 0;
+    pick();
+  });
+  hexIn.addEventListener("change", () => {
+    let v = hexIn.value.trim();
+    if (/^[0-9a-fA-F]{3}$/.test(v) || /^[0-9a-fA-F]{6}$/.test(v)) v = "#" + v;
+    const parsed = hexToHsv(v);
+    if (parsed) {
+      hsv = parsed;
+      pick();
+    } else {
+      render();
+    }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!pop.hidden && !root.contains(e.target as Node)) pop.hidden = true;
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Escape") pop.hidden = true;
+  });
+  render();
+}
+
+/** Syncs an open/mounted popover with an external color (presets). */
+function syncColorPop(root: Element, hex: string): void {
+  const parsed = hexToHsv(hex);
+  if (!parsed) return;
+  const hue = root.querySelector("[data-hue]") as HTMLInputElement | null;
+  const hexIn = root.querySelector("[data-hex]") as HTMLInputElement | null;
+  const preview = root.querySelector("[data-preview]") as HTMLElement | null;
+  const sv = root.querySelector("[data-sv]") as HTMLElement | null;
+  const cursor = root.querySelector("[data-cursor]") as HTMLElement | null;
+  if (hue) hue.value = String(parsed.h);
+  if (hexIn) hexIn.value = hex;
+  if (preview) preview.style.background = hex;
+  if (sv) {
+    sv.style.background =
+      "linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(" + parsed.h + ",100%,50%))";
+  }
+  if (cursor) {
+    cursor.style.left = parsed.s + "%";
+    cursor.style.top = 100 - parsed.v + "%";
   }
 }
 

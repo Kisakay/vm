@@ -1,5 +1,5 @@
 // Custom theme: readable ink + preset integrity (no DOM).
-import { ACCENTS, BGS, inkFor, mixHex, deriveBg } from "./ui-theme.js";
+import { ACCENTS, BGS, inkFor, mixHex, deriveBg, hexToHsv, hsvToHex } from "./ui-theme.js";
 
 let fails = 0;
 const eq = (got: unknown, want: unknown, label: string) => {
@@ -52,6 +52,19 @@ eq(
   "custom background: complete set + valid hex"
 );
 eq(deriveBg("#080d16")?.["--card"] !== "#080d16", true, "card distinct from the background");
+
+// Conversions HSV (popover custom).
+eq(hexToHsv("#ff0000"), { h: 0, s: 100, v: 100 }, "red");
+eq(hexToHsv("#ffffff"), { h: 0, s: 0, v: 100 }, "white");
+eq(hexToHsv("#000000"), { h: 0, s: 0, v: 0 }, "black");
+eq(hexToHsv("#38bdf8")?.h, 198, "sky blue hue");
+eq(hexToHsv("nope"), null, "invalid hex rejected");
+eq(hsvToHex(0, 100, 100), "#ff0000", "red reverse");
+eq(hsvToHex(120, 100, 100), "#00ff00", "green reverse");
+eq(hsvToHex(0, 0, 100), "#ffffff", "white reverse");
+eq(hsvToHex(0, 0, 0), "#000000", "black reverse");
+eq(hsvToHex(360 + 199, 50, 50), hsvToHex(199, 50, 50), "hue modulo 360");
+eq(hexToHsv(hsvToHex(199, 84, 97))?.h, 199, "hue round trip");
 
 if (fails) {
   throw new Error(fails + " failure(s)");
