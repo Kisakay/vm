@@ -349,6 +349,7 @@ export const fr: Dict = {
   users_enable_fail: "Enable failed",
   w_pool: "Storage pool",
   w_owner: "Assign to",
+  w_assign: "Assign to an account",
   w_owner_none: "— nobody (admin) —",
   w_owner_none_sub: "Stays admin-managed, visible to no account",
   w_owner_search: "Search accounts…",

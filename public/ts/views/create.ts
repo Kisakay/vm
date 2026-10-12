@@ -28,6 +28,8 @@ export interface WizardState {
   sshKeys: string;
   password: string;
   password2: string;
+  /** Assignment to an account: option collapsed by default (checkbox). */
+  assign: boolean;
   sudo: boolean;
   cloudOk: boolean;
   cloudPool: string;
@@ -50,7 +52,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "", method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "", assign: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -288,34 +290,42 @@ function paintWizard(): void {
         ? '<div><label class="lbl">' +
           t("w_owner") +
           "</label>" +
-          (WZ.users.length > 5
-            ? '<div class="owner-search" style="margin-bottom:8px">' +
-              ic("search") +
-              '<input id="w-owner-q" class="inp" placeholder="' +
-              t("w_owner_search") +
-              '" autocomplete="off"></div>'
-            : "") +
-          '<div class="owner-list" id="w-owner-list" role="radiogroup" aria-label="' +
-          t("w_owner") +
-          '">' +
-          ownerOpt("", t("w_owner_none"), t("w_owner_none_sub"), !WZ?.owner) +
-          WZ.users.map((u) => ownerOpt(u.id, u.email, u.email, WZ?.owner === u.id)).join("") +
-          "</div>" +
-          '<div class="owner-quota' +
-          (WZ.owner ? "" : " off") +
-          '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
-          t("w_quota") +
+          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;margin-bottom:10px">' +
+          '<input type="checkbox" class="chk" id="w-assign"' +
+          (WZ.assign ? " checked" : "") +
+          ">" +
+          t("w_assign") +
           "</label>" +
-          '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
-          t("w_quota_hint") +
-          '" value="' +
-          esc(WZ.quota) +
-          '"' +
-          (WZ.owner ? "" : " disabled") +
-          "></div>" +
-          '<p class="card-d" style="margin:8px 0 0">' +
-          t("w_owner_hint") +
-          "</p></div></div>"
+          (WZ.assign
+            ? (WZ.users.length > 5
+              ? '<div class="owner-search" style="margin-bottom:8px">' +
+                ic("search") +
+                '<input id="w-owner-q" class="inp" placeholder="' +
+                t("w_owner_search") +
+                '" autocomplete="off"></div>'
+              : "") +
+              '<div class="owner-list" id="w-owner-list" role="radiogroup" aria-label="' +
+              t("w_owner") +
+              '">' +
+              WZ.users.map((u) => ownerOpt(u.id, u.email, u.email, WZ?.owner === u.id)).join("") +
+              "</div>" +
+              '<div class="owner-quota' +
+              (WZ.owner ? "" : " off") +
+              '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
+              t("w_quota") +
+              "</label>" +
+              '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
+              t("w_quota_hint") +
+              '" value="' +
+              esc(WZ.quota) +
+              '"' +
+              (WZ.owner ? "" : " disabled") +
+              "></div>" +
+              '<p class="card-d" style="margin:8px 0 0">' +
+              t("w_owner_hint") +
+              "</p></div>"
+            : "") +
+          "</div>"
         : '<div><label class="lbl">' +
           t("w_owner") +
           '</label><p class="card-d">' +
@@ -556,13 +566,22 @@ function paintWizard(): void {
     document.getElementById("w-pool")?.addEventListener("change", (e) => {
       if (WZ) WZ.pool = (e.target as HTMLSelectElement).value;
     });
+    document.getElementById("w-assign")?.addEventListener("change", (e) => {
+      if (!WZ) return;
+      WZ.assign = (e.target as HTMLInputElement).checked;
+      if (!WZ.assign) {
+        WZ.owner = "";
+        WZ.quota = "";
+      }
+      paintWizard();
+    });
     document.querySelectorAll("#w-owner-list .owner-opt").forEach((b) => {
       b.addEventListener("click", () => {
         if (!WZ) return;
         WZ.owner = b.getAttribute("data-oid") || "";
         // Targeted re-render: radio states + quota + summary, without losing the rest.
         document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
-          const on = o.getAttribute("data-oid") === WZ?.owner || (!WZ?.owner && o.getAttribute("data-oid") === "");
+          const on = o.getAttribute("data-oid") === WZ?.owner;
           o.classList.toggle("on", !!on);
           o.setAttribute("aria-checked", on ? "true" : "false");
         });
