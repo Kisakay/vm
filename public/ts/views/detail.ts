@@ -179,7 +179,7 @@ function paintDetail(): void {
     '<div id="d-top">' +
     vmHead(v.name) +
     "</div>" +
-    '<div class="cols2" style="margin-top:16px"><div class="card"><div class="card-h"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 class="card-t">' +
+    '<div class="card d-metrics" style="margin-top:16px"><div class="card-h"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 class="card-t">' +
     ic("activity") +
     t("d_metrics") +
     '</h2><span style="flex:1"></span><div class="seg" id="d-ranges">' +
@@ -213,7 +213,7 @@ function paintDetail(): void {
     t("d_write") +
     ' <b id="d-wr-v">–</b></span></div></div>' +
     "</div></div></div>" +
-    '<div style="display:grid;gap:14px;align-content:start">' +
+    '<div class="cols2" style="margin-top:14px"><div style="display:grid;gap:14px;align-content:start">' +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("camera") +
     t("d_snaps") +
