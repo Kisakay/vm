@@ -77,7 +77,7 @@ table.tbl tr:hover td{background:var(--hover)}
 .d-metrics .charts{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:1100px){.d-metrics .charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.d-metrics .charts{grid-template-columns:1fr}}
-.chart{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px 10px;background:var(--bg2);
+.chart{border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px 8px;background:var(--bg2);
   display:flex;flex-direction:column;min-width:0;overflow:hidden}
 .chart .chead{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}
 .chart .cval{font-size:22px;font-weight:650;letter-spacing:-.01em;margin:3px 0 6px;min-height:31px}
@@ -132,7 +132,7 @@ table.tbl tr:hover td{background:var(--hover)}
 .rmitem.next .ric{background:var(--hover2);color:var(--sky)}
 .rmitem.later .ric{color:var(--faint)}
 .rmitem b{display:block;font-size:13.5px} .rmitem p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
-.setrow{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--border-soft)}
+.setrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--border-soft)}
 .setrow:first-of-type{border-top:0} .setrow .grow{flex:1} .setrow b{display:block;font-size:13.5px} .setrow p{margin:2px 0 0;font-size:12.5px;color:var(--mut)}
 /* Settings sections: "My space" (user) vs "Administration" (admin). */
 .setsec{display:flex;align-items:center;gap:8px;margin:22px 2px 10px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}

@@ -19,16 +19,16 @@ aside{width:238px;flex:none;border-right:1px solid var(--border-soft);display:fl
   background:transparent;color:var(--faint);font-size:13px;cursor:pointer;min-width:200px}
 .palbtn:hover{border-color:var(--mut);color:var(--mut)}
 .langbtn{font-size:12px;font-weight:700}
-#view{flex:1;overflow-y:auto;overflow-x:clip;padding:24px 22px 90px;animation:vin .18s ease-out}
+#view{flex:1;overflow-y:auto;overflow-x:clip;padding:18px 16px 90px;animation:vin .18s ease-out}
 @keyframes vin{from{opacity:0;transform:translateY(5px)}}
-.viewwrap{max-width:1080px;margin:auto;display:grid;gap:18px}
+.viewwrap{max-width:1080px;margin:auto;display:grid;gap:14px}
 .viewwrap>*{min-width:0}
 @media(max-width:820px){
   .layout{flex-direction:column}
   aside{width:auto;flex-direction:row;align-items:center;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border-soft);padding:8px 10px}
   .brandrow{padding:0 8px 0 0}.navlbl,.sidefoot{display:none}.navitem{white-space:nowrap}
-  #view{padding:16px 12px 90px}
-  .viewwrap{gap:14px}
+  #view{padding:12px 10px 90px}
+  .viewwrap{gap:12px}
 }
 #bulkbar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%) translateY(16px);z-index:55;display:none;align-items:center;gap:2px;
   background:color-mix(in srgb, var(--card) 92%, transparent);backdrop-filter:blur(14px);border:1px solid var(--border);border-radius:999px;padding:5px 6px;box-shadow:var(--shadow);font-size:12.5px;

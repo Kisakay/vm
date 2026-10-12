@@ -3938,7 +3938,12 @@ const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; 
     const p = url.pathname;
 
     if (p === "/" || p === "/index.html") {
-      const html = (await indexHtmlTemplate()).replace('name="app-version" content="dev"', `name="app-version" content="${APP_VERSION}"`);
+      const raw = await indexHtmlTemplate();
+      const html = raw
+        .replace('name="app-version" content="dev"', `name="app-version" content="${APP_VERSION}"`)
+        // CSS cache-busting: the browser never mixes old CSS + new JS again.
+        .replace(/"\/css\/([\w-]+\.css)"/g, `"/css/$1?v=${APP_VERSION}"`)
+        .replace(/"\/xterm\/([\w-]+\.css)"/g, `"/xterm/$1?v=${APP_VERSION}"`);
       return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
     if (p === "/health") {
