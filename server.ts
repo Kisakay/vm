@@ -611,6 +611,8 @@ export interface CloudCreateOpts {
   username: string;
   sshKeys: string[];
   sudo: boolean;
+  /** Console password in CLEAR, transient (hashed before user-data, never logged). */
+  password: string | null;
 }
 
 // Validates the `cloud` block of POST /api/vms (SSH-only: never a password).
@@ -635,7 +637,14 @@ function checkCloud(
     return bad("invalid or reserved username (a-z, _, 1-32; root/debian/ubuntu forbidden)", 400);
   }
   const rawKeys = Array.isArray(cl.sshKeys) ? cl.sshKeys : [];
-  if (!rawKeys.length || rawKeys.length > 10) return bad("1 to 10 SSH keys required (SSH-only, no password)", 400);
+  // Serial/TTY console password (optional). SSH stays key-only in all
+  // cases (ssh_pwauth: false): with no key AND no password, no login is possible.
+  const password = String(cl.password ?? "");
+  if (password) {
+    const pol = passwordPolicy(password);
+    if (pol) return bad("password: " + pol, 400);
+  }
+  if ((!rawKeys.length && !password) || rawKeys.length > 10) return bad("access required: 1 to 10 SSH keys and/or a password (serial console)", 400);
   const sshKeys: string[] = [];
   for (const k of rawKeys) {
     try {
@@ -645,7 +654,7 @@ function checkCloud(
       return bad("invalid SSH key: " + (e?.message ?? e), 400);
     }
   }
-  out.opts = { distro, hostname, username, sshKeys, sudo: cl.sudo !== false };
+  out.opts = { distro, hostname, username, sshKeys, sudo: cl.sudo !== false, password: password || null };
   return null;
 }
 
@@ -2925,6 +2934,20 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             const cloudErr = checkCloud(b, display, cloudOut);
             if (cloudErr) return cloudErr;
           }
+          // Console password: hashed server-side (explicit bcrypt,
+          // Bun hashes to argon2 by default, not verifiable by pam_unix),
+          // never in clear text in the seed or logs. SSH stays keys-only.
+          let cloudHash: string | null = null;
+          if (isCloud) {
+            const pw = (cloudOut.opts as CloudCreateOpts).password;
+            if (pw) {
+              try {
+                cloudHash = await Bun.password.hash(pw, { algorithm: "bcrypt", cost: 10 });
+              } catch {
+                return bad("password hashing failed", 500);
+              }
+            }
+          }
 
           if (curHV().remote) {
             // Remote mode: the volume is created via libvirt on the hypervisor's pool,
@@ -2963,7 +2986,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               let userData = "";
               let metaData = "";
               try {
-                userData = buildCloudUserData({ hostname: co.hostname, username: co.username, sshKeys: co.sshKeys, sudo: co.sudo });
+                userData = buildCloudUserData({ hostname: co.hostname, username: co.username, sshKeys: co.sshKeys, sudo: co.sudo, passwordHash: cloudHash });
                 metaData = buildCloudMetaData(vmId, co.hostname);
               } catch (e: any) {
                 await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
@@ -3041,7 +3064,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
               let userData = "";
               let metaData = "";
               try {
-                userData = buildCloudUserData({ hostname: co.hostname, username: co.username, sshKeys: co.sshKeys, sudo: co.sudo });
+                userData = buildCloudUserData({ hostname: co.hostname, username: co.username, sshKeys: co.sshKeys, sudo: co.sudo, passwordHash: cloudHash });
                 metaData = buildCloudMetaData(vmId, co.hostname);
               } catch (e: any) {
                 await run(["rm", "-f", diskPath]);

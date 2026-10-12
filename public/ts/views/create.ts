@@ -26,6 +26,8 @@ export interface WizardState {
   hostname: string;
   username: string;
   sshKeys: string;
+  password: string;
+  password2: string;
   sudo: boolean;
   cloudOk: boolean;
   cloudPool: string;
@@ -48,7 +50,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "", method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", sudo: true, cloudOk: false, cloudPool: "" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", preset: "M", users: [], owner: "", quota: "", method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -204,6 +206,18 @@ function paintWizard(): void {
       ic("key-round") +
       t("w_keys_load") +
       "</button></div></div>" +
+      '<div><label class="lbl">' +
+      t("w_pass") +
+      '</label><input id="w-password" type="password" class="inp mono" maxlength="256" autocomplete="new-password" value="' +
+      esc(WZ.password) +
+      '"></div>' +
+      '<div><label class="lbl">' +
+      t("w_pass2") +
+      '</label><input id="w-password2" type="password" class="inp mono" maxlength="256" autocomplete="new-password" value="' +
+      esc(WZ.password2) +
+      '"><p class="card-d" style="margin-top:6px">' +
+      t("w_pass_hint") +
+      "</p></div>" +
       '<div><label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer">' +
       '<input type="checkbox" class="chk" id="w-sudo"' +
       (WZ.sudo ? " checked" : "") +
@@ -411,6 +425,12 @@ function paintWizard(): void {
     cloudIn("w-username")?.addEventListener("input", (e) => {
       if (WZ) WZ.username = (e.target as HTMLInputElement).value;
     });
+    cloudIn("w-password")?.addEventListener("input", (e) => {
+      if (WZ) WZ.password = (e.target as HTMLInputElement).value;
+    });
+    cloudIn("w-password2")?.addEventListener("input", (e) => {
+      if (WZ) WZ.password2 = (e.target as HTMLInputElement).value;
+    });
     document.getElementById("w-sshkeys")?.addEventListener("input", (e) => {
       if (WZ) WZ.sshKeys = (e.target as HTMLTextAreaElement).value;
     });
@@ -592,7 +612,12 @@ function validateCloudStep(wz: WizardState): string | null {
     return t("w_bad_username");
   }
   const keys = wz.sshKeys.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (!keys.length) return t("w_bad_keys");
+  const pw = wz.password || "";
+  if (!keys.length && !pw) return t("w_bad_keys");
+  if (pw) {
+    if (pw !== (wz.password2 || "")) return t("w_bad_passmatch");
+    if (pw.length < 12 || pw.length > 256 || !/[a-z\u00e0-\u00ff]/.test(pw) || !/[A-Z\u00c0-\u00de]/.test(pw) || !/[0-9]/.test(pw)) return t("w_bad_pass");
+  }
   return null;
 }
 
@@ -808,6 +833,7 @@ async function doCreate(): Promise<void> {
               hostname: cloudHostname(),
               username: WZ.username.trim(),
               sshKeys: WZ.sshKeys.split("\n").map((l) => l.trim()).filter(Boolean),
+              password: WZ.password || undefined,
               sudo: WZ.sudo,
             },
           }
@@ -825,6 +851,10 @@ async function doCreate(): Promise<void> {
     })) as { message: string };
     toast(j.message);
     logA("create " + WZ.name);
+    if (WZ) {
+      WZ.password = "";
+      WZ.password2 = "";
+    }
     go("#/vm/" + encodeURIComponent(WZ.name));
   } catch (e) {
     toast(t("msg_create_fail"), e instanceof Error ? e.message : String(e), false);

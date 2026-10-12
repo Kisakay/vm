@@ -543,6 +543,8 @@ export interface CloudUserDataOpts {
   /** Raw OpenSSH public keys (already validated by parseSshPubkey). */
   sshKeys: string[];
   sudo: boolean;
+  /** Shadow hash ($2b$, $6$…) of the console password. Null = locked account ("!"). */
+  passwordHash?: string | null;
 }
 
 /** #cloud-config user-data built as a structure (never blind concatenation). */
@@ -551,7 +553,7 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
   if (!CLOUD_USER_RE.test(o.username) || CLOUD_RESERVED_USERS.includes(o.username)) {
     throw new Error("invalid or reserved username");
   }
-  if (!o.sshKeys.length || o.sshKeys.length > 10) throw new Error("1 to 10 SSH keys required");
+  if ((!o.sshKeys.length && !o.passwordHash) || o.sshKeys.length > 10) throw new Error("1 to 10 SSH keys required (or console password)");
   const keys = o.sshKeys.map((k) => "      - " + yamlScalar(k)).join("\n");
   return (
     "#cloud-config\n" +
@@ -561,9 +563,10 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
     "  - name: " + yamlScalar(o.username) + "\n" +
     (o.sudo ? "    sudo: ALL=(ALL) NOPASSWD:ALL\n" : "") +
     "    shell: /bin/bash\n" +
-    // Account locked by password ("!" = never loggable, SSH-only):
-    // explicit rather than relying on the image default.
-    "    passwd: " + yamlScalar("!") + "\n" +
+    // Serial/TTY console password (never in clear text here: hash provided by
+    // the caller). "!" = locked, SSH-only. SSH stays keys-only in all
+    // cases (ssh_pwauth: false): the password is only for local use (TTY/su).
+    "    passwd: " + yamlScalar(o.passwordHash || "!") + "\n" +
     "    ssh_authorized_keys:\n" +
     keys + "\n" +
     "ssh_pwauth: false\n" +
