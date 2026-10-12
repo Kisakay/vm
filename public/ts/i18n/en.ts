@@ -241,7 +241,7 @@ export const en: Dict = {
   w_bad_hostname: "Invalid hostname (lowercase, digits, dashes)",
   w_bad_username: "Invalid or reserved username",
   w_bad_keys: "Access required: SSH key or password",
-  w_bad_pass: "Password: 12 chars min, lowercase + uppercase + digit",
+  w_bad_pass: "Password: 72 characters maximum",
   w_bad_passmatch: "Passwords do not match",
   adv_migrate: "Migrate",
   adv_title: "Advanced",

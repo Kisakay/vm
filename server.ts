@@ -637,13 +637,12 @@ function checkCloud(
     return bad("invalid or reserved username (a-z, _, 1-32; root/debian/ubuntu forbidden)", 400);
   }
   const rawKeys = Array.isArray(cl.sshKeys) ? cl.sshKeys : [];
-  // Serial/TTY console password (optional). SSH stays key-only in all
-  // cases (ssh_pwauth: false): with no key AND no password, no login is possible.
+  // Serial/TTY console password (optional, no complexity enforced:
+  // just the bcrypt limit so the check is exact). SSH stays
+  // key-only in all cases (ssh_pwauth: false): with no key AND no password,
+  // no entry is possible.
   const password = String(cl.password ?? "");
-  if (password) {
-    const pol = passwordPolicy(password);
-    if (pol) return bad("password: " + pol, 400);
-  }
+  if (password.length > 72) return bad("password: 72 characters maximum (bcrypt limit)", 400);
   if ((!rawKeys.length && !password) || rawKeys.length > 10) return bad("access required: 1 to 10 SSH keys and/or a password (serial console)", 400);
   const sshKeys: string[] = [];
   for (const k of rawKeys) {

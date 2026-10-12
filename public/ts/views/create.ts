@@ -210,12 +210,12 @@ function paintWizard(): void {
       "</button></div></div>" +
       '<div><label class="lbl">' +
       t("w_pass") +
-      '</label><input id="w-password" type="password" class="inp mono" maxlength="256" autocomplete="new-password" value="' +
+      '</label><input id="w-password" type="password" class="inp mono" maxlength="72" autocomplete="new-password" value="' +
       esc(WZ.password) +
       '"></div>' +
       '<div><label class="lbl">' +
       t("w_pass2") +
-      '</label><input id="w-password2" type="password" class="inp mono" maxlength="256" autocomplete="new-password" value="' +
+      '</label><input id="w-password2" type="password" class="inp mono" maxlength="72" autocomplete="new-password" value="' +
       esc(WZ.password2) +
       '"><p class="card-d" style="margin-top:6px">' +
       t("w_pass_hint") +
@@ -635,7 +635,7 @@ function validateCloudStep(wz: WizardState): string | null {
   if (!keys.length && !pw) return t("w_bad_keys");
   if (pw) {
     if (pw !== (wz.password2 || "")) return t("w_bad_passmatch");
-    if (pw.length < 12 || pw.length > 256 || !/[a-z\u00e0-\u00ff]/.test(pw) || !/[A-Z\u00c0-\u00de]/.test(pw) || !/[0-9]/.test(pw)) return t("w_bad_pass");
+    if (pw.length > 72) return t("w_bad_pass");
   }
   return null;
 }

@@ -72,7 +72,7 @@ for (const [label, body] of [
   ["username root", { name: "x1", method: "cloud", cloud: cloud({ username: "root" }) }],
   ["username image (debian)", { name: "x1", method: "cloud", cloud: cloud({ username: "debian" }) }],
   ["zero keys", { name: "x1", method: "cloud", cloud: cloud({ sshKeys: [] }) }],
-  ["zero keys + weak password", { name: "x1", method: "cloud", cloud: cloud({ sshKeys: [], password: "short" }) }],
+  ["zero keys + password too long", { name: "x1", method: "cloud", cloud: cloud({ sshKeys: [], password: "a".repeat(73) }) }],
   ["injection key", { name: "x1", method: "cloud", cloud: cloud({ sshKeys: [KEY1, "$(reboot)"] }) }],
 ] as Array<[string, unknown]>) {
   const r: any = await post("/api/vms", body);
@@ -133,10 +133,10 @@ ok(md.includes(`instance-id: "${vmId}"`) && md.includes('local-hostname: "web-pr
 
 // 3b. Console password (zero keys): bcrypt hash in seed, never in clear,
 // SSH still keys-only.
-const pwc: any = await post("/api/vms", { name: "web-pw", method: "cloud", diskSize: "20G", memory: "2G", cpu: 1, cloud: cloud({ hostname: "web-pw", sshKeys: [], password: "SuperSecret42" }) });
-ok(pwc.ok === true, "cloud creation password without key");
+const pwc: any = await post("/api/vms", { name: "web-pw", method: "cloud", diskSize: "20G", memory: "2G", cpu: 1, cloud: cloud({ hostname: "web-pw", sshKeys: [], password: "zk9" }) });
+ok(pwc.ok === true, "cloud creation simple password without key");
 const udPw = readFileSync(`${STATE}/user-data`, "utf8");
-ok(udPw.includes("$2b$") && !udPw.includes("SuperSecret42"), "seed: bcrypt hash, never in clear");
+ok(udPw.includes("$2b$") && !udPw.includes("zk9"), "seed: bcrypt hash, never in clear");
 ok(udPw.includes("ssh_pwauth: false"), "SSH stays keys-only with password");
 
 // 5. virt-install: --import, cdrom seed, serial, no --cdrom ISO.
