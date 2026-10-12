@@ -7,74 +7,72 @@ import { toggleTheme } from "../ui-theme.js";
 
 export function vSettings(): void {
   view(
+    (NEED_ADMIN ? claimCard() : "") +
+    '<div class="setsec">' +
+    ic("user") +
+    t("sec_user") +
+    "</div>" +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
-      ic("settings") +
-      t("set_title") +
-      "</h2></div><div class=\"card-c\">" +
-      '<div class="setrow"><div class="grow"><b>' +
-      t("set_theme") +
-      "</b><p>" +
-      t("set_theme_d") +
-      '</p></div><button class="btn btn-outline btn-sm" id="set-theme">' +
-      ic("sun") +
-      t("set_switch") +
-      "</button></div>" +
-      '<div class="setrow"><div class="grow"><b>' +
-      t("set_lang") +
-      "</b><p>" +
-      t("set_lang_d") +
-      '</p></div><div class="seg"><button id="lg-fr">FR</button><button id="lg-en">EN</button></div></div>' +
-      '<div class="setrow"><div class="grow"><b>' +
-      t("set_version") +
-      "</b><p>" +
-      t("set_version_d") +
-      '</p></div><span class="badge mono" id="set-version">…</span></div>' +
-      '<div class="setrow"><div class="grow"><b>' +
-      t("set_endpoint") +
-      '</b><p class="mono">' +
-      esc(location.origin) +
-      "</p></div>" +
-      '<span class="badge">' +
-      esc(ENV_INFO.mode) +
-      (ENV_INFO.host ? " · " + esc(ENV_INFO.host) : "") +
-      "</span></div>" +
-      '<div class="setrow"><div class="grow"><b>' +
-      t("set_console") +
-      "</b><p>" +
-      (ENV_INFO.console ? t("set_console_on") : t("set_console_off")) +
-      "</p></div></div>" +
-      '<div class="setrow"><div class="grow"><b>' +
-      t("set_clear") +
-      "</b><p>" +
-      t("set_clear_d") +
-      '</p></div><button class="btn btn-outline btn-sm" id="set-clear">' +
-      ic("trash-2") +
-      t("set_clear_btn") +
-      "</button></div>" +
-      (ROLE === "admin"
-        ? '<div class="setrow"><div class="grow"><b>' +
-          t("set_smtp") +
-          "</b><p>" +
-          t("set_smtp_d") +
-          '</p><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
-          '<input id="smtp-to" class="inp mono" type="email" placeholder="test@example.com" style="flex:1;min-width:200px">' +
-          '<button class="btn btn-outline btn-sm" id="smtp-go">' +
-          ic("send") +
-          t("set_smtp_go") +
-          "</button></div>" +
-          '<div id="smtp-res" style="margin-top:8px"></div></div></div>'
-        : "") +
-      "</div></div>" +
-      (NEED_ADMIN ? claimCard() : "") +
-      (EMAIL ? accountCard() : "") +
-      (ROLE === "admin" ? testsCard() : "") +
-      '<div class="card"><div class="card-h"><h2 class="card-t">' +
-      ic("server") +
-      t("set_about") +
-      "</h2></div>" +
-      '<div class="card-c"><p class="card-d">' +
-      t("set_about_d") +
-      "</p></div></div>"
+    ic("settings") +
+    t("set_title") +
+    "</h2></div><div class=\"card-c\">" +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("set_theme") +
+    "</b><p>" +
+    t("set_theme_d") +
+    '</p></div><button class="btn btn-outline btn-sm" id="set-theme">' +
+    ic("sun") +
+    t("set_switch") +
+    "</button></div>" +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("set_lang") +
+    "</b><p>" +
+    t("set_lang_d") +
+    '</p></div><div class="seg"><button id="lg-fr">FR</button><button id="lg-en">EN</button></div></div>' +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("set_version") +
+    "</b><p>" +
+    t("set_version_d") +
+    '</p></div><span class="badge mono" id="set-version">…</span></div>' +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("set_endpoint") +
+    '</b><p class="mono">' +
+    esc(location.origin) +
+    "</p></div>" +
+    '<span class="badge">' +
+    esc(ENV_INFO.mode) +
+    (ENV_INFO.host ? " · " + esc(ENV_INFO.host) : "") +
+    "</span></div>" +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("set_console") +
+    "</b><p>" +
+    (ENV_INFO.console ? t("set_console_on") : t("set_console_off")) +
+    "</p></div></div>" +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("set_clear") +
+    "</b><p>" +
+    t("set_clear_d") +
+    '</p></div><button class="btn btn-outline btn-sm" id="set-clear">' +
+    ic("trash-2") +
+    t("set_clear_btn") +
+    "</button></div>" +
+    "</div></div>" +
+    (EMAIL ? accountCard() : "") +
+    (ROLE === "admin"
+      ? '<div class="setsec">' +
+        ic("shield-check") +
+        t("sec_admin") +
+        ' <span class="badge" style="border-color:var(--danger-bd);color:var(--danger-txt)">admin</span></div>' +
+        smtpCard() +
+        testsCard()
+      : "") +
+    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    ic("server") +
+    t("set_about") +
+    "</h2></div>" +
+    '<div class="card-c"><p class="card-d">' +
+    t("set_about_d") +
+    "</p></div></div>"
   );
   document.getElementById("set-theme")?.addEventListener("click", toggleTheme);
   const fr = document.getElementById("lg-fr");
@@ -127,6 +125,25 @@ export function vSettings(): void {
   }
   if (EMAIL) bindAccount();
   if (ROLE === "admin") paintTests();
+
+/** "SMTP" card (admin): send test, kept out of the preferences to separate admin/user. */
+function smtpCard(): string {
+  return (
+    '<div class="card" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
+    ic("send") +
+    t("set_smtp") +
+    '</h2><p class="card-d">' +
+    t("set_smtp_d") +
+    "</p></div>" +
+    '<div class="card-c"><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+    '<input id="smtp-to" class="inp mono" type="email" placeholder="test@example.com" style="flex:1;min-width:200px">' +
+    '<button class="btn btn-outline btn-sm" id="smtp-go">' +
+    ic("send") +
+    t("set_smtp_go") +
+    "</button></div>" +
+    '<div id="smtp-res" style="margin-top:8px"></div></div></div>'
+  );
+}
 
 /** "24/7 test health" card (admin): last run of the vm-tests timer. */
 function testsCard(): string {
