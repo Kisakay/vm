@@ -144,11 +144,11 @@ function paintUsers(users: UserAccount[]): void {
             "</td></tr>" +
             '<tr id="uedit-' +
             esc(u.id) +
-            '" style="display:none"><td colspan="5"><div style="display:flex;gap:10px;flex-wrap:wrap">' +
+            '" style="display:none"><td colspan="5"><div class="assign-list">' +
             allVms
               .map(
                 (v) =>
-                  '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" class="chk" data-uvm="' +
+                  '<label class="assign-row"><input type="checkbox" class="chk" data-uvm="' +
                   esc(u.id) +
                   '" value="' +
                   esc(v) +
@@ -156,7 +156,9 @@ function paintUsers(users: UserAccount[]): void {
                   (u.vms.includes(v) ? " checked" : "") +
                   '> <span class="mono">' +
                   esc(v) +
-                  '</span> <input type="number" class="inp mono" style="width:56px" min="0" max="100" value="' +
+                  '</span> <span class="assign-quota">' +
+                  esc(t("w_quota")) +
+                  ' <input type="number" class="inp mono" min="0" max="100" value="' +
                   quotaOf(v) +
                   '" data-uquota="' +
                   esc(u.id) +
@@ -164,7 +166,7 @@ function paintUsers(users: UserAccount[]): void {
                   esc(v) +
                   '" title="' +
                   t("users_quota") +
-                  '"></label>'
+                  '"></span></label>'
               )
               .join("") +
             "</div>" +

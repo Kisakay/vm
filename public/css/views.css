@@ -90,7 +90,14 @@ table.tbl tr:hover td{background:var(--hover)}
 .dotk{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
 .cfg-field{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--border-soft)}
 .cfg-field>*{min-width:0}
-/* Aligned form row (label + input + button same height). */
+/* VM assignment (users panel): clean rows, aligned quota. */
+.assign-list{display:grid;gap:6px}
+.assign-row{display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--border-soft);border-radius:9px;cursor:pointer;font-size:13px;min-width:0}
+.assign-row:hover{border-color:var(--mut)}
+.assign-row:has(:checked){border-color:var(--accent);background:color-mix(in srgb, var(--accent) 7%, transparent)}
+.assign-row .mono{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assign-quota{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--faint);flex:none}
+.assign-quota .inp{width:58px;height:32px}
 .frow{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
 .frow>.lbl{margin:0;display:grid;gap:4px;align-content:start}
 .frow>.btn{height:36px}
