@@ -123,11 +123,11 @@ function vmHead(name: string): string {
     g +
     "</div>" +
     (v.description ? '<p class="card-d" style="margin-top:8px;max-width:640px">' + esc(v.description) + "</p>" : "") +
-    "</div></div>" +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-default needs-owner" data-console>' +
+    "</div>" +
+    '<div class="dhead-actions"><button class="btn btn-default btn-sm needs-owner" data-console>' +
     ic("monitor") +
     t("d_console") +
-    '</button><button class="btn btn-outline needs-owner" data-serial>' +
+    '</button><button class="btn btn-outline btn-sm needs-owner" data-serial>' +
     ic("terminal") +
     t("serial_open") +
     "</button></div></div>" +

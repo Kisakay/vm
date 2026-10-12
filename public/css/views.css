@@ -69,6 +69,7 @@ table.tbl tr:hover td{background:var(--hover)}
 .backlink:hover{color:var(--txt)}
 .dhead{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .dhead .grow{flex:1;min-width:200px}
+.dhead-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex:none}
 .dhead h2{margin:0;font-size:21px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
 .dhead h2 .ic{color:var(--mut);width:22px;height:22px}
 .charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
