@@ -3,7 +3,7 @@ import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, se
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
-import { toggleTheme } from "../ui-theme.js";
+import { toggleTheme, ACCENTS, BGS, accent, setAccent, bgPreset, setBg } from "../ui-theme.js";
 
 export function vSettings(): void {
   view(
@@ -26,6 +26,32 @@ export function vSettings(): void {
     "</b><p>" +
     t("set_lang_d") +
     '</p></div><div class="seg"><button id="lg-fr">FR</button><button id="lg-en">EN</button></div></div>' +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("th_accent") +
+    "</b><p>" +
+    t("th_accent_d") +
+    '</p><div class="swatches">' +
+    ACCENTS.map(
+      (a) =>
+        '<button type="button" class="swatch" data-acc="' +
+        a.id +
+        '" title="' +
+        esc(a.id) +
+        '" aria-label="' +
+        esc(a.id) +
+        '"' +
+        (a.color ? ' style="background:' + a.color + '"' : ' style="background:conic-gradient(var(--txt) 50%, var(--bg) 50%)"') +
+        "></button>"
+    ).join("") +
+    '<input type="color" class="colorwell" id="ac-accent-custom" title="' +
+    esc(t("th_custom")) +
+    '" value="#38bdf8">' +
+    "</div></div></div>" +
+    '<div class="setrow"><div class="grow"><b>' +
+    t("th_bg") +
+    '</b></div><div class="seg">' +
+    BGS.map((b) => '<button type="button" data-bg="' + b.id + '">' + esc(t("th_bg_" + b.id)) + "</button>").join("") +
+    "</div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("set_version") +
     "</b><p>" +
@@ -73,6 +99,24 @@ export function vSettings(): void {
     });
   });
   paintSetTab();
+  document.querySelectorAll("[data-acc]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const p = ACCENTS.find((a) => a.id === b.getAttribute("data-acc"));
+      setAccent(p?.color ?? null);
+      paintThemeUI();
+    });
+  });
+  document.getElementById("ac-accent-custom")?.addEventListener("input", (e) => {
+    setAccent((e.target as HTMLInputElement).value);
+    paintThemeUI();
+  });
+  document.querySelectorAll("[data-bg]").forEach((b) => {
+    b.addEventListener("click", () => {
+      setBg(b.getAttribute("data-bg") || "default");
+      paintThemeUI();
+    });
+  });
+  paintThemeUI();
   const fr = document.getElementById("lg-fr");
   const en = document.getElementById("lg-en");
   document.getElementById("set-clear")?.addEventListener("click", () => {
@@ -155,6 +199,19 @@ function settingsNav(): string {
     chips.map(([id, label]) => '<button type="button" data-settab="' + id + '">' + esc(label) + "</button>").join("") +
     "</div>"
   );
+}
+
+/** Mirrors the current accent/background on the swatch (dots + seg). */
+function paintThemeUI(): void {
+  const cur = accent();
+  document.querySelectorAll("[data-acc]").forEach((b) => {
+    const p = ACCENTS.find((a) => a.id === b.getAttribute("data-acc"));
+    b.classList.toggle("on", (p?.color ?? null) === cur);
+  });
+  const cw = document.getElementById("ac-accent-custom") as HTMLInputElement | null;
+  if (cw && cur) cw.value = cur;
+  const bg = bgPreset();
+  document.querySelectorAll("[data-bg]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-bg") === bg));
 }
 
 /** Shows the current tab (pre-rendered content: instant switch, no loader). */

@@ -3,6 +3,7 @@
   --bg:#09090b; --bg2:#0b0b0e; --card:#0e0e11; --border:#27272a; --border-soft:#1c1c1f;
   --txt:#fafafa; --mut:#a1a1aa; --faint:#63636b;
   --primary:#fafafa; --primary-txt:#09090b;
+  --accent:#fafafa; --accent-txt:#09090b;
   --danger:#dc2626; --danger-bg:#1c0d0d; --danger-bd:#4c1d1d; --danger-txt:#fca5a5;
   --ok-bg:#0a1f16; --ok-bd:#14532d; --ok-txt:#6ee7b7;
   --sky:#7dd3fc; --amber:#fcd34d;
@@ -13,6 +14,7 @@
   --bg:#f4f4f5; --bg2:#fafafa; --card:#ffffff; --border:#e4e4e7; --border-soft:#ececee;
   --txt:#09090b; --mut:#52525b; --faint:#a1a1aa;
   --primary:#09090b; --primary-txt:#fafafa;
+  --accent:#09090b; --accent-txt:#fafafa;
   --danger:#dc2626; --danger-bg:#fef2f2; --danger-bd:#fecaca; --danger-txt:#b91c1c;
   --ok-bg:#ecfdf5; --ok-bd:#a7f3d0; --ok-txt:#047857;
   --sky:#0284c7;

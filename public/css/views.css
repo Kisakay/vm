@@ -26,7 +26,7 @@
 .seg button.on{background:var(--hover2);color:var(--txt)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
 .vmcard{cursor:pointer;transition:border-color .15s} .vmcard:hover{border-color:var(--mut)}
-.vmcard.sel{border-color:var(--primary)}
+.vmcard.sel{border-color:var(--accent)}
 .spec{display:flex;align-items:center;gap:9px;font-size:13.5px;padding:3px 0}
 .spec .ic{color:var(--faint)} .spec b{font-weight:600} .spec small{color:var(--mut);font-size:12px}
 table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
@@ -40,10 +40,10 @@ table.tbl tr:hover td{background:var(--hover)}
 .step{flex:1;display:flex;align-items:center;gap:9px;padding:10px 4px;font-size:13px;color:var(--faint);font-weight:600;border-bottom:2px solid var(--border-soft)}
 .step .n{width:22px;height:22px;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;font-size:11.5px;flex:none}
 .step.done{color:var(--mut)} .step.done .n{background:var(--hover2)}
-.step.cur{color:var(--txt);border-color:var(--primary)} .step.cur .n{background:var(--primary);color:var(--primary-txt);border-color:var(--primary)}
+.step.cur{color:var(--txt);border-color:var(--accent)} .step.cur .n{background:var(--accent);color:var(--accent-txt);border-color:var(--accent)}
 .presets{display:flex;gap:8px;flex-wrap:wrap}
 .preset{border:1px solid var(--border);border-radius:9px;padding:8px 14px;font-size:12.5px;cursor:pointer;color:var(--mut);background:none}
-.preset:hover{color:var(--txt)} .preset.on{border-color:var(--primary);color:var(--txt);background:var(--hover)}
+.preset:hover{color:var(--txt)} .preset.on{border-color:var(--accent);color:var(--txt);background:var(--hover)}
 .sliderow{display:grid;grid-template-columns:130px 1fr 90px;gap:12px;align-items:center;padding:8px 0}
 .sliderow output{font-family:ui-monospace,monospace;font-size:13px;text-align:right}
 .recap{border:1px solid var(--border-soft);border-radius:10px;padding:14px 16px;display:grid;gap:6px;background:var(--bg2)}
@@ -53,7 +53,7 @@ table.tbl tr:hover td{background:var(--hover)}
 .owner-search .inp{padding-left:32px}
 .owner-opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:none;color:var(--txt);cursor:pointer;font-size:13.5px}
 .owner-opt:hover{border-color:var(--mut)}
-.owner-opt.on{border-color:var(--primary);background:var(--hover)}
+.owner-opt.on{border-color:var(--accent);background:var(--hover)}
 .owner-opt:focus-visible{outline:2px solid var(--mut);outline-offset:1px}
 .owner-av{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:14px;color:#fff;background:var(--av,#6366f1)}
 .owner-meta{flex:1;min-width:0;display:grid}
@@ -61,7 +61,7 @@ table.tbl tr:hover td{background:var(--hover)}
 .owner-meta small{color:var(--faint);font-size:11.5px}
 .owner-check{width:20px;height:20px;flex:none;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;color:transparent}
 .owner-check .ic{width:12px;height:12px}
-.owner-opt.on .owner-check{background:var(--primary);border-color:var(--primary);color:var(--primary-txt)}
+.owner-opt.on .owner-check{background:var(--accent);border-color:var(--accent);color:var(--accent-txt)}
 .owner-quota{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:10px}
 .owner-quota .inp{width:110px}
 .owner-quota.off{opacity:.45}
@@ -102,10 +102,10 @@ table.tbl tr:hover td{background:var(--hover)}
 .isorow-card b{display:block;font-size:14px}
 .isorow-card code{display:block;font-size:11.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drop{border:1.5px dashed var(--border);border-radius:12px;padding:26px;text-align:center;cursor:pointer;transition:.15s;color:var(--mut)}
-.drop:hover,.drop.over{border-color:var(--primary);color:var(--txt);background:var(--hover)}
+.drop:hover,.drop.over{border-color:var(--accent);color:var(--txt);background:var(--hover)}
 .drop .ic{width:26px;height:26px;margin-bottom:6px}
 .prog{height:8px;border-radius:4px;background:var(--hover2);overflow:hidden;margin-top:12px;display:none}
-.prog>i{display:block;height:100%;background:var(--primary);width:0%}
+.prog>i{display:block;height:100%;background:var(--accent);width:0%}
 .hint{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;color:var(--mut);background:var(--bg2);
   border:1px solid var(--border-soft);border-radius:10px;padding:11px 13px;margin-top:12px}
 .hint .ic{width:15px;height:15px;margin-top:2px;flex:none}
@@ -127,7 +127,16 @@ table.tbl tr:hover td{background:var(--hover)}
 .subnav{position:sticky;top:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;margin:0 0 4px;padding:10px 2px;background:color-mix(in srgb, var(--bg) 88%, transparent);backdrop-filter:blur(10px)}
 .subnav button{border:1px solid var(--border);background:transparent;color:var(--mut);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
 .subnav button:hover{background:var(--hover);color:var(--txt);border-color:var(--mut)}
-.subnav button.on{background:var(--hover2);color:var(--txt);border-color:var(--primary)}
+.subnav button.on{background:var(--hover2);color:var(--txt);border-color:var(--accent)}
+/* Accent swatches (settings): dots + custom color. */
+.swatches{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.swatch{width:30px;height:30px;border-radius:50%;border:2px solid var(--border);cursor:pointer;padding:0;transition:border-color .15s,transform .15s}
+.swatch:hover{transform:scale(1.08)}
+.swatch.on{border-color:var(--txt);box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--txt)}
+input[type="color"].colorwell{width:30px;height:30px;border:2px solid var(--border);border-radius:50%;background:none;cursor:pointer;padding:0}
+input[type="color"].colorwell::-webkit-color-swatch-wrapper{padding:2px}
+input[type="color"].colorwell::-webkit-color-swatch{border:none;border-radius:50%}
+input[type="color"].colorwell::-moz-color-swatch{border:none;border-radius:50%}
 /* Settings tabs: only the active section is visible. */
 [data-tab]{display:none}
 [data-tab].on{display:block;animation:vin .18s ease-out}

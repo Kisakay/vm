@@ -3,7 +3,7 @@ import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersisted
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal, hideSplash } from "./ui.js";
-import { initTheme, toggleTheme } from "./ui-theme.js";
+import { initTheme, initCustomTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
 import { doLogin, logout, enterApp, paintLogin, forgotPassword, renderSetPassword } from "./auth.js";
@@ -59,6 +59,7 @@ async function boot(): Promise<void> {
 
 async function bootInner(): Promise<void> {
   initTheme();
+  initCustomTheme();
   loadPersistedView();
   loadSession();
   paintStatic();
