@@ -171,6 +171,8 @@ export const fr: Dict = {
   set_theme: "Theme",
   set_theme_d: "Light or dark, remembered in this browser.",
   set_title: "Settings",
+  sec_user: "My space",
+  sec_admin: "Administration",
   show: "show",
   st_cpu: "vCPUs allocated",
   st_on: "Running",

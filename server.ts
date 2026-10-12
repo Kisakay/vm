@@ -77,7 +77,7 @@ const USERS_DB = process.env.USERS_DB_FILE ?? "./data/users.db";
 //   SERIAL_SSH_PORT=2222 SERIAL_SSH_HOST=127.0.0.1
 //   SERIAL_SSH_HOST_KEY_FILE=/var/lib/vm-manager/ssh/serial_host_ed25519
 //   SERIAL_SSH_PUBLIC=hg-proxy.soren.com:2222 (empty = no SSH help in the panel)
-// Auth = public key of an active panel account assigned to the VM (SSH user = VM name).
+// Auth = public key of an active panel account assigned to the VM (SSH user = VM uuid).
 const SERIAL_SSH_PORT = Number(process.env.SERIAL_SSH_PORT ?? 0);
 const SERIAL_SSH_HOST = process.env.SERIAL_SSH_HOST ?? "127.0.0.1";
 const SERIAL_SSH_HOST_KEY_FILE = process.env.SERIAL_SSH_HOST_KEY_FILE ?? "";
@@ -3921,7 +3921,7 @@ if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
   console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
 }
 
-// SSH → serial proxy (built-in fake sshd, SSH user = VM name, panel accounts pubkey).
+// SSH -> serial proxy (built-in fake sshd, SSH user = VM uuid, panel account pubkeys).
 // Inactive by default (SERIAL_SSH_PORT=0). Enabled by NixOS via serialSsh.enable.
 if (SERIAL_SSH_PORT > 0) {
   if (!SERIAL_SSH_HOST_KEY_FILE || !existsSync(SERIAL_SSH_HOST_KEY_FILE)) {
@@ -3944,10 +3944,10 @@ if (SERIAL_SSH_PORT > 0) {
         }
       },
       ownerOfVm: (vm: string) => {
-        // Display or uuid entry (SSH user = display in practice).
+        // `vm` is already the uuid (checked by the proxy, never a display).
         try {
           if (!udb()) return null;
-          return vmOwner(vmIdOf(vm));
+          return vmOwner(vm);
         } catch {
           return null;
         }
@@ -3955,7 +3955,7 @@ if (SERIAL_SSH_PORT > 0) {
       virshArgs: (vm: string) => {
         // Same pipeline as /ws/serial: `virsh console` requires a controlling
         // terminal, `script -qec` allocates a PTY (stdin/stdout = pipes).
-        const cmd = virshCmd(["console", "--force", vmIdOf(vm)]).map(sq).join(" ");
+        const cmd = virshCmd(["console", "--force", vm]).map(sq).join(" ");
         return ["script", "-qec", cmd, "/dev/null"];
       },
       audit: (action, target, detail, ip) => auditIp(action, target, detail, ip),

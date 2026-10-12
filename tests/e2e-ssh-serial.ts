@@ -27,13 +27,16 @@ const ok = (c: boolean, label: string) => {
 };
 
 // Prepares users.db: active account + assigned VM + SSH key.
+// The proxy login requires the uuidv4 (never the display).
+const E2E_UUID = "123e4567-e89b-42d3-a456-426614174000";
+const E2E_UUID_UNUSED = "123e4567-e89b-42d3-a456-426614174001";
 {
   const { openUsersDb, createUser, setUserPassword, assignVm, addUserKey } = await import(VM + "/users.ts");
   const { parseSshPubkey } = await import(VM + "/lib.ts");
   openUsersDb(USERS_DB);
   const u = createUser("ssh-tester@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
-  assignVm("testvm", u.id);
+  assignVm(E2E_UUID, u.id);
   const parsed = parseSshPubkey(CLIENT_PUB);
   addUserKey(u.id, "e2e", parsed.type, parsed.b64, parsed.fingerprint);
   console.log("users.db ready (" + USERS_DB + ", user=" + u.id + ")");
@@ -97,21 +100,29 @@ function shellAs(user: string, keyFile: string): Promise<{ banner: string; echoO
   });
 }
 
-// 1. Local loop OK: SSH user = assigned VM, account key.
+// 1. Local loop OK: SSH user = assigned uuid, account key.
 try {
-  const r = await shellAs("testvm", CLIENT_KEY);
-  ok(r.banner.includes("VM-serial-proxy testvm"), "serial proxy banner");
+  const r = await shellAs(E2E_UUID, CLIENT_KEY);
+  ok(r.banner.includes("VM-serial-proxy " + E2E_UUID), "serial proxy banner");
   ok(r.echoOk, "bidirectional SSH↔virsh console bridge (fake cat)");
 } catch (e: any) {
   ok(false, "local loop OK (" + (e?.message ?? e) + ")");
 }
 
-// 2. Wrong VM (unassigned) → auth refusal.
+// 2. Display name refused (uuid required, even if assigned).
 try {
-  await shellAs("other-vm", CLIENT_KEY);
-  ok(false, "unassigned VM rejected");
+  await shellAs("testvm", CLIENT_KEY);
+  ok(false, "display rejected");
 } catch {
-  ok(true, "unassigned VM rejected");
+  ok(true, "display rejected (uuid required)");
+}
+
+// 2b. Unassigned UUID -> auth refused.
+try {
+  await shellAs(E2E_UUID_UNUSED, CLIENT_KEY);
+  ok(false, "unassigned UUID rejected");
+} catch {
+  ok(true, "unassigned UUID rejected");
 }
 
 // 3. Wrong key → auth refusal (generates a throwaway key).
@@ -119,7 +130,7 @@ try {
   const { execSync } = await import("node:child_process");
   execSync(`ssh-keygen -t ed25519 -N "" -f ${TKEYS}bad -C e2e-bad >/dev/null 2>&1`);
   try {
-    await shellAs("testvm", `${TKEYS}bad`);
+    await shellAs(E2E_UUID, `${TKEYS}bad`);
     ok(false, "wrong key rejected");
   } catch {
     ok(true, "wrong key rejected");
@@ -139,7 +150,7 @@ try {
         else reject(new Error("exec accepted (expected: refusal)"));
       });
     }).on("error", (e: any) => { clearTimeout(to); reject(e); })
-      .connect({ host: "127.0.0.1", port: SSH_PORT, username: "testvm", privateKey: priv, readyTimeout: 8000 });
+      .connect({ host: "127.0.0.1", port: SSH_PORT, username: E2E_UUID, privateKey: priv, readyTimeout: 8000 });
   });
   ok(true, "exec cleanly refused");
 } catch (e: any) {

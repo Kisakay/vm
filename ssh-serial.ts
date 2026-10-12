@@ -1,8 +1,9 @@
-// SSH proxy → serial console (`virsh console --force <vm>`).
+// SSH proxy → serial console (`virsh console --force <uuid>`).
 // Fake SSH server (`ssh2` lib) embedded in the vm-manager process:
-// the SSH username is the VM name, auth is by public key of an active
-// panel account assigned to this VM. 1 session = 1 console (--force
-// steals the console, like the panel's serial button).
+// the SSH username is the VM's uuidv4 (stable, never renamed; not the
+// display name), auth is by public key of an active panel account assigned to
+// this VM. 1 session = 1 console (--force steals the console, like the panel's
+// serial button).
 import { Server } from "ssh2";
 import { readFileSync } from "node:fs";
 
@@ -23,7 +24,7 @@ export interface SshSerialOpts {
   notify?: (event: string, data: Record<string, unknown>) => void;
 }
 
-const NAME_RE = /^[a-zA-Z0-9._-]+$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // IP anti-bruteforce shared with the API (same policy: 10 failures/min → 5 min ban).
 const fails = new Map<string, { n: number; resetAt: number; banUntil: number }>();
@@ -61,10 +62,11 @@ export function startSshSerialProxy(opts: SshSerialOpts): Server {
         opts.audit("ssh-login", ctx.username ?? "?", `refused (method ${ctx.method}, pubkey required)`, ip);
         return ctx.reject(["publickey"]);
       }
+      // Username = VM uuidv4 (not the display: renamable, ambiguous).
       const vm = String(ctx.username ?? "");
-      if (!NAME_RE.test(vm)) {
+      if (!UUID_RE.test(vm)) {
         noteFail(ip);
-        opts.audit("ssh-login", vm || "?", "refused (invalid VM name)", ip);
+        opts.audit("ssh-login", vm || "?", "refused (VM UUID required, not the display name)", ip);
         return ctx.reject();
       }
       const b64: string = ctx.key.data.toString("base64");
@@ -135,7 +137,7 @@ export function startSshSerialProxy(opts: SshSerialOpts): Server {
   });
 
   server.listen(opts.port, opts.host, () => {
-    console.error(`[ssh-serial] serial proxy on ${opts.host}:${opts.port} (SSH user = VM name, pubkey only)`);
+    console.error(`[ssh-serial] serial proxy on ${opts.host}:${opts.port} (SSH user = VM uuid, pubkey only)`);
   });
   return server;
 }

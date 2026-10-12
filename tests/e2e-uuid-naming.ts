@@ -96,7 +96,7 @@ ok(put.ok === true && JSON.stringify(put.vms) === JSON.stringify(["web-prod"]), 
 const users: any = await get("/api/users");
 ok(users.users?.find((u: any) => u.id === userId)?.vms?.includes("web-prod") === true, "GET users → display");
 
-// 5. SSH proxy with the display: display banner, console on the uuid.
+// 5. SSH proxy with the uuid: uuid banner, console OK. Display refused.
 function ssh2ClientPath(): string {
   const cands = [VM_SRC + "/node_modules/ssh2/lib/client.js", "/var/lib/vm-manager/app/node_modules/ssh2/lib/client.js"];
   for (const c of cands) if (existsSync(c)) return c;
@@ -117,10 +117,18 @@ const shellOut: string = await new Promise((resolve, reject) => {
       setTimeout(() => { try { stream.close(); } catch {} }, 2500);
     });
   }).on("error", (e: any) => { clearTimeout(to); reject(e); })
-    .connect({ host: "127.0.0.1", port: SSH_PORT, username: "web-prod", privateKey: readFileSync(CLIENT_KEY, "utf8"), readyTimeout: 8000 });
+    .connect({ host: "127.0.0.1", port: SSH_PORT, username: vmId, privateKey: readFileSync(CLIENT_KEY, "utf8"), readyTimeout: 8000 });
 });
-ok(shellOut.includes("VM-serial-proxy web-prod"), "SSH banner = display");
-ok(shellOut.includes("ping-uuid"), "SSH console bridge via resolved uuid");
+ok(shellOut.includes("VM-serial-proxy " + vmId), "SSH banner = uuid");
+ok(shellOut.includes("ping-uuid"), "SSH console bridge via uuid");
+const displayRefused: boolean = await new Promise((resolve) => {
+  const conn: any = new Client();
+  const to = setTimeout(() => { try { conn.end(); } catch {} resolve(false); }, 8000);
+  conn.on("ready", () => { clearTimeout(to); try { conn.end(); } catch {} resolve(false); });
+  conn.on("error", () => { clearTimeout(to); resolve(true); });
+  conn.connect({ host: "127.0.0.1", port: SSH_PORT, username: "web-prod", privateKey: readFileSync(CLIENT_KEY, "utf8"), readyTimeout: 5000 });
+});
+ok(displayRefused, "SSH display rejected (uuid required)");
 
 // 6. Serial ticket via display, WS working.
 const tick: any = await post(`/api/vms/web-prod/serial-ticket`, {});

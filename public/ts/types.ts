@@ -24,6 +24,8 @@ export interface DiskDev {
 
 export interface VM {
   name: string;
+  /** Stable libvirt name (uuidv4): SSH user of the serial proxy. */
+  uuid: string;
   state: string;
   autostart: boolean;
   cpu: number;

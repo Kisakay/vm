@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# fake virsh for the serial e2e: `console --force testvm` = echo (cat)
-if [ "$1" = "console" ] && [ "$3" = "testvm" ]; then
+# fake virsh for the serial e2e: `console --force <uuid>` = echo (cat)
+if [ "$1" = "console" ] && [ "$2" = "--force" ] && [ -n "$3" ]; then
   cat
   exit 0
 fi

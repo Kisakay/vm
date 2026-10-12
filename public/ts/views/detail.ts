@@ -51,15 +51,15 @@ function vmByName(n: string) {
   return VM_CACHE.find((v) => v.name === n);
 }
 
-/** "SSH access via serial proxy" card (SSH user = display name of the VM).
+/** "SSH access via serial proxy" card (SSH user = VM uuid, stable).
  * Hidden if the proxy is not publicly exposed (serialSsh null). */
-function sshCard(name: string): string {
+function sshCard(uuid: string): string {
   const ep = ENV_INFO.serialSsh;
   if (!ep) return "";
   const i = ep.lastIndexOf(":");
   const host = i === -1 ? ep : ep.slice(0, i);
   const port = i === -1 ? "22" : ep.slice(i + 1);
-  const cmd = "ssh -p " + port + " " + name + "@" + host;
+  const cmd = "ssh -p " + port + " " + uuid + "@" + host;
   return (
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("key-round") +
@@ -283,7 +283,7 @@ function paintDetail(): void {
     ic("hard-drive") +
     t("d_storage") +
     "</h2></div>" +
-    '<div class="card-c"><table class="tbl"><tr><th>' +
+    '<div class="card-c"><div style="overflow-x:auto"><table class="tbl"><tr><th>' +
     t("d_th_target") +
     "</th><th>" +
     t("d_th_type") +
@@ -292,7 +292,7 @@ function paintDetail(): void {
     "</th></tr>" +
     disks +
     "</table></div></div>" +
-    sshCard(v.name) +
+    sshCard(v.uuid) +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("cpu") +
     t("d_cfg") +
