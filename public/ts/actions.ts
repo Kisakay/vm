@@ -20,8 +20,10 @@ export async function act(name: string, action: string, silent = false): Promise
     })) as { message: string };
     if (!silent) toast(j.message);
     logA(action + " → " + name);
-    await fetchVMs();
-    renderCurrent();
+    if (!silent) {
+      await fetchVMs();
+      renderCurrent();
+    }
     return true;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

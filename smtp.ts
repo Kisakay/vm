@@ -30,6 +30,16 @@ export function smtpConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SmtpCon
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
 
 /** Email contents (pure, tested in test.ts). */
+export function emailChangeMail(newEmail: string, code: string): { subject: string; text: string } {
+  return {
+    subject: "Confirm your new VM Manager email",
+    text:
+      `Hello,\n\nAn email change to ${newEmail} was requested on VM Manager.\n` +
+      `Here is your confirmation code (valid 15 minutes, 5 attempts maximum):\n${code}\n\n` +
+      `If you did not make this request, ignore this message.\n`,
+  };
+}
+
 export function inviteMail(appUrl: string, email: string, token: string): { subject: string; text: string } {
   const link = `${appUrl.replace(/\/$/, "")}/#/set-password?token=${token}`;
   return {

@@ -216,6 +216,19 @@ ok((await J("POST", "/api/auth/totp-disable", { password: "wrong-pass" }, S)).ok
 ok((await J("POST", "/api/auth/totp-disable", { password: "GoodPassword123" }, S)).ok === true, "TOTP disabled");
 const lplain3: any = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
 ok(lplain3.ok === true, "after disable: without code OK");
+
+// ---- Email: change with a code sent to the new email (SMTP off → code in the response) ----
+ok((await J("POST", "/api/auth/email-request", { email: "root@ex.com" }, S)).ok !== true, "identical email rejected");
+ok((await J("POST", "/api/auth/email-request", { email: "not-an-email" }, S)).ok !== true, "invalid email rejected");
+const erq: any = await J("POST", "/api/auth/email-request", { email: "newroot@ex.com" }, S);
+ok(erq.ok === true && erq.mailed === false && /^\d{6}$/.test(erq.code ?? ""), "code generated (SMTP off)");
+ok((await J("POST", "/api/auth/email-confirm", { code: "000000" }, S)).ok !== true, "wrong code rejected");
+const ecf: any = await J("POST", "/api/auth/email-confirm", { code: erq.code }, S);
+ok(ecf.ok === true && ecf.email === "newroot@ex.com", "email changed");
+ok((await J("POST", "/api/auth/email-confirm", { code: erq.code }, S)).ok !== true, "single-use code");
+ok((await J("GET", "/api/auth/verify", undefined, S)).email === "newroot@ex.com", "verify returns the new email");
+const lnew: any = await J("POST", "/api/auth/user-login", { email: "newroot@ex.com", password: "GoodPassword123" }, "");
+ok(lnew.ok === true, "login with new email");
 srv.kill();
 execSync(`rm -rf ${T}`);
 if (fails) { console.log(fails + " failure(s)"); process.exit(1); }

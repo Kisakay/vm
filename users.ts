@@ -196,6 +196,51 @@ export function setUserEmail(id: string, email: string): void {
   needDb().query("UPDATE users SET email = ?, updated_at = ? WHERE id = ?").run(email.trim().toLowerCase(), Date.now(), id);
 }
 
+/** Email change: 6-digit code sent to the NEW email (15 min, 5 attempts). */
+export interface EmailChangeRow {
+  user_id: string;
+  new_email: string;
+  code_hash: string;
+  expires: number;
+  attempts: number;
+  created: number;
+}
+
+function ensureEmailChangeTable(): void {
+  needDb().exec(`CREATE TABLE IF NOT EXISTS email_changes(
+    user_id TEXT PRIMARY KEY, new_email TEXT NOT NULL, code_hash TEXT NOT NULL,
+    expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);`);
+}
+
+export function createEmailChange(userId: string, newEmail: string, codeHash: string, ttlMs: number): void {
+  ensureEmailChangeTable();
+  needDb()
+    .query("INSERT INTO email_changes(user_id, new_email, code_hash, expires, attempts, created) VALUES(?,?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET new_email = excluded.new_email, code_hash = excluded.code_hash, expires = excluded.expires, attempts = 0, created = excluded.created")
+    .run(userId, newEmail.trim().toLowerCase(), codeHash, Date.now() + ttlMs, Date.now());
+}
+
+export function getEmailChange(userId: string): EmailChangeRow | null {
+  try {
+    ensureEmailChangeTable();
+    return needDb().query("SELECT user_id, new_email, code_hash, expires, attempts, created FROM email_changes WHERE user_id = ?").get(userId) as EmailChangeRow | null;
+  } catch {
+    return null;
+  }
+}
+
+export function bumpEmailChangeAttempts(userId: string): number {
+  ensureEmailChangeTable();
+  needDb().query("UPDATE email_changes SET attempts = attempts + 1 WHERE user_id = ?").run(userId);
+  return getEmailChange(userId)?.attempts ?? 99;
+}
+
+export function deleteEmailChange(userId: string): void {
+  try {
+    ensureEmailChangeTable();
+    needDb().query("DELETE FROM email_changes WHERE user_id = ?").run(userId);
+  } catch {}
+}
+
 export function countAdmins(): number {
   const r = needDb().query("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1").get() as { n: number };
   return r?.n ?? 0;

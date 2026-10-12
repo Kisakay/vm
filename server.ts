@@ -22,9 +22,9 @@ import { Database } from "bun:sqlite";
 import { parseClient, parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
 import type { ClientInfo } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserTotpPending, getUserTotpPending, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, getVmMeta, setVmMeta, listVmMeta, createPending, getPending, listPending, pendingDisplayExists, getPendingByDisplay, deletePending, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserTotpPending, getUserTotpPending, setUserProfile, setUserAvatar, setUserRole, setUserEmail, createEmailChange, getEmailChange, bumpEmailChangeAttempts, deleteEmailChange, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, getVmMeta, setVmMeta, listVmMeta, createPending, getPending, listPending, pendingDisplayExists, getPendingByDisplay, deletePending, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
-import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
+import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, emailChangeMail } from "./smtp.ts";
 
 const PORT = Number(process.env.PORT ?? 13501);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -2260,6 +2260,76 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           deleteUserTokens(u.id);
           audit("user-password", u.email, "password changed", req);
           return Response.json({ ok: true });
+        }
+
+        // Email change: 6-digit code sent to the NEW email.
+        if (p === "/api/auth/email-request" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          if (!u) return bad("account not found", 404);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const email = String(b.email ?? "").trim().toLowerCase();
+          if (!isValidEmail(email)) return bad("invalid email", 400);
+          if (email === u.email) return bad("that is already your email", 400);
+          const taken = getUserByEmail(email);
+          if (taken && taken.id !== u.id) return bad("email already in use", 409);
+          const prev = getEmailChange(u.id);
+          if (prev && Date.now() - prev.created < 60_000) {
+            return bad("wait a minute before resending a code", 429);
+          }
+          const code = String(100000 + (randomBytes(4).readUInt32BE() % 900000));
+          createEmailChange(u.id, email, createHash("sha256").update(code).digest("hex"), 15 * 60_000);
+          let mailed = false;
+          const cfg = smtpConfigFromEnv();
+          if (cfg) {
+            try {
+              const m = emailChangeMail(email, code);
+              await sendMail(cfg, email, m.subject, m.text);
+              mailed = true;
+            } catch (e: any) {
+              audit("user-email", u.email, "failed to send the code: " + (e?.message ?? e), req);
+            }
+          }
+          audit("user-email", u.email, `code sent to ${email}${mailed ? "" : " (SMTP KO)"}`, req);
+          return Response.json({ ok: true, mailed, ...(mailed ? {} : { code }) });
+        }
+
+        if (p === "/api/auth/email-confirm" && req.method === "POST") {
+          if (!me?.userId) return bad("user session required", 403);
+          if (!udb()) return bad("accounts disabled", 503);
+          const u = getUserById(me.userId);
+          if (!u) return bad("account not found", 404);
+          const b = (await req.json().catch(() => ({}))) as any;
+          const code = String(b.code ?? "").trim();
+          const pend = getEmailChange(u.id);
+          if (!pend || pend.expires < Date.now()) {
+            if (pend) deleteEmailChange(u.id);
+            return bad("no pending request (resend a code)", 400);
+          }
+          if (pend.attempts >= 5) {
+            deleteEmailChange(u.id);
+            noteFail(clientIp(req));
+            return bad("too many attempts, resend a code", 400);
+          }
+          const want = Buffer.from(pend.code_hash, "hex");
+          const got = createHash("sha256").update(code).digest();
+          if (want.length !== got.length || !timingSafeEqual(want, got)) {
+            bumpEmailChangeAttempts(u.id);
+            noteFail(clientIp(req));
+            return bad("invalid code", 400);
+          }
+          if (getUserByEmail(pend.new_email) && getUserByEmail(pend.new_email)?.id !== u.id) {
+            return bad("email already in use", 409);
+          }
+          const old = u.email;
+          setUserEmail(u.id, pend.new_email);
+          deleteEmailChange(u.id);
+          for (const s of sessions.values()) {
+            if (s.userId === u.id) s.email = pend.new_email;
+          }
+          audit("user-email", old, `email changed -> ${pend.new_email}`, req);
+          return Response.json({ ok: true, email: pend.new_email });
         }
 
         // ---------- user accounts: admin management ----------

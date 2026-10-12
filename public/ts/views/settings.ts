@@ -61,8 +61,11 @@ export function vSettings(): void {
     "</div></div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("th_bg") +
-    '</b></div><div class="seg">' +
+    '</b></div><div>' +
+    '<div class="seg">' +
     BGS.map((b) => '<button type="button" data-bg="' + b.id + '">' + esc(t("th_bg_" + b.id)) + "</button>").join("") +
+    "</div>" +
+    '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">' +
     '<div class="colorpick" id="ac-bg-custom">' +
     '<button type="button" class="swatch" data-well title="' +
     esc(t("th_custom")) +
@@ -74,7 +77,9 @@ export function vSettings(): void {
     '<div class="hexrow"><span class="hexprev" data-preview></span>' +
     '<input class="inp mono" data-hex maxlength="7" spellcheck="false" autocomplete="off" placeholder="#0b1220"></div>' +
     "</div></div>" +
-    "</div></div>" +
+    '<span class="badge" id="ac-bg-tag">' +
+    esc(t("th_custom")) +
+    "</span></div></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("set_version") +
     "</b><p>" +
@@ -234,6 +239,11 @@ function paintThemeUI(): void {
   const bc = document.getElementById("ac-bg-custom");
   bc?.classList.toggle("on", bg === "custom");
   paintWell("ac-bg-custom", bgCustom());
+  const tag = document.getElementById("ac-bg-tag");
+  if (tag) {
+    const custom = bg === "custom";
+    tag.classList.toggle("badge-ok", custom);
+  }
 }
 
 /** Mirrors the color on the swatch + popover fields. */
@@ -498,14 +508,14 @@ function accountCard(): string {
     "</b><p>" +
     t("prof_d") +
     '</p><div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
-    '<img id="ac-avatar" src="" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover;display:none" onerror="this.style.display=\'none\'\">' +
+    '<img id="ac-avatar" src="" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;display:none;border:2px solid var(--border)" onerror="this.style.display=\'none\'\">' +
     '<label class="btn btn-outline btn-sm" style="cursor:pointer">' +
     t("prof_avatar") +
     '<input id="ac-avatar-file" type="file" accept=".png,.jpg,.jpeg,.webp" style="display:none"></label>' +
     '<button class="btn btn-ghost btn-sm" id="ac-avatar-rm">' +
     t("prof_avatar_rm") +
     "</button></div>" +
-    '<p class="card-d">' +
+    '<p class="card-d" style="margin-top:10px">' +
     t("prof_avatar_d") +
     '</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
     '<input id="ac-first" class="inp" style="flex:1;min-width:140px" maxlength="64" autocomplete="given-name" placeholder="' +
@@ -519,9 +529,28 @@ function accountCard(): string {
     "</button></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("acct_email") +
-    '</b></div><span class="badge mono">' +
+    '</b><div id="ac-email-box" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+    '<input id="ac-email-new" type="email" class="inp mono" style="flex:1;min-width:180px" autocomplete="email" placeholder="' +
+    t("acct_email_new_ph") +
+    '">' +
+    '<button class="btn btn-outline btn-sm" id="ac-email-send">' +
+    ic("send") +
+    t("acct_email_send") +
+    "</button></div>" +
+    '<div id="ac-email-codebox" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+    '<input id="ac-email-code" class="inp mono" inputmode="numeric" maxlength="6" style="flex:1;min-width:120px" autocomplete="one-time-code" placeholder="' +
+    t("acct_email_code_ph") +
+    '">' +
+    '<button class="btn btn-default btn-sm" id="ac-email-confirm">' +
+    ic("check") +
+    t("acct_email_confirm") +
+    "</button></div>" +
+    '<div id="ac-email-status" style="margin-top:8px"></div></div><span class="badge mono" id="ac-email-badge">' +
     esc(EMAIL ?? "?") +
-    "</span></div>" +
+    "</span>" +
+    '<button class="btn btn-outline btn-sm" id="ac-email-change">' +
+    t("acct_email_change") +
+    "</button></div>" +
     "</div></div>" +
     '<div class="card" style="margin-top:14px" id="set-card-security" data-tab="security"><div class="card-h"><h2 class="card-t">' +
     ic("shield-check") +
@@ -661,6 +690,49 @@ function bindAccount(): void {
       toast(t("acct_chpw_fail"), e instanceof Error ? e.message : String(e), false);
     }
   });
+  const emailStatus = (html: string) => {
+    const st = document.getElementById("ac-email-status");
+    if (st) st.innerHTML = html;
+  };
+  document.getElementById("ac-email-change")?.addEventListener("click", () => {
+    const box = document.getElementById("ac-email-box") as HTMLElement | null;
+    if (!box) return;
+    const open = box.style.display === "none";
+    box.style.display = open ? "flex" : "none";
+    if (open) document.getElementById("ac-email-new")?.focus();
+  });
+  document.getElementById("ac-email-send")?.addEventListener("click", async () => {
+    const inp = document.getElementById("ac-email-new") as HTMLInputElement | null;
+    const email = inp?.value.trim().toLowerCase() ?? "";
+    if (!email) return;
+    try {
+      await api("/api/auth/email-request", { method: "POST", body: JSON.stringify({ email }) });
+      emailStatus('<span class="badge badge-ok">' + t("acct_email_sent") + " " + esc(email) + "</span>");
+      (document.getElementById("ac-email-codebox") as HTMLElement | null)?.style.setProperty("display", "flex");
+      document.getElementById("ac-email-code")?.focus();
+    } catch (e) {
+      emailStatus('<span class="badge badge-danger">' + esc(e instanceof Error ? e.message : String(e)) + "</span>");
+    }
+  });
+  document.getElementById("ac-email-confirm")?.addEventListener("click", async () => {
+    const code = (document.getElementById("ac-email-code") as HTMLInputElement | null)?.value.trim() ?? "";
+    if (!code) return;
+    try {
+      const j = (await api("/api/auth/email-confirm", { method: "POST", body: JSON.stringify({ code }) })) as { email?: string };
+      if (j.email) {
+        const badge = document.getElementById("ac-email-badge");
+        if (badge) badge.textContent = j.email;
+        setEmail(j.email);
+      }
+      emailStatus('<span class="badge badge-ok">' + t("acct_email_ok") + "</span>");
+      const codeBox = document.getElementById("ac-email-codebox") as HTMLElement | null;
+      if (codeBox) codeBox.style.display = "none";
+      const codeInp = document.getElementById("ac-email-code") as HTMLInputElement | null;
+      if (codeInp) codeInp.value = "";
+    } catch (e) {
+      emailStatus('<span class="badge badge-danger">' + esc(e instanceof Error ? e.message : String(e)) + "</span>");
+    }
+  });
   paintTotpState();
   paintSshKeys();
   paintSessions();
@@ -785,7 +857,7 @@ async function paintSessions(): Promise<void> {
             esc(s.id) +
             '">' +
             esc(s.label || sessTitle(s.client)) +
-            (s.current ? ' <span class="badge badge-ok">' + t("acct_sess_current") + "</span>" : "") +
+            (s.current ? ' <span class="badge badge-ok" style="margin-left:6px">' + t("acct_sess_current") + "</span>" : "") +
             '</b><div data-sessedit="' +
             esc(s.id) +
             '" style="display:none;gap:6px;margin-top:6px"><input class="inp mono" maxlength="64" value="' +
@@ -932,18 +1004,30 @@ async function paintTotpState(): Promise<void> {
         qr = ""; // fallback: secret + URL as text
       }
       box.innerHTML =
-        '<p class="card-d">' +
+        '<div style="display:grid;gap:10px;justify-items:center;text-align:center">' +
+        '<p class="card-d" style="margin:0">' +
         t("acct_totp_scan") +
         "</p>" +
-        (qr ? '<div style="margin:4px 0 8px;max-width:210px"><div style="border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0">' + qr + "</div></div>" : "") +
-        '<p class="mono" style="word-break:break-all;font-size:13px">' +
+        (qr ? '<div style="border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0;max-width:210px">' + qr + "</div>" : "") +
+        "</div>" +
+        '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">' +
+        '<code class="mono" style="flex:1;min-width:0;word-break:break-all;font-size:13px;background:var(--hover2);border-radius:8px;padding:8px 10px">' +
         esc(j.secret) +
-        '</p><p class="mono" style="word-break:break-all;font-size:11px;color:var(--faint)">' +
-        esc(j.url) +
-        '</p><div style="display:flex;gap:8px;margin-top:8px"><input id="ac-totp-code" class="inp mono" inputmode="numeric" placeholder="123456" maxlength="8" style="width:130px">' +
+        '</code><button class="btn btn-outline btn-sm" id="ac-totp-copy">' +
+        t("d_copy") +
+        "</button></div>" +
+        '<div style="display:flex;gap:8px;margin-top:8px"><input id="ac-totp-code" class="inp mono" inputmode="numeric" placeholder="123456" maxlength="8" style="width:130px">' +
         '<button class="btn btn-default btn-sm" id="ac-totp-go">' +
         t("acct_totp_enable") +
         "</button></div>";
+      document.getElementById("ac-totp-copy")?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(j.secret);
+          toast(t("d_copied"));
+        } catch {
+          toast(t("msg_err"), "", false);
+        }
+      });
       document.getElementById("ac-totp-go")?.addEventListener("click", async () => {
         const code = (document.getElementById("ac-totp-code") as HTMLInputElement | null)?.value.trim() ?? "";
         try {

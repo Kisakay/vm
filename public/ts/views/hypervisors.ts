@@ -68,8 +68,8 @@ function paintHvs(list: Hypervisor[]): void {
             esc(h.pool) +
             "</td><td>" +
             (h.active === 0
-              ? '<span class="hv-live off"><span class="node-heart off" aria-hidden="true"><svg><use href="#i-heart"/></svg></span>' + t("hv_inactive") + "</span>"
-              : '<span class="hv-live"><span class="node-heart" aria-hidden="true"><svg><use href="#i-heart"/></svg></span>' + t("hv_active") + "</span>") +
+              ? '<span class="hv-live off"><span class="node-heart off" aria-hidden="true"><svg class="ic"><use href="#i-heart"/></svg></span>' + t("hv_inactive") + "</span>"
+              : '<span class="hv-live"><span class="node-heart" aria-hidden="true"><svg class="ic"><use href="#i-heart"/></svg></span>' + t("hv_active") + "</span>") +
             '</td><td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-hvtest="' +
             esc(h.name) +
             '">' +
