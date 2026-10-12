@@ -67,14 +67,14 @@ function sshCard(uuid: string): string {
     '</h2><p class="card-d">' +
     t("d_access_hint") +
     "</p></div>" +
-    '<div class="card-c"><div style="display:flex;gap:8px;align-items:center">' +
+    '<div class="card-c"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
     '<input id="d-ssh-cmd" class="inp mono" readonly value="' +
     esc(cmd) +
     '" style="flex:1;min-width:0">' +
     '<button class="btn btn-outline btn-sm" id="d-ssh-copy">' +
     t("d_copy") +
     "</button></div>" +
-    '<p class="card-d" style="margin-top:8px">' +
+    '<p class="card-d" style="margin-top:10px">' +
     t("d_access_key") +
     "</p></div></div>"
   );
@@ -302,7 +302,7 @@ function paintDetail(): void {
     "</h2><p class=\"card-d\">" +
     t("d_cfg_hint") +
     "</p></div>" +
-    '<div class="card-c" style="display:grid;gap:2px">' +
+    '<div class="card-c" style="display:grid;gap:10px">' +
     '<div class="cfg-field"><span>CPU ' +
     ic("cpu") +
     '</span><input id="d-cpu" class="inp mono" type="number" min="1" max="64" value="' +
@@ -313,7 +313,7 @@ function paintDetail(): void {
     '</span><input id="d-mem" class="inp mono" value="' +
     Math.round(v.maxMemKiB / 1024) +
     'M"></div>' +
-    '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" class="needs-admin"><button class="btn btn-outline btn-sm" id="d-apply">' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap" class="needs-admin"><button class="btn btn-outline btn-sm" id="d-apply">' +
     ic("check") +
     t("d_apply") +
     '</button><button class="btn btn-ghost btn-sm needs-admin" id="d-autostart"></button></div>' +
@@ -326,15 +326,15 @@ function paintDetail(): void {
     ic("zap") +
     t("adv_title") +
     "</h2></div>" +
-    '<div class="card-c" style="display:grid;gap:10px">'
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" id="d-xml">' +
+    '<div class="card-c" style="display:grid;gap:12px">'
+    + '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" id="d-xml">' +
     ic("download") +
     t("adv_xml") +
     '</button><button class="btn btn-outline btn-sm" id="d-volink">' +
     ic("monitor") +
     t("adv_volink") +
     "</button></div>"
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap" class="needs-admin">'
+    + '<div style="display:flex;gap:10px;flex-wrap:wrap" class="needs-admin">'
     + '<input id="d-migdest" class="inp mono" placeholder="qemu+ssh://user@host/system" style="flex:1;min-width:200px">'
     + '<button class="btn btn-outline btn-sm" id="d-mig">' +
     ic("rocket") +
