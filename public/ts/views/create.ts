@@ -3,6 +3,7 @@ import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
 import { t, tr, fmtB, memU } from "../i18n/index.js";
 import { go } from "../nav.js";
+import { dropMenuHTML, bindDropMenu } from "../dropmenu.js";
 import { brandTile } from "./isos.js";
 import type { IsoFile, PoolInfo } from "../types.js";
 
@@ -161,14 +162,30 @@ function paintWizard(): void {
       '<div id="w-cloud">' +
       '<div><label class="lbl">' +
       t("w_distro") +
-      '</label><select id="w-distro" class="inp mono">' +
-      '<option value="debian-13"' +
-      (WZ.distro === "debian-13" ? " selected" : "") +
-      ">Debian 13</option>" +
-      '<option value="ubuntu-24.04"' +
-      (WZ.distro === "ubuntu-24.04" ? " selected" : "") +
-      ">Ubuntu 24.04 LTS</option>" +
-      "</select>" +
+      "</label>" +
+      dropMenuHTML(
+        "w-distro-menu",
+        distroBtnLabel(WZ!.distro),
+        ["debian-13", "ubuntu-24.04"]
+          .map(
+            (d) =>
+              '<div role="option" aria-selected="' +
+              (WZ!.distro === d ? "true" : "false") +
+              '" class="owner-opt' +
+              (WZ!.distro === d ? " on" : "") +
+              '" data-dropval="' +
+              d +
+              '" tabindex="-1">' +
+              brandTile(d === "debian-13" ? "debian" : "ubuntu", 30) +
+              '<span class="owner-meta"><b>' +
+              esc(d === "debian-13" ? "Debian 13" : "Ubuntu 24.04 LTS") +
+              "</b></span>" +
+              '<span class="owner-check">' +
+              ic("check") +
+              "</span></div>"
+          )
+          .join("")
+      ) +
       '<p class="card-d" id="w-cbase">' +
       t("msg_load") +
       "</p>" +
@@ -196,14 +213,33 @@ function paintWizard(): void {
       esc(WZ.sshKeys) +
       "</textarea>" +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
-      '<select id="w-ckeys-acc" class="inp mono" style="flex:1;min-width:180px">' +
-      '<option value="">' +
-      t("w_keys_account") +
-      "</option>" +
-      WZ.users
-        .map((u) => '<option value="' + esc(u.id) + '">' + esc(u.email) + "</option>")
-        .join("") +
-      "</select>" +
+      '<div style="flex:1;min-width:180px">' +
+      dropMenuHTML(
+        "w-ckeys-menu",
+        esc(t("w_keys_account")),
+        '<div role="option" aria-selected="true" class="owner-opt on" data-dropval="" tabindex="-1">' +
+          '<span class="owner-meta"><b>' +
+          esc(t("w_keys_account")) +
+          "</b></span>" +
+          '<span class="owner-check">' +
+          ic("check") +
+          "</span></div>" +
+          WZ.users
+            .map(
+              (u) =>
+                '<div role="option" aria-selected="false" class="owner-opt" data-dropval="' +
+                esc(u.id) +
+                '" tabindex="-1">' +
+                '<span class="owner-meta"><b class="mono">' +
+                esc(u.email) +
+                "</b></span>" +
+                '<span class="owner-check">' +
+                ic("check") +
+                "</span></div>"
+            )
+            .join("")
+      ) +
+      "</div>" +
       '<button type="button" class="btn btn-outline btn-sm" id="w-ckeys-load">' +
       ic("key-round") +
       t("w_keys_load") +
@@ -236,19 +272,8 @@ function paintWizard(): void {
       t("w_iso") +
       '</label><div style="display:flex;gap:8px;align-items:start">' +
       '<div style="flex:1;min-width:0">' +
-      (WZ.isos.length > 5
-        ? '<div class="owner-search" style="margin-bottom:8px">' +
-          ic("search") +
-          '<input id="w-iso-q" class="inp" placeholder="' +
-          t("w_iso_search") +
-          '" autocomplete="off"></div>'
-        : "") +
       (WZ.isos.length
-        ? '<div class="owner-list" id="w-iso-list" role="radiogroup" aria-label="' +
-          t("w_iso") +
-          '">' +
-          WZ.isos.map((f) => isoOpt(f, WZ?.iso === f.path)).join("") +
-          "</div>"
+        ? dropMenuHTML("w-iso-menu", isoBtnLabel(WZ.iso, WZ.isos), WZ.isos.map((f) => isoOpt(f, WZ?.iso === f.path)).join(""), WZ.isos.length > 5 ? t("w_iso_search") : undefined)
         : '<p class="card-d">' +
           t("w_iso_none") +
           ' <a href="#/isos">' +
@@ -280,11 +305,30 @@ function paintWizard(): void {
       (WZ.pools.length
         ? '<div><label class="lbl">' +
           t("w_pool") +
-          '</label><select id="w-pool" class="inp mono">' +
-          WZ.pools
-            .map((p) => '<option value="' + esc(p.name) + '"' + (WZ && WZ.pool === p.name ? " selected" : "") + ">" + esc(p.name) + "</option>")
-            .join("") +
-          "</select></div>"
+          "</label>" +
+          dropMenuHTML(
+            "w-pool-menu",
+            esc(WZ.pool),
+            WZ.pools
+              .map(
+                (p) =>
+                  '<div role="option" aria-selected="' +
+                  (WZ && WZ.pool === p.name ? "true" : "false") +
+                  '" class="owner-opt' +
+                  (WZ && WZ.pool === p.name ? " on" : "") +
+                  '" data-dropval="' +
+                  esc(p.name) +
+                  '" tabindex="-1">' +
+                  '<span class="owner-meta"><b class="mono">' +
+                  esc(p.name) +
+                  "</b></span>" +
+                  '<span class="owner-check">' +
+                  ic("check") +
+                  "</span></div>"
+              )
+              .join("")
+          ) +
+          "</div>"
         : "") +
       (WZ.users.length
         ? '<div><label class="lbl">' +
@@ -424,11 +468,18 @@ function paintWizard(): void {
       });
     });
     const cloudIn = (id: string): HTMLInputElement | null => document.getElementById(id) as HTMLInputElement | null;
-    document.getElementById("w-distro")?.addEventListener("change", (e) => {
-      if (!WZ) return;
-      WZ.distro = (e.target as HTMLSelectElement).value;
-      checkCloudBase();
-    });
+    bindDropMenu("w-distro-menu", (v) => {
+        if (!WZ) return;
+        WZ.distro = v;
+        document.querySelectorAll("#w-distro-menu .owner-opt").forEach((o) => {
+          const on = o.getAttribute("data-dropval") === v;
+          o.classList.toggle("on", !!on);
+          o.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        const lbl = document.querySelector('#w-distro-menu [data-droplabel]') as HTMLElement | null;
+        if (lbl) lbl.innerHTML = distroBtnLabel(v);
+        checkCloudBase();
+      });
     cloudIn("w-hostname")?.addEventListener("input", (e) => {
       if (WZ) WZ.hostname = (e.target as HTMLInputElement).value;
     });
@@ -447,8 +498,25 @@ function paintWizard(): void {
     document.getElementById("w-sudo")?.addEventListener("change", (e) => {
       if (WZ) WZ.sudo = (e.target as HTMLInputElement).checked;
     });
+    bindDropMenu("w-ckeys-menu", (v) => {
+      const lbl = document.querySelector('#w-ckeys-menu [data-droplabel]') as HTMLElement | null;
+      const opt = document.querySelector('#w-ckeys-menu [data-dropval="' + v.replace(/"/g, "") + '"]') as HTMLElement | null;
+      if (lbl && opt) {
+        lbl.innerHTML = "";
+        const clone = opt.cloneNode(true) as HTMLElement;
+        clone.querySelector(".owner-check")?.remove();
+        lbl.appendChild(clone);
+      }
+      const btn = document.querySelector('#w-ckeys-menu [data-dropbtn]') as HTMLElement | null;
+      if (btn) btn.dataset.value = v;
+      document.querySelectorAll("#w-ckeys-menu .owner-opt").forEach((o) => {
+        const on = o.getAttribute("data-dropval") === v;
+        o.classList.toggle("on", !!on);
+        o.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    });
     document.getElementById("w-ckeys-load")?.addEventListener("click", async () => {
-      const acc = (document.getElementById("w-ckeys-acc") as HTMLSelectElement | null)?.value ?? "";
+      const acc = (document.querySelector('#w-ckeys-menu [data-dropbtn]') as HTMLElement | null)?.dataset.value ?? "";
       if (!acc) {
         toast(t("w_keys_account"), t("w_keys_account_d"), false);
         return;
@@ -522,30 +590,22 @@ function paintWizard(): void {
       WZ.step = 3;
       paintWizard();
     });
-    document.querySelectorAll("#w-iso-list .owner-opt").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (!WZ) return;
-        WZ.iso = b.getAttribute("data-isopath") || "";
-        // The manual path always wins if filled (cleared on selection).
-        const man = document.getElementById("w-iso-man") as HTMLInputElement | null;
-        if (man) {
-          man.value = "";
-          WZ.isoManual = "";
-        }
-        document.querySelectorAll("#w-iso-list .owner-opt").forEach((o) => {
-          const on = o.getAttribute("data-isopath") === WZ?.iso;
-          o.classList.toggle("on", !!on);
-          o.setAttribute("aria-checked", on ? "true" : "false");
-        });
+    bindDropMenu("w-iso-menu", (v) => {
+      if (!WZ) return;
+      WZ.iso = v;
+      // The manual path always wins if filled (cleared on selection).
+      const man = document.getElementById("w-iso-man") as HTMLInputElement | null;
+      if (man) {
+        man.value = "";
+        WZ.isoManual = "";
+      }
+      document.querySelectorAll("#w-iso-menu .owner-opt").forEach((o) => {
+        const on = o.getAttribute("data-dropval") === WZ?.iso;
+        o.classList.toggle("on", !!on);
+        o.setAttribute("aria-selected", on ? "true" : "false");
       });
-    });
-    document.getElementById("w-iso-q")?.addEventListener("input", (e) => {
-      // Live filtering without re-render (keeps focus in the field).
-      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
-      document.querySelectorAll("#w-iso-list .owner-opt").forEach((o) => {
-        const txt = (o.textContent || "").toLowerCase();
-        (o as HTMLElement).style.display = !q || txt.includes(q) ? "" : "none";
-      });
+      const lbl = document.querySelector('#w-iso-menu [data-droplabel]') as HTMLElement | null;
+      if (lbl && WZ) lbl.innerHTML = isoBtnLabel(WZ.iso, WZ.isos);
     });
   }
   if (s === 3) {
@@ -563,8 +623,15 @@ function paintWizard(): void {
       WZ.step = 2;
       paintWizard();
     });
-    document.getElementById("w-pool")?.addEventListener("change", (e) => {
-      if (WZ) WZ.pool = (e.target as HTMLSelectElement).value;
+    bindDropMenu("w-pool-menu", (v) => {
+      if (WZ) WZ.pool = v;
+      document.querySelectorAll("#w-pool-menu .owner-opt").forEach((o) => {
+        const on = o.getAttribute("data-dropval") === v;
+        o.classList.toggle("on", !!on);
+        o.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      const lbl = document.querySelector('#w-pool-menu [data-droplabel]') as HTMLElement | null;
+      if (lbl) lbl.textContent = v;
     });
     document.getElementById("w-assign")?.addEventListener("change", (e) => {
       if (!WZ) return;
@@ -752,17 +819,17 @@ function ownerOpt(id: string, label: string, sub: string, on: boolean): string {
   );
 }
 
-/** ISO option: distro logo + name + version + path + size (mirror of ownerOpt). */
+/** ISO option (dropdown): distro logo + name + version + path + size. */
 function isoOpt(f: IsoFile, on: boolean): string {
   const d = f.distro;
   return (
-    '<button type="button" role="radio" aria-checked="' +
+    '<div role="option" aria-selected="' +
     (on ? "true" : "false") +
     '" class="owner-opt' +
     (on ? " on" : "") +
-    '" data-isopath="' +
+    '" data-dropval="' +
     esc(f.path) +
-    '">' +
+    '" tabindex="-1">' +
     brandTile(d?.slug ?? null, 38) +
     '<span class="owner-meta"><b class="mono">' +
     esc(shortIsoName(f.path)) +
@@ -776,7 +843,35 @@ function isoOpt(f: IsoFile, on: boolean): string {
     "</span>" +
     '<span class="owner-check">' +
     ic("check") +
-    "</span></button>"
+    "</span></div>"
+  );
+}
+
+/** Compact distro label (dropdown button). */
+function distroBtnLabel(distro: string): string {
+  const deb = distro !== "ubuntu-24.04";
+  return (
+    brandTile(deb ? "debian" : "ubuntu", 30) +
+    '<span class="owner-meta"><b>' +
+    esc(deb ? "Debian 13" : "Ubuntu 24.04 LTS") +
+    "</b></span>"
+  );
+}
+
+/** Compact label of the selected ISO (dropdown button). */
+function isoBtnLabel(path: string, isos: IsoFile[]): string {
+  const f = isos.find((x) => x.path === path);
+  if (!f) return esc(path || t("w_iso"));
+  const d = f.distro;
+  return (
+    brandTile(d?.slug ?? null, 30) +
+    '<span class="owner-meta"><b class="mono">' +
+    esc(shortIsoName(f.path)) +
+    "</b><small>" +
+    esc(d?.label ?? "") +
+    " · " +
+    esc(fmtB(f.size)) +
+    "</small></span>"
   );
 }
 

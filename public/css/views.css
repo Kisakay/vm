@@ -196,3 +196,16 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 @keyframes shimmer{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none;background:var(--hover2)}}
 @keyframes pulse{50%{opacity:.45}}
+/* Custom dropdown (wizard): button + listbox popover. */
+.dropmenu{position:relative}
+.dropmenu-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;cursor:pointer}
+.dropmenu-btn [data-droplabel]{flex:1;min-width:0;display:flex;align-items:center;gap:10px;overflow:hidden}
+.dropmenu-btn [data-droplabel] .owner-meta{min-width:0}
+.dropmenu-btn [data-droplabel] .owner-opt{padding:0;border:0;background:none}
+.dropmenu-btn .dropchev{width:15px;height:15px;flex:none;color:var(--faint);transform:rotate(90deg);transition:transform .15s}
+.dropmenu-btn.open .dropchev{transform:rotate(-90deg)}
+.dropmenu-pop{position:absolute;z-index:60;top:calc(100% + 6px);left:0;right:0;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:6px;max-height:320px;overflow-y:auto}
+.dropmenu-pop[hidden]{display:none}
+.dropmenu-pop .owner-opt{width:100%;cursor:pointer}
+.dropmenu-pop .owner-opt.hl{border-color:var(--mut)}
+.dropmenu-pop [data-dropfilter]{margin-bottom:6px}
