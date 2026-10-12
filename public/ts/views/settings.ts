@@ -191,17 +191,17 @@ function appearanceCard(): string {
     t("th_appearance_d") +
     "</p></div>" +
     '<div class="card-c">' +
-    '<div class="appear-sec"><b>' +
+    '<div class="appear-sec"><div class="appear-secrow"><div class="grow"><b>' +
     t("th_mode") +
     "</b><p>" +
     t("set_theme_d") +
-    '</p><div class="seg" style="margin-top:10px"><button type="button" data-mode="light">' +
+    '</p></div><div class="seg"><button type="button" data-mode="light">' +
     ic("sun") +
     t("th_mode_light") +
     '</button><button type="button" data-mode="dark">' +
     ic("moon") +
     t("th_mode_dark") +
-    "</button></div></div>" +
+    "</button></div></div></div>" +
     '<div class="appear-sec"><b>' +
     t("th_accent") +
     "</b><p>" +
