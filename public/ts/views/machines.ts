@@ -144,7 +144,7 @@ export function paintCards(): void {
       '<div class="card-f" style="margin-top:auto"><button class="btn btn-secondary btn-sm" data-open="' +
       esc(v.name) +
       '">' +
-      ic("activity") +
+      ic("info") +
       t("details") +
       "</button>" +
       (running

@@ -7,11 +7,11 @@ const BASE = `https://cdn.jsdelivr.net/npm/lucide-static@${VERSION}/icons`;
 const SIBASE = `https://cdn.jsdelivr.net/npm/simple-icons@latest/icons`;
 const ICONS = [
   "activity", "app-window", "arrow-left", "ban", "camera", "check", "chevron-right", "clock",
-  "cpu", "disc-3", "eye", "eye-off", "flag", "gauge", "globe", "hard-drive", "heart", "key-round",
+  "cpu", "disc-3", "eye", "eye-off", "flag", "gauge", "globe", "hard-drive", "heart", "info", "key-round",
   "laptop", "layout-dashboard", "layout-grid", "list", "log-out", "memory-stick", "milestone",
   "monitor", "moon", "play", "plus", "power", "refresh-cw", "rocket", "rotate-ccw", "search",
   "server", "settings", "shield-check", "sun", "terminal", "trash-2", "upload", "x", "zap",
-  "database", "bell", "network", "scroll-text", "download", "calendar-clock", "send", "user", "users",
+  "database", "bell", "network", "scroll-text", "download", "calendar-clock", "send", "user", "users", "smartphone", "tablet",
 ];
 // Distro logos (fill, not outline): ids b-<slug>.
 const BRANDS = ["debian", "ubuntu", "rockylinux", "almalinux", "fedora", "archlinux", "centos", "windows"];
