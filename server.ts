@@ -22,7 +22,7 @@ import { Database } from "bun:sqlite";
 import { parseClient, parseDomstats, parseDommemstat, detectOS, parseGraphics, stripGraphicsPasswd, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine } from "./lib.ts";
 import type { ScheduleEntry } from "./lib.ts";
 import type { ClientInfo } from "./lib.ts";
-import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
+import { openUsersDb, getUserByEmail, getUserById, listUsers, createUser, setUserPassword, setUserActive, setUserTotp, setUserTotpPending, getUserTotpPending, setUserProfile, setUserAvatar, setUserRole, setUserEmail, countAdmins, deleteUserAccount, getMeta, setMeta, listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor, newId, ownedVms, vmOwner, assignVm, unassignVm, vmQuota, setVmQuota, vmPool, setVmPool, createToken, consumeToken, deleteUserTokens, purgeTokens, listUserKeys, addUserKey, deleteUserKey, findUserBySshKey, setVmName, getVmDisplay, resolveVmId, deleteVmName, backfillVmNames } from "./users.ts";
 import type { Database } from "bun:sqlite";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail } from "./smtp.ts";
 
@@ -2101,7 +2101,9 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (!me?.userId) return bad("user session required", 403);
           if (!udb()) return bad("accounts disabled", 503);
           const secret = newTotpSecret();
-          setUserTotp(me.userId, secret);
+          // Pending ONLY: activates nothing at login until the code
+          // is validated (otherwise merely displaying the QR locks the account).
+          setUserTotpPending(me.userId, secret);
           audit("user-totp", me.email ?? me.userId, "secret generated (pending validation)", req);
           return Response.json({ ok: true, secret, url: totpAccountUrl(me.email ?? "", secret) });
         }
@@ -2111,11 +2113,14 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
           if (!udb()) return bad("accounts disabled", 503);
           const u = getUserById(me.userId);
           const b = (await req.json().catch(() => ({}))) as any;
-          if (!u?.totp_secret || !(await totpVerify(u.totp_secret, String(b.code ?? "")))) {
-            if (u) setUserTotp(u.id, null);
+          const pending = u ? getUserTotpPending(u.id) : null;
+          if (!u || !pending || !(await totpVerify(pending, String(b.code ?? "")))) {
+            if (u) setUserTotpPending(u.id, null);
             noteFail(clientIp(req));
             return bad("invalid code, secret cancelled: start over", 400);
           }
+          setUserTotp(u.id, pending);
+          setUserTotpPending(u.id, null);
           audit("user-totp", u.email, "TOTP enabled", req);
           return Response.json({ ok: true });
         }
@@ -2130,6 +2135,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
             return bad("invalid password", 401);
           }
           setUserTotp(u.id, null);
+          setUserTotpPending(u.id, null);
           audit("user-totp", u.email, "TOTP disabled", req);
           return Response.json({ ok: true });
         }

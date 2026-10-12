@@ -1,5 +1,6 @@
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 import { spawn, execSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { unlinkSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 const HTTP_PORT = 13564;
@@ -170,6 +171,44 @@ execSync(`rm -f ${STATE}/vms`);
 ok((await J("DELETE", `/api/hypervisors/${HID}`)).ok === true, "deletion of empty node");
 ok(!existsSync(`${SSH_DIR}/hv-${HID}`), "node key deleted");
 ok((await J("GET", "/api/hypervisors")).hypervisors?.every((h: any) => h.id !== HID) === true, "node gone from the list");
+
+// ---- TOTP: setup alone enables nothing (lockout non-regression) ----
+function b32dec(s: string): Buffer {
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of s.replace(/=+$/, "").toUpperCase()) {
+    const v = abc.indexOf(c);
+    if (v < 0) throw new Error("base32");
+    bits += v.toString(2).padStart(5, "0");
+  }
+  const out: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(out);
+}
+function totpNow(secret: string): string {
+  const ctr = Buffer.alloc(8);
+  ctr.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac("sha1", b32dec(secret)).update(ctr).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1000000)).padStart(6, "0");
+}
+const ts0: any = await J("GET", "/api/auth/totp-setup", undefined, S);
+ok(ts0.ok && !!ts0.secret && ts0.url?.startsWith("otpauth://"), "totp setup → secret + url");
+const lplain: any = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
+ok(lplain.ok === true && !!lplain.session, "setup only: login without code OK");
+ok((await J("POST", "/api/auth/totp-enable", { code: "000000" }, S)).ok !== true, "enable with wrong code rejected");
+const lplain2: any = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
+ok(lplain2.ok === true, "after failure: still without code");
+const ts1: any = await J("GET", "/api/auth/totp-setup", undefined, S);
+ok((await J("POST", "/api/auth/totp-enable", { code: totpNow(ts1.secret) }, S)).ok === true, "enable bon code");
+const lnototp: any = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
+ok(lnototp.ok !== true, "TOTP active: login without code rejected");
+const ltotp: any = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123", totp: totpNow(ts1.secret) }, S);
+ok(ltotp.ok === true && !!ltotp.session, "login with code OK");
+ok((await J("POST", "/api/auth/totp-disable", { password: "wrong-pass" }, S)).ok !== true, "disable with wrong password rejected");
+ok((await J("POST", "/api/auth/totp-disable", { password: "GoodPassword123" }, S)).ok === true, "TOTP disabled");
+const lplain3: any = await J("POST", "/api/auth/user-login", { email: "root@ex.com", password: "GoodPassword123" }, "");
+ok(lplain3.ok === true, "after disable: without code OK");
 srv.kill();
 execSync(`rm -rf ${T}`);
 if (fails) { console.log(fails + " failure(s)"); process.exit(1); }

@@ -11,6 +11,7 @@ export interface UserRow {
   pass_hash: string | null;
   role: string;
   totp_secret: string | null;
+  totp_pending?: string | null;
   active: number;
   created_at: number;
   first_name: string;
@@ -91,6 +92,7 @@ function ensureUserColumns(): void {
   add("last_name", "TEXT NOT NULL DEFAULT ''");
   add("avatar", "TEXT NOT NULL DEFAULT ''");
   add("updated_at", "INTEGER NOT NULL DEFAULT 0");
+  add("totp_pending", "TEXT");
 }
 
 function needDb(): Database {
@@ -159,6 +161,16 @@ export function setUserActive(id: string, active: boolean): void {
 
 export function setUserTotp(id: string, secret: string | null): void {
   needDb().query("UPDATE users SET totp_secret = ? WHERE id = ?").run(secret, id);
+}
+
+/** TOTP secret pending validation (setup without enable: inactive at login). */
+export function setUserTotpPending(id: string, secret: string | null): void {
+  needDb().query("UPDATE users SET totp_pending = ? WHERE id = ?").run(secret, id);
+}
+
+export function getUserTotpPending(id: string): string | null {
+  const r = needDb().query("SELECT totp_pending FROM users WHERE id = ?").get(id) as { totp_pending: string | null } | null;
+  return r?.totp_pending ?? null;
 }
 
 /** Profile: first/last name validated by the caller (validateProfileName). */
