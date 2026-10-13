@@ -79,7 +79,7 @@ export function route(): void {
     go("#/settings");
     return;
   }
-  if ((r.name === "users" || r.name === "hypervisors") && ROLE !== "admin") {
+  if ((r.name === "users" || r.name === "hypervisors" || r.name === "roadmap") && ROLE !== "admin") {
     go("#/dashboard");
     return;
   }

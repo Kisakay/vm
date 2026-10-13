@@ -29,7 +29,7 @@ function allItems(): PalItem[] {
     { icon: "layout-dashboard", label: t("nav_dashboard"), hint: t("pal_view"), run: () => go("#/dashboard") },
     { icon: "monitor", label: t("nav_machines"), hint: t("pal_view"), run: () => go("#/machines") },
     { icon: "disc-3", label: t("nav_isos"), hint: t("pal_view"), run: () => go("#/isos"), noUser: true },
-    { icon: "milestone", label: t("nav_roadmap"), hint: t("pal_view"), run: () => go("#/roadmap") },
+    { icon: "milestone", label: t("nav_roadmap"), hint: t("pal_view"), run: () => go("#/roadmap"), admin: true },
     { icon: "settings", label: t("nav_settings"), hint: t("pal_view"), run: () => go("#/settings") },
     { icon: "sun", label: t("set_theme"), hint: t("pal_action"), run: () => toggleTheme() },
     { icon: "globe", label: "FR/EN", hint: t("pal_action"), run: () => toggleLang() },
