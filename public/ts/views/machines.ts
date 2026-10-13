@@ -5,7 +5,7 @@ import { view, toast, expiryBadge, emptyInner } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
 import { onLiveVms } from "../live.js";
 import { go } from "../nav.js";
-import { act, openConsole } from "../actions.js";
+import { askAct, openConsole } from "../actions.js";
 import type { VM, PendingVm } from "../types.js";
 
 export async function vMachines(): Promise<void> {
@@ -420,7 +420,7 @@ function bindCards(box: HTMLElement): void {
   box.querySelectorAll("[data-act]").forEach((b) => {
     b.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      act(b.getAttribute("data-vm") || "", b.getAttribute("data-act") || "");
+      askAct(b.getAttribute("data-vm") || "", b.getAttribute("data-act") || "");
     });
   });
   box.querySelectorAll("[data-console]").forEach((b) => {

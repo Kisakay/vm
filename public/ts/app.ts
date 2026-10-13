@@ -6,7 +6,7 @@ import { initTheme, initCustomTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter, renderCurrent } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
 import { doLogin, logout, enterApp, paintLogin, forgotPassword, renderSetPassword } from "./auth.js";
-import { confirmDelete, bulkAct, askDel } from "./actions.js";
+import { confirmDelete, bulkAct, askBulkStop, askDel } from "./actions.js";
 import { renderOnboarding } from "./views/onboarding.js";
 import { SELECT, clearSelection } from "./store.js";
 import { paintMachines, paintBulk } from "./views/machines.js";
@@ -32,7 +32,7 @@ function bindStatic(): void {
   });
   document.getElementById("del-confirm")?.addEventListener("click", () => void confirmDelete());
   document.getElementById("bulk-start")?.addEventListener("click", () => void bulkAct("start", t("bulk_start")));
-  document.getElementById("bulk-stop")?.addEventListener("click", () => void bulkAct("shutdown", t("bulk_stop")));
+  document.getElementById("bulk-stop")?.addEventListener("click", () => void askBulkStop());
   document.getElementById("bulk-del")?.addEventListener("click", () => {
     const n = Object.keys(SELECT);
     if (n.length) askDel(n);

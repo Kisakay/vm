@@ -6,7 +6,7 @@ import { t, fmtB, memU, dowShort } from "../i18n/index.js";
 import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
 import { go } from "../nav.js";
-import { act, setCfg, openConsole, askDel } from "../actions.js";
+import { act, askAct, setCfg, openConsole, askDel } from "../actions.js";
 import type { StatsSample, Snapshot, TimedVal, HistPoint, Job, BackupInfo, SchedEntry } from "../types.js";
 
 /** Binds the declarative data-go links of the given scope (without depending on the router). */
@@ -435,7 +435,7 @@ function paintDetailActions(name: string): void {
       "</button>"
     : '<button class="btn btn-default btn-sm needs-owner" data-a="start">' + ic("play") + t("start") + "</button>";
   box.querySelectorAll("[data-a]").forEach((b) => {
-    b.addEventListener("click", () => act(name, b.getAttribute("data-a") || ""));
+    b.addEventListener("click", () => askAct(name, b.getAttribute("data-a") || ""));
   });
 }
 

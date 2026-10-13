@@ -1,8 +1,9 @@
 import { api, fetchVMs, fetchISOs } from "./api.js";
 import { toast, logA } from "./ui.js";
+import { ic, esc } from "./utils.js";
 import { SELECT, VM_CACHE, clearSelection } from "./store.js";
 import { renderCurrent } from "./nav.js";
-import { t } from "./i18n/index.js";
+import { t, tr } from "./i18n/index.js";
 
 let DEL_TARGETS: string[] = [];
 
@@ -52,6 +53,94 @@ export async function bulkAct(action: string, label: string): Promise<void> {
   bar?.classList.remove("busy");
   for (const b of ["bulk-start", "bulk-stop", "bulk-del"]) document.getElementById(b)?.classList.remove("busy");
   renderCurrent();
+}
+
+/** Generic confirmation modal (reboot/stop/force…): resolves true if confirmed. */
+export interface ConfirmOpts {
+  icon: string;
+  title: string;
+  name?: string;
+  desc?: string;
+  confirm: string;
+  danger?: boolean;
+}
+
+export function confirmDlg(o: ConfirmOpts): Promise<boolean> {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById("cf-dialog");
+    if (!(dlg instanceof HTMLDialogElement)) {
+      resolve(false);
+      return;
+    }
+    const set = (id: string, html: string) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    };
+    set("cf-icon", ic(o.icon));
+    const iconEl = document.getElementById("cf-icon");
+    if (iconEl) (iconEl as HTMLElement).style.color = o.danger ? "var(--danger-txt)" : "";
+    set("cf-title", esc(o.title));
+    set("cf-name", esc(o.name ?? ""));
+    set("cf-desc", esc(o.desc ?? ""));
+    const ok = document.getElementById("cf-ok");
+    if (ok) {
+      ok.innerHTML = esc(o.confirm);
+      ok.className = "btn " + (o.danger ? "btn-destructive" : "btn-default");
+    }
+    const cancel = document.getElementById("cf-cancel");
+    if (cancel) cancel.textContent = t("del_cancel");
+    const done = (v: boolean) => {
+      ok?.removeEventListener("click", onOk);
+      cancel?.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onEsc);
+      dlg.removeEventListener("close", onClose);
+      if (dlg.open) dlg.close();
+      resolve(v);
+    };
+    const onOk = () => done(true);
+    const onCancel = () => done(false);
+    const onEsc = (e: Event) => {
+      e.preventDefault();
+      done(false);
+    };
+    const onClose = () => done(false);
+    ok?.addEventListener("click", onOk);
+    cancel?.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onEsc);
+    dlg.addEventListener("close", onClose);
+    try {
+      dlg.showModal();
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/** Stop/reboot/force with confirmation (start goes straight through, harmless). */
+export async function askAct(name: string, action: string): Promise<void> {
+  if (action === "shutdown") {
+    if (!(await confirmDlg({ icon: "power", title: t("cf_shutdown_t"), name, desc: t("cf_shutdown_d"), confirm: t("stop") }))) return;
+  } else if (action === "reboot") {
+    if (!(await confirmDlg({ icon: "rotate-ccw", title: t("cf_reboot_t"), name, desc: t("cf_reboot_d"), confirm: t("reboot") }))) return;
+  } else if (action === "destroy") {
+    if (!(await confirmDlg({ icon: "ban", title: t("cf_destroy_t"), name, desc: t("cf_destroy_d"), confirm: t("force"), danger: true }))) return;
+  }
+  await act(name, action);
+}
+
+/** Grouped stop with confirmation (count + names). */
+export async function askBulkStop(): Promise<void> {
+  const names = Object.keys(SELECT).filter((n) => SELECT[n]);
+  if (!names.length) return;
+  const ok = await confirmDlg({
+    icon: "power",
+    title: t("cf_shutdown_t"),
+    name: names.join(", "),
+    desc: tr("cf_bulk_d", { n: names.length }),
+    confirm: t("stop"),
+  });
+  if (!ok) return;
+  await bulkAct("shutdown", t("bulk_stop"));
 }
 
 export async function setCfg(name: string, cpu: number, memory: string): Promise<void> {
