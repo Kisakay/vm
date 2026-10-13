@@ -10,7 +10,7 @@ export async function sendInvite(email: string, raw: string): Promise<void> {
   }
   const m = inviteMail(APP_URL, email, raw);
   try {
-    await sendMail(cfg, email, m.subject, m.text);
+    await sendMail(cfg, email, m.subject, m.text, m.html);
   } catch (e: any) {
     console.error("[smtp] invitation impossible (" + email + "): " + (e?.message ?? e));
   }
@@ -24,7 +24,7 @@ export async function sendReset(email: string, raw: string): Promise<void> {
   }
   const m = resetMail(APP_URL, email, raw);
   try {
-    await sendMail(cfg, email, m.subject, m.text);
+    await sendMail(cfg, email, m.subject, m.text, m.html);
   } catch (e: any) {
     console.error("[smtp] reset impossible (" + email + "): " + (e?.message ?? e));
   }
@@ -40,7 +40,7 @@ export async function sendAssigned(email: string, displays: string[]): Promise<b
   }
   const m = assignedMail(APP_URL, email, displays);
   try {
-    await sendMail(cfg, email, m.subject, m.text);
+    await sendMail(cfg, email, m.subject, m.text, m.html);
     return true;
   } catch (e: any) {
     console.error("[smtp] cannot send assignment (" + email + "): " + (e?.message ?? e));

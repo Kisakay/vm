@@ -158,7 +158,7 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
   if (cfg) {
     try {
       const m = pendingMail(APP_URL, own.user.email, display, `${vcpus}c/${memMiB}M/${diskGB}G`, id);
-      await sendMail(cfg, own.user.email, m.subject, m.text);
+      await sendMail(cfg, own.user.email, m.subject, m.text, m.html);
       mailed = true;
     } catch (e: any) {
       audit("pending", T + display, "mail de setup impossible: " + (e?.message ?? e), req);

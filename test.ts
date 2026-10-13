@@ -143,16 +143,24 @@ eq(totpAccountUrl("u@x.com", "ABCDEF").startsWith("otpauth://totp/vm-manager:u%4
 
 const inv = inviteMail("https://vm.example.com", "u@x.com", "TOK123");
 eq(inv.subject.length > 0 && inv.text.includes("TOK123") && inv.text.includes("u@x.com"), true, "mail invitation");
+eq(inv.html.includes("#/set-password?token=TOK123") && inv.html.includes("Set my password") && inv.html.includes("<!DOCTYPE html>"), true, "invitation mail (HTML + button)");
 const rst = resetMail("https://vm.example.com/", "u@x.com", "TOK456");
 eq(rst.text.includes("#/set-password?token=TOK456"), true, "reset mail (trailing base slash handled)");
+eq(rst.html.includes("#/set-password?token=TOK456") && rst.html.includes("Choose a new password"), true, "reset mail (HTML + button)");
 const emc = emailChangeMail("new@x.com", "123456");
 eq(emc.subject.length > 0 && emc.text.includes("123456") && emc.text.includes("new@x.com"), true, "email change mail");
+eq(emc.html.includes("123456") && emc.html.includes("letter-spacing"), true, "email change mail (HTML + code)");
 const pma = pendingMail("https://vm.example.com/", "u@x.com", "win10-ltsc", "2c/4096M/40G", "PID123");
 eq(pma.subject.includes("win10-ltsc") && pma.text.includes("u@x.com") && pma.text.includes("#/setup/PID123") && pma.text.includes("2c/4096M/40G"), true, "pending install mail (trailing base slash handled)");
+eq(pma.html.includes("#/setup/PID123") && pma.html.includes("Set up my VM") && pma.html.includes("win10-ltsc"), true, "pending install mail (HTML + button)");
 const ama = assignedMail("https://vm.example.com/", "u@x.com", ["win10", "srv-web"]);
 eq(ama.subject.includes("2 VMs") && ama.text.includes("win10") && ama.text.includes("srv-web") && ama.text.includes("#/machines"), true, "multi-VM assignment mail");
+eq(ama.html.includes("#/machines") && ama.html.includes("View my machines") && ama.html.includes("<li"), true, "multi-VM assignment mail (HTML + list)");
 const ama1 = assignedMail("https://vm.example.com", "u@x.com", ["win10"]);
 eq(ama1.subject.includes("win10") && ama1.text.includes("- win10"), true, "single-VM assignment mail");
+eq(ama1.html.includes("win10") && ama1.html.includes("<li") && ama1.html.includes("View my machines"), true, "single-VM assignment mail (HTML + list)");
+const xss = inviteMail("https://vm.example.com", "a<b>&\"c@x.com", "T0");
+eq(!xss.html.includes("<b>&\"c") && xss.html.includes("a&lt;b&gt;&amp;&quot;c@x.com"), true, "HTML mail escaped (injection)");
 
 eq(parseGraphics("<graphics type='vnc' port='5901' listen='0.0.0.0'/>")?.passwd, false, "vnc without passwd");
 eq(parseGraphics('<graphics type="vnc" port="5901" passwd="secret"/>')?.passwd, true, "vnc with passwd (quotes)");

@@ -166,7 +166,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           if (cfg) {
             try {
               const m = emailChangeMail(email, code);
-              await sendMail(cfg, email, m.subject, m.text);
+              await sendMail(cfg, email, m.subject, m.text, m.html);
               mailed = true;
             } catch (e: any) {
               audit("user-email", u.email, "failed to send the code: " + (e?.message ?? e), req);
