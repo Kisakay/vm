@@ -263,8 +263,9 @@ table.tbl tr:hover td{background:var(--hover)}
 .login-card p{margin:0 0 20px;font-size:13px;color:var(--mut)}
 .keywrap{position:relative;text-align:left} .keywrap .ic.lead{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
 .keywrap .inp{padding-left:34px;padding-right:42px}
-.show{position:absolute;right:5px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--faint);
-  cursor:pointer;padding:6px;border-radius:7px;display:grid;place-items:center} .show:hover{color:var(--txt);background:var(--hover)}
+/* Eye button of password fields (scoped: a bare `.show` leaked onto #bulkbar.show). */
+.keywrap .show{position:absolute;right:5px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--faint);
+  cursor:pointer;padding:6px;border-radius:7px;display:grid;place-items:center} .keywrap .show:hover{color:var(--txt);background:var(--hover)}
 .err{display:none;align-items:center;gap:8px;margin-top:12px;border:1px solid color-mix(in srgb, #f87171 45%, transparent);background:color-mix(in srgb, #f87171 10%, transparent);
   color:color-mix(in srgb, #f87171 60%, var(--txt));font-size:13px;border-radius:8px;padding:10px 12px;text-align:left}
 .err.show{display:flex}
