@@ -170,6 +170,9 @@ table.tbl tr:hover td{background:var(--hover)}
 /* Email: badge + button grouped, form aligned under the label. */
 .email-side{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .email-side .badge{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Email row anchored at the top: the badge + Change stay on the title line
+   when the form unfolds (otherwise centered on the whole block). */
+.setrow.email-row{align-items:flex-start}
 .email-form{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
 .email-form .inp{flex:1;min-width:180px}
 .email-form .btn{flex:none}

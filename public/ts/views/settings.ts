@@ -623,7 +623,7 @@ function accountCard(): string {
     ic("check") +
     t("prof_save") +
     "</button></div>" +
-    '<div class="setrow"><div class="grow"><b>' +
+    '<div class="setrow email-row"><div class="grow"><b>' +
     t("acct_email") +
     '</b><div id="ac-email-box" class="email-form" style="display:none">' +
     '<input id="ac-email-new" type="email" class="inp mono" autocomplete="email" placeholder="' +
