@@ -315,7 +315,7 @@ function paintDetail(): void {
     t("d_th_source") +
     "</th></tr>" +
     disks +
-    "</table></div></div>" +
+    "</table></div></div></div>" +
     sshCard(v.uuid) +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("cpu") +
