@@ -309,9 +309,10 @@ function paintWizard(): void {
       "</label></div></div>";
     body =
       '<div class="card-c" style="display:grid;gap:14px">' +
-      methodRow +
+      (WZ.delegate ? '<div class="hint">' + ic("info") + "<span>" + esc(t("w_delegate_hint")) + "</span></div>" : "") +
+      (WZ.delegate ? "" : methodRow) +
       '<div id="w-iso-sec" style="display:' +
-      (WZ.method === "cloud" ? "none" : "") +
+      (WZ.delegate || WZ.method === "cloud" ? "none" : "") +
       '">' +
       "<div><label class=\"lbl\">" +
       t("w_iso") +
@@ -338,15 +339,7 @@ function paintWizard(): void {
       '" value="' +
       esc(WZ.isoManual || "") +
       '"></div></div>' +
-      cloudBody +
-      '<div><label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer">' +
-      '<input type="checkbox" class="chk" id="w-delegate"' +
-      (WZ.delegate ? " checked" : "") +
-      ">" +
-      t("w_delegate") +
-      '</label><p class="card-d" style="margin-top:6px">' +
-      t("w_delegate_hint") +
-      "</p></div>" +
+      (WZ.delegate ? "" : cloudBody) +
       '<div class="recap" style="margin-top:10px">' +
       '<div><b class="mono">' +
       esc(WZ.name) +
@@ -369,7 +362,9 @@ function paintWizard(): void {
       "</span>" +
       "</span></div>" +
       '<div class="mono" style="font-size:12px;color:var(--mut)">' +
-      (WZ.method === "cloud"
+      (WZ.delegate
+        ? esc(t("w_delegate_hint"))
+        : WZ.method === "cloud"
         ? "Cloud " +
           esc(WZ.distro === "ubuntu-24.04" ? "Ubuntu 24.04 LTS" : "Debian 13") +
           " · " +
@@ -389,6 +384,14 @@ function paintWizard(): void {
   if (s === 2 && WZ) {
     body =
       '<div class="card-c" style="display:grid;gap:6px">' +
+      '<div><label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer">' +
+      '<input type="checkbox" class="chk" id="w-delegate"' +
+      (WZ.delegate ? " checked" : "") +
+      ">" +
+      t("w_delegate") +
+      '</label><p class="card-d" style="margin-top:6px">' +
+      t("w_delegate_hint") +
+      "</p></div>" +
       sliderRow("w-cpu", t("w_cpu"), "cpu", 1, 16, 1, WZ.cpu, "") +
       sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " " + memU().g) +
       sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " " + memU().disk) +
@@ -523,6 +526,15 @@ function paintWizard(): void {
       const lbl = document.querySelector('#w-pool-menu [data-droplabel]') as HTMLElement | null;
       if (lbl) lbl.textContent = v;
     });
+    document.getElementById("w-delegate")?.addEventListener("change", (e) => {
+      if (!WZ) return;
+      WZ.delegate = (e.target as HTMLInputElement).checked;
+      if (WZ.delegate && !WZ.owner) {
+        WZ.delegate = false;
+        (e.target as HTMLInputElement).checked = false;
+        toast(t("w_delegate"), t("w_delegate_need_owner"), false);
+      }
+    });
   }
   if (s === 3) {
     document.querySelectorAll("[data-m]").forEach((b) => {
@@ -633,18 +645,6 @@ function paintWizard(): void {
       WZ.step = 2;
       paintWizard();
     });
-    document.getElementById("w-delegate")?.addEventListener("change", (e) => {
-      if (!WZ) return;
-      WZ.delegate = (e.target as HTMLInputElement).checked;
-      if (WZ.delegate && !WZ.owner) {
-        WZ.delegate = false;
-        (e.target as HTMLInputElement).checked = false;
-        toast(t("w_delegate"), t("w_delegate_need_owner"), false);
-        return;
-      }
-      paintRecapOwner();
-      paintRecapDelegate();
-    });
     document.getElementById("w-go")?.addEventListener("click", () => {
       if (!WZ) return;
       saveSoftwareForm();
@@ -717,20 +717,6 @@ function saveSoftwareForm(): void {
   WZ.isoManual = g("w-iso-man");
   const sudo = document.getElementById("w-sudo") as HTMLInputElement | null;
   if (sudo) WZ.sudo = sudo.checked;
-}
-
-/** Updates the assignment note in the summary (without a full re-render). */
-function paintRecapOwner(): void {
-  const el = document.getElementById("w-recap-owner");
-  if (!el || !WZ) return;
-  el.textContent = WZ.owner ? " · → " + (WZ.users.find((u) => u.id === WZ?.owner)?.email ?? WZ.owner) : "";
-}
-
-/** "Pending setup" note in the summary. */
-function paintRecapDelegate(): void {
-  const el = document.getElementById("w-recap-delegate");
-  if (!el || !WZ) return;
-  el.textContent = WZ.delegate ? " · " + t("w_delegate_on") : "";
 }
 
 const CLOUD_DISTROS = ["debian-13", "ubuntu-24.04"];
