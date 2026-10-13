@@ -1,5 +1,5 @@
 /* components.css: split out of the monolith, edit here. */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;vertical-align:middle;
   height:36px;padding:0 16px;border-radius:8px;font-size:13.5px;font-weight:500;cursor:pointer;user-select:none;
   border:1px solid transparent;background:transparent;color:var(--txt);transition:background .15s,border-color .15s}
 .btn:focus-visible{outline:2px solid var(--mut);outline-offset:2px}
