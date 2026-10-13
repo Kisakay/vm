@@ -1,5 +1,5 @@
 import { ic, esc } from "../utils.js";
-import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail, avatarUrl } from "../store.js";
+import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail, avatarUrl, NAV_POS, setNavPos } from "../store.js";
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
@@ -95,6 +95,13 @@ export function vSettings(): void {
       if (m === "light" || m === "dark") { setTheme(m); paintThemeUI(); }
     });
   });
+  document.querySelectorAll("[data-navpos]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const v = b.getAttribute("data-navpos");
+      if (v === "left" || v === "top") { setNavPos(v); paintNavPos(); }
+    });
+  });
+  paintNavPos();
   document.querySelectorAll("[data-bg]").forEach((b) => {
     b.addEventListener("click", () => {
       setBg(b.getAttribute("data-bg") || "default");
@@ -201,6 +208,15 @@ function appearanceCard(): string {
     '</button><button type="button" data-mode="dark">' +
     ic("moon") +
     t("th_mode_dark") +
+    "</button></div></div>" +
+    '<div class="appear-secrow" style="margin-top:12px"><div class="grow"><b>' +
+    t("th_navpos") +
+    "</b><p>" +
+    t("th_navpos_d") +
+    '</p></div><div class="seg"><button type="button" data-navpos="left">' +
+    t("th_nav_left") +
+    '</button><button type="button" data-navpos="top">' +
+    t("th_nav_top") +
     "</button></div></div></div>" +
     '<div class="appear-sec"><b>' +
     t("th_accent") +
@@ -297,6 +313,11 @@ function settingsNav(): string {
     chips.map(([id, label]) => '<button type="button" data-settab="' + id + '">' + esc(label) + "</button>").join("") +
     "</div>"
   );
+}
+
+/** Mirrors the navigation position on the seg (left/top). */
+function paintNavPos(): void {
+  document.querySelectorAll("[data-navpos]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-navpos") === NAV_POS));
 }
 
 /** Mirrors the current accent/background on the swatch (dots + seg). */
@@ -446,7 +467,7 @@ function syncColorPop(root: Element, hex: string): void {
 
 /** Shows the current tab (pre-rendered content: instant switch, no loader). */
 function paintSetTab(): void {
-  const chips = [...document.querySelectorAll("[data-settab]")];
+  const chips = Array.from(document.querySelectorAll("[data-settab]"));
   if (!chips.some((b) => b.getAttribute("data-settab") === SET_TAB)) {
     SET_TAB = chips[0]?.getAttribute("data-settab") ?? "prefs";
   }
@@ -604,16 +625,16 @@ function accountCard(): string {
     "</button></div>" +
     '<div class="setrow"><div class="grow"><b>' +
     t("acct_email") +
-    '</b><div id="ac-email-box" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">' +
-    '<input id="ac-email-new" type="email" class="inp mono" style="flex:1;min-width:180px" autocomplete="email" placeholder="' +
+    '</b><div id="ac-email-box" class="email-form" style="display:none">' +
+    '<input id="ac-email-new" type="email" class="inp mono" autocomplete="email" placeholder="' +
     t("acct_email_new_ph") +
     '">' +
     '<button class="btn btn-outline btn-sm" id="ac-email-send">' +
     ic("send") +
     t("acct_email_send") +
     "</button></div>" +
-    '<div id="ac-email-codebox" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">' +
-    '<input id="ac-email-code" class="inp mono" inputmode="numeric" maxlength="6" style="flex:1;min-width:120px" autocomplete="one-time-code" placeholder="' +
+    '<div id="ac-email-codebox" class="email-form" style="display:none">' +
+    '<input id="ac-email-code" class="inp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="' +
     t("acct_email_code_ph") +
     '">' +
     '<button class="btn btn-default btn-sm" id="ac-email-confirm">' +

@@ -24,10 +24,21 @@ const srv = spawn("bun", ["run", VM_SRC + "/server.ts"], {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+// Robust boot wait: the "[auth]" log is emitted ~200 ms BEFORE Bun.serve
+// (module init under load), so we poll the port until an HTTP response.
 await new Promise<void>((resolve, reject) => {
-  const to = setTimeout(() => reject(new Error("timeout")), 15000);
-  srv.stderr.on("data", (d: Buffer) => { if (d.toString().includes("[auth] API key")) { clearTimeout(to); resolve(); } });
+  const to = setTimeout(() => reject(new Error("timeout")), 30000);
+  srv.stderr.on("data", () => {});
   srv.on("exit", (c) => reject(new Error("exit=" + c)));
+  (async () => {
+    for (let i = 0; i < 300; i++) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${HTTP_PORT}/api/onboarding`);
+        if (r.ok) { clearTimeout(to); resolve(); return; }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  })();
 });
 let fails = 0;
 const ok = (c: boolean, l: string) => { console.log((c ? "ok  - " : "FAIL- ") + l); if (!c) fails++; };

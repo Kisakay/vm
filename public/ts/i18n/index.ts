@@ -95,8 +95,6 @@ function paintStatic(): void {
     bd.title = t("bulk_delete");
     bd.setAttribute("aria-label", t("bulk_delete"));
   }
-  const rf = document.getElementById("refresh-btn");
-  if (rf) rf.title = t("msg_refresh");
 }
 
 export function setLang(l: Lang): void {

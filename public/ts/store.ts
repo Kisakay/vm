@@ -110,6 +110,32 @@ export function loadPersistedView(): void {
   }
 }
 
+/** Navigation position: left sidebar or top bar. */
+export let NAV_POS: "left" | "top" = "left";
+
+export function applyNavPos(): void {
+  document.documentElement.classList.toggle("nav-top", NAV_POS === "top");
+}
+
+export function setNavPos(v: "left" | "top"): void {
+  NAV_POS = v === "top" ? "top" : "left";
+  try {
+    localStorage.setItem("vm_navpos", NAV_POS);
+  } catch {
+    /* storage unavailable */
+  }
+  applyNavPos();
+}
+
+export function loadPersistedNav(): void {
+  try {
+    if (localStorage.getItem("vm_navpos") === "top") NAV_POS = "top";
+  } catch {
+    /* storage unavailable */
+  }
+  applyNavPos();
+}
+
 /** API key (sessionStorage: tab only). */
 export function getKey(): string {
   return sessionStorage.getItem("vm_key") || "";

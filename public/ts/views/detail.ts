@@ -216,7 +216,7 @@ function paintDetail(): void {
     t("d_write") +
     ' <b id="d-wr-v">–</b></span></div></div>' +
     "</div></div></div>" +
-    '<div class="cols2" style="margin-top:14px">' +
+    '<div class="d-grid" style="margin-top:14px"><div class="d-col">' +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("camera") +
     t("d_snaps") +
@@ -280,8 +280,29 @@ function paintDetail(): void {
     ic("plus") +
     t("sched_add") +
     "</button></div>"
-    + '<div id="sched-days" style="display:flex;gap:6px;margin-top:8px" class="needs-admin"></div>'
+    + '<div id="sched-days" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap" class="needs-admin"></div>'
     + "</div></div>" +
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+    ic("zap") +
+    t("adv_title") +
+    "</h2></div>" +
+    '<div class="card-c" style="display:grid;gap:12px">'
+    + '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" id="d-xml">' +
+    ic("download") +
+    t("adv_xml") +
+    '</button><button class="btn btn-outline btn-sm" id="d-volink">' +
+    ic("monitor") +
+    t("adv_volink") +
+    "</button></div>"
+    + '<div style="display:flex;gap:10px;flex-wrap:wrap" class="needs-admin">'
+    + '<input id="d-migdest" class="inp mono" placeholder="qemu+ssh://user@host/system" style="flex:1;min-width:200px">'
+    + '<button class="btn btn-outline btn-sm" id="d-mig">' +
+    ic("rocket") +
+    t("adv_migrate") +
+    "</button></div>"
+    + '<div id="d-migstat" style="font-size:12.5px;color:var(--mut)"></div>'
+    + "</div></div>" +
+    '</div><div class="d-col">' +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("hard-drive") +
     t("d_storage") +
@@ -322,26 +343,7 @@ function paintDetail(): void {
     t("d_del") +
     "</button></div>" +
     "</div></div>" +
-    '<div class="card"><div class="card-h"><h2 class="card-t">' +
-    ic("zap") +
-    t("adv_title") +
-    "</h2></div>" +
-    '<div class="card-c" style="display:grid;gap:12px">'
-    + '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" id="d-xml">' +
-    ic("download") +
-    t("adv_xml") +
-    '</button><button class="btn btn-outline btn-sm" id="d-volink">' +
-    ic("monitor") +
-    t("adv_volink") +
-    "</button></div>"
-    + '<div style="display:flex;gap:10px;flex-wrap:wrap" class="needs-admin">'
-    + '<input id="d-migdest" class="inp mono" placeholder="qemu+ssh://user@host/system" style="flex:1;min-width:200px">'
-    + '<button class="btn btn-outline btn-sm" id="d-mig">' +
-    ic("rocket") +
-    t("adv_migrate") +
-    "</button></div>"
-    + '<div id="d-migstat" style="font-size:12.5px;color:var(--mut)"></div>'
-    + "</div></div></div>";
+    "</div></div>";
   paintDetailActions(v.name);
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));

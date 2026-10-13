@@ -4,7 +4,7 @@ import { api, fetchVMs, fetchISOs } from "../api.js";
 import { view, skelCards, skelRows, statCard, kv, toast } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
-import { startListTimer, startHostTimer } from "../timers.js";
+import { onLiveVms, onLiveHost } from "../live.js";
 import type { HostStats } from "../types.js";
 
 export async function vDashboard(): Promise<void> {
@@ -74,18 +74,17 @@ export async function vDashboard(): Promise<void> {
         kv(t("set_console"), ENV_INFO.console ? t("console_on") : t("console_off")) +
         kv(t("iso_count"), String(ISO_CACHE.length));
     }
-    startListTimer(async () => {
-      try {
-        await fetchVMs();
-        paintDashStats();
-      } catch {
-        /* retry on next tick */
-      }
-    });
-    if (ROLE !== "user") startHostTimer(paintHost);
+    startLiveSubs();
+    if (ROLE !== "user") void paintHost();
   } catch (e) {
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
   }
+}
+
+/** Live subscriptions (moved up here for readability: WS push or HTTP fallback). */
+function startLiveSubs(): void {
+  onLiveVms(() => paintDashStats());
+  if (ROLE !== "user") onLiveHost((h) => paintHostData(h));
 }
 
 export function paintDashStats(): void {
@@ -126,18 +125,27 @@ export async function paintHost(): Promise<void> {
   const box = document.getElementById("d-host");
   if (!box) return;
   try {
-    const j = (await api("/api/host/stats")) as HostStats;
-    let alertHtml = "";
-    if (j.poolAlert) {
-      alertHtml +=
-        '<div class="err show" style="margin-bottom:12px">' +
-        ic("bell") +
-        "<span>" +
-        t("pool_alert") +
-        " (" +
-        j.poolAlert +
-        " %)</span></div>";
-    }
+    paintHostData((await api("/api/host/stats")) as HostStats);
+  } catch (e) {
+    box.innerHTML = '<p class="card-d">' + t("hv_unreach") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+  }
+}
+
+/** Pure rendering of host stats (initial fetch or live push). */
+export function paintHostData(j: HostStats): void {
+  const box = document.getElementById("d-host");
+  if (!box) return;
+  let alertHtml = "";
+  if (j.poolAlert) {
+    alertHtml +=
+      '<div class="err show" style="margin-bottom:12px">' +
+      ic("bell") +
+      "<span>" +
+      t("pool_alert") +
+      " (" +
+      j.poolAlert +
+      " %)</span></div>";
+  }
     const totalMiB = Math.round((j.mem.total || 0) / 1024);
     const freeMiB = Math.round((j.mem.free || 0) / 1024);
     // Like `free`: cache/buffers is reclaimable, not real usage.
@@ -203,9 +211,6 @@ export async function paintHost(): Promise<void> {
         "</p>";
     }
     box.innerHTML = html;
-  } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("hv_unreach") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
-  }
 }
 
 export function toastRefreshed(n: number): void {

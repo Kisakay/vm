@@ -1,6 +1,6 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib.ts";
-import { inviteMail, resetMail, emailChangeMail, pendingMail } from "./smtp.ts";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
+import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "./smtp";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -149,6 +149,10 @@ const emc = emailChangeMail("new@x.com", "123456");
 eq(emc.subject.length > 0 && emc.text.includes("123456") && emc.text.includes("new@x.com"), true, "email change mail");
 const pma = pendingMail("https://vm.example.com/", "u@x.com", "win10-ltsc", "2c/4096M/40G", "PID123");
 eq(pma.subject.includes("win10-ltsc") && pma.text.includes("u@x.com") && pma.text.includes("#/setup/PID123") && pma.text.includes("2c/4096M/40G"), true, "pending install mail (trailing base slash handled)");
+const ama = assignedMail("https://vm.example.com/", "u@x.com", ["win10", "srv-web"]);
+eq(ama.subject.includes("2 VMs") && ama.text.includes("win10") && ama.text.includes("srv-web") && ama.text.includes("#/machines"), true, "multi-VM assignment mail");
+const ama1 = assignedMail("https://vm.example.com", "u@x.com", ["win10"]);
+eq(ama1.subject.includes("win10") && ama1.text.includes("- win10"), true, "single-VM assignment mail");
 
 eq(parseGraphics("<graphics type='vnc' port='5901' listen='0.0.0.0'/>")?.passwd, false, "vnc without passwd");
 eq(parseGraphics('<graphics type="vnc" port="5901" passwd="secret"/>')?.passwd, true, "vnc with passwd (quotes)");

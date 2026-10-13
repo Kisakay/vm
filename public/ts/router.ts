@@ -4,6 +4,7 @@ import { t } from "./i18n/index.js";
 import { $ } from "./utils.js";
 import { ROLE, NEED_ADMIN } from "./store.js";
 import { stopAllTimers } from "./timers.js";
+import { clearLiveSubs } from "./live.js";
 import { renderSetPassword } from "./auth.js";
 import { vDashboard } from "./views/dashboard.js";
 import { vMachines } from "./views/machines.js";
@@ -54,6 +55,7 @@ export function route(): void {
   stopDetail();
   stopSerial();
   stopAllTimers();
+  clearLiveSubs();
   const r = parseHash();
   // The grouped actions bar only belongs to the machines list.
   if (r.name !== "machines") document.getElementById("bulkbar")?.classList.remove("show");

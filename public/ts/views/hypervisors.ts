@@ -1,8 +1,9 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
 import { view, toast, skelPage, skelRows } from "../ui.js";
-import { t } from "../i18n/index.js";
-import type { Hypervisor } from "../types.js";
+import { t, memU, fmtDur } from "../i18n/index.js";
+import { chartSVG } from "../charts.js";
+import type { Hypervisor, HostStats } from "../types.js";
 
 interface HvTest {
   fingerprint: string | null;
@@ -14,6 +15,7 @@ interface HvTest {
 
 /** Hypervisor nodes (admin): add, test, trust, activate, delete. */
 export async function vHypervisors(): Promise<void> {
+  stopAdv();
   view(skelPage());
   try {
     const j = (await api("/api/hypervisors")) as { hypervisors: Hypervisor[] };
@@ -21,6 +23,165 @@ export async function vHypervisors(): Promise<void> {
   } catch (e) {
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
   }
+}
+
+/** Advanced node panel: kernel, storage (pie chart), throughput per interface.
+ *  Short history accumulated while open (sample / 5 s). */
+let ADV_TIMER: number | null = null;
+let ADV_NAME = "";
+const ADV_HIST = new Map<string, { rx: number[]; tx: number[] }>();
+
+function stopAdv(): void {
+  if (ADV_TIMER !== null) {
+    clearInterval(ADV_TIMER);
+    ADV_TIMER = null;
+  }
+  ADV_NAME = "";
+}
+
+function advBar(label: string, value: string, pct: number): string {
+  const cls = pct > 85 ? "crit" : pct > 60 ? "warn" : "";
+  return (
+    '<div><div style="display:flex;justify-content:space-between;font-size:13px"><span style="color:var(--mut)">' +
+    label +
+    "</span><b>" +
+    value +
+    "</b></div>" +
+    '<div class="bar ' +
+    cls +
+    '"><i style="width:' +
+    Math.min(100, Math.round(pct)) +
+    '%"></i></div></div>'
+  );
+}
+
+function advDonut(used: number, total: number): string {
+  const pct = total > 0 ? Math.min(100, (used / total) * 100) : 0;
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  return (
+    '<svg viewBox="0 0 84 84" class="donut" role="img"><circle cx="42" cy="42" r="' +
+    r +
+    '" class="donut-bg"/><circle cx="42" cy="42" r="' +
+    r +
+    '" class="donut-fg" stroke-dasharray="' +
+    ((pct / 100) * c).toFixed(1) +
+    " " +
+    c.toFixed(1) +
+    '" transform="rotate(-90 42 42)"/><text x="42" y="47" text-anchor="middle" class="donut-t">' +
+    Math.round(pct) +
+    " %</text></svg>"
+  );
+}
+
+const advFmtR = (v: number): string => (v >= 1000 ? (v / 1000).toFixed(1) + " Mbit/s" : v.toFixed(0) + " kbit/s");
+
+async function paintAdv(name: string): Promise<void> {
+  const box = document.getElementById("hvadv-box-" + name) as HTMLElement | null;
+  if (!box || ADV_NAME !== name) return;
+  try {
+    const j = (await api("/api/host/stats", { hv: name })) as HostStats;
+    if (ADV_NAME !== name || !document.getElementById("hvadv-box-" + name)) return;
+    const totalMiB = Math.round((j.mem.total || 0) / 1024);
+    const freeMiB = Math.round((j.mem.free || 0) / 1024);
+    const cacheMiB = Math.round(((j.mem.buffers || 0) + (j.mem.cached || 0)) / 1024);
+    const usedMiB = Math.max(0, totalMiB - freeMiB - cacheMiB);
+    const cores = String((j.info && (j.info.CPU || j.info["CPU(s)"])) || "?");
+    const ifs = [...((j.net && j.net.ifaces) || [])].sort((a, b) => b.rxRate + b.txRate - (a.rxRate + a.txRate));
+    let html =
+      '<div class="adv-grid">' +
+      '<div class="adv-main"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
+      (j.uptime && j.uptime.kernel ? '<span class="badge mono">' + esc(j.uptime.kernel) + "</span>" : "") +
+      (j.uptime ? '<span class="badge">' + t("hv_uptime") + " · " + esc(fmtDur(j.uptime.sec || 0)) + "</span>" : "") +
+      "</div>" +
+      '<div style="display:grid;gap:10px">' +
+      advBar(t("hv_cpu") + " · " + esc(cores) + " " + t("hv_cores"), (j.cpuPct || 0).toFixed(1) + " %", j.cpuPct || 0) +
+      advBar(
+        t("hv_mem"),
+        (usedMiB / 1024).toFixed(1) + " / " + (totalMiB / 1024).toFixed(1) + " " + memU().g,
+        totalMiB ? (usedMiB / totalMiB) * 100 : 0
+      );
+    if (j.pool) {
+      const pc = j.pool.capacity / 1073741824;
+      const pu = j.pool.allocation / 1073741824;
+      html += advBar(t("hv_pool"), pu.toFixed(1) + " / " + pc.toFixed(1) + " " + memU().g, pc ? (pu / pc) * 100 : 0);
+    }
+    html +=
+      "</div></div>" +
+      '<div class="adv-donut"><b>' +
+      t("hv_storage") +
+      "</b>" +
+      (j.pool ? advDonut(j.pool.allocation, j.pool.capacity) : '<p class="card-d">—</p>') +
+      (j.pool
+        ? '<small class="mono" style="color:var(--mut)">' +
+          (j.pool.allocation / 1073741824).toFixed(1) +
+          " / " +
+          (j.pool.capacity / 1073741824).toFixed(1) +
+          " " +
+          memU().g +
+          "</small>"
+        : "") +
+      "</div></div>";
+    if (ifs.length) {
+      html += '<b style="display:block;margin:12px 0 8px;font-size:13px">' + t("hv_net") + "</b>" + '<div class="adv-ifaces">';
+      ifs.slice(0, 8).forEach((f, i) => {
+        const key = name + ":" + f.name;
+        let h = ADV_HIST.get(key);
+        if (!h) {
+          h = { rx: [], tx: [] };
+          ADV_HIST.set(key, h);
+        }
+        h.rx.push((f.rxRate * 8) / 1000);
+        h.tx.push((f.txRate * 8) / 1000);
+        while (h.rx.length > 72) h.rx.shift();
+        while (h.tx.length > 72) h.tx.shift();
+        const gid = "hvi" + i + f.name.replace(/[^a-z0-9]/gi, "");
+        html +=
+          '<div class="chart"><div class="chead"><span class="mono">' +
+          esc(f.name) +
+          '</span><span style="margin-left:auto;white-space:nowrap">↓' +
+          advFmtR((f.rxRate * 8) / 1000) +
+          " ↑" +
+          advFmtR((f.txRate * 8) / 1000) +
+          "</span></div>" +
+          '<div class="cbody">' +
+          chartSVG(gid, [
+            { values: h.rx, color: "#6ee7b7", label: "rx" },
+            { values: h.tx, color: "#7dd3fc", label: "tx" },
+          ], { fmt: advFmtR, windowSec: 360, nowLabel: t("chart_now") }) +
+          "</div></div>";
+      });
+      html += "</div>";
+      for (const k of [...ADV_HIST.keys()]) {
+        if (!k.startsWith(name + ":") && ADV_HIST.size > 40) ADV_HIST.delete(k);
+      }
+    }
+    box.innerHTML = html;
+  } catch (e) {
+    box.innerHTML = '<p class="card-d">' + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+  }
+}
+
+function toggleAdv(name: string): void {
+  const row = document.getElementById("hvadv-" + name) as HTMLElement | null;
+  if (ADV_NAME === name) {
+    if (row) row.style.display = "none";
+    stopAdv();
+    return;
+  }
+  if (ADV_NAME) {
+    const prev = document.getElementById("hvadv-" + ADV_NAME) as HTMLElement | null;
+    if (prev) prev.style.display = "none";
+  }
+  stopAdv();
+  ADV_NAME = name;
+  if (row) row.style.display = "";
+  const box = document.getElementById("hvadv-box-" + name) as HTMLElement | null;
+  if (box) box.innerHTML = skelRows(3, 40);
+  void paintAdv(name);
+  ADV_TIMER = window.setInterval(() => {
+    if (!document.hidden && ADV_NAME === name) void paintAdv(name);
+  }, 5000);
 }
 
 function paintHvs(list: Hypervisor[]): void {
@@ -70,7 +231,12 @@ function paintHvs(list: Hypervisor[]): void {
             (h.active === 0
               ? '<span class="hv-live off"><span class="node-heart off" aria-hidden="true"><svg class="ic"><use href="#i-heart"/></svg></span>' + t("hv_inactive") + "</span>"
               : '<span class="hv-live"><span class="node-heart" aria-hidden="true"><svg class="ic"><use href="#i-heart"/></svg></span>' + t("hv_active") + "</span>") +
-            '</td><td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-hvtest="' +
+            '</td><td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-hvadv="' +
+            esc(h.name) +
+            '">' +
+            ic("gauge") +
+            t("hv_adv") +
+            '</button> <button class="btn btn-outline btn-sm" data-hvtest="' +
             esc(h.name) +
             '">' +
             t("hv_test") +
@@ -94,6 +260,11 @@ function paintHvs(list: Hypervisor[]): void {
             '<tr id="hvtest-' +
             esc(h.name) +
             '" style="display:none"><td colspan="5"><div id="hvtest-box-' +
+            esc(h.name) +
+            '"></div></td></tr>' +
+            '<tr id="hvadv-' +
+            esc(h.name) +
+            '" style="display:none"><td colspan="5"><div id="hvadv-box-' +
             esc(h.name) +
             '"></div></td></tr>' +
             '<tr id="hvform-' +
@@ -141,6 +312,9 @@ function hvId(list: Hypervisor[], name: string): string {
 }
 
 function bindHvs(list: Hypervisor[]): void {
+  document.querySelectorAll("[data-hvadv]").forEach((b) =>
+    b.addEventListener("click", () => toggleAdv(b.getAttribute("data-hvadv") || ""))
+  );
   document.getElementById("hv-create")?.addEventListener("click", async () => {
     const g = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value.trim() ?? "";
     try {

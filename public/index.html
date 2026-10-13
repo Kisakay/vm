@@ -6,7 +6,7 @@
 <title>VM Manager</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2309090b'/%3E%3Crect x='5' y='5' width='14' height='5' rx='1.5' fill='%23fafafa'/%3E%3Crect x='5' y='14' width='14' height='5' rx='1.5' fill='%235b8cff'/%3E%3C/svg%3E">
 <meta name="app-version" content="dev">
-<script>try{(function(){var d=document.documentElement;var t=null;try{t=localStorage.getItem("vm_theme")}catch(e){}if(t==="light"||t==="dark")d.setAttribute("data-theme",t);var v=null;try{v=localStorage.getItem("vm_theme_vars")}catch(e){}if(v){var o=JSON.parse(v);for(var k in o){if(/^--[a-z0-9-]+$/.test(k)&&typeof o[k]==="string"&&o[k].length<32)d.style.setProperty(k,o[k])}}})()}catch(e){}</script>
+<script>try{(function(){var d=document.documentElement;var t=null;try{t=localStorage.getItem("vm_theme")}catch(e){}if(t==="light"||t==="dark")d.setAttribute("data-theme",t);var v=null;try{v=localStorage.getItem("vm_theme_vars")}catch(e){}if(v){var o=JSON.parse(v);for(var k in o){if(/^--[a-z0-9-]+$/.test(k)&&typeof o[k]==="string"&&o[k].length<32)d.style.setProperty(k,o[k])}}var n=null;try{n=localStorage.getItem("vm_navpos")}catch(e){}if(n==="top")d.classList.add("nav-top")})()}catch(e){}</script>
 <link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/base.css">
 <link rel="stylesheet" href="/css/components.css">
@@ -269,7 +269,6 @@
       <button class="palbtn" id="palbtn"><svg class="ic"><use href="#i-search"/></svg><span style="flex:1;text-align:left" data-t="search_btn"></span><span class="kbd">⌘K</span></button>
       <button class="btn btn-outline btn-sm langbtn" id="lang-btn" title="FR/EN">EN</button>
       <button class="btn btn-outline btn-icon" id="theme-btn" title="theme"><svg class="ic"><use href="#i-sun"/></svg></button>
-      <button class="btn btn-outline btn-icon" id="refresh-btn" title="refresh"><svg class="ic"><use href="#i-refresh-cw"/></svg></button>
     </div>
     <div id="view"><div class="viewwrap" id="view-inner"></div></div>
   </div>

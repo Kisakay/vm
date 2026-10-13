@@ -7,7 +7,20 @@ anti brute-force rate limiting. Bash `vm` CLI for the terminal.
 
 ```
 vm/
-├── server.ts         # Bun backend (API + static files + WS→VNC bridge)
+├── server.ts         # backend entry point (boot → src/app.ts)
+├── src/              # backend split by domain (ESM, zero cycles)
+│   ├── app.ts        # API gate, dispatcher, HTTP/WS server, boot()
+│   ├── config.ts     # env + constants · types.ts · respond.ts
+│   ├── hv.ts         # hypervisor registry + selection/request
+│   ├── hv-mgmt.ts    # node management · probe.ts · exec.ts (virsh/SSH)
+│   ├── store.ts      # database access + VM identities
+│   ├── apikey.ts     # API keys + TOTP · ratelimit.ts · sessions.ts
+│   ├── onboarding.ts # first start · accounts-public.ts (login/invite/reset)
+│   ├── audit.ts      # journal + webhooks · mailer.ts · avatars.ts
+│   ├── vms.ts        # VMs domain · storage.ts · cloud.ts · host.ts
+│   ├── jobs.ts       # jobs + downloads · metrics.ts · scheduler.ts
+│   ├── static.ts     # files + frontend transpile · ws.ts (tickets + WS loops)
+│   └── routes/       # hypervisors, auth, users, self, misc, vms, isos, networks, host
 ├── lib.ts / test.ts  # pure virsh parsers + fixtures (bun run test)
 ├── genkey.ts         # generates the API key
 ├── public/
@@ -26,7 +39,8 @@ vm/
 
 Zero bundler, zero CDN: the TS modules are transpiled on the fly by Bun
 (`/js/*.js` ← `public/ts/*.ts`), the CSS is served as is, the icons are
-inlined. `bun run typecheck` must stay green.
+inlined. `bunx tsc --noEmit -p tsconfig.json` covers `src/`, the root and the
+frontend: it must stay green (strict + `bun-types`).
 
 ## Quick start (dev, local daemon)
 

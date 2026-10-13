@@ -1,4 +1,4 @@
-import { getKey, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv } from "./store.js";
+import { getKey, getBearer, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadPersistedNav, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal, hideSplash } from "./ui.js";
@@ -6,7 +6,7 @@ import { initTheme, initCustomTheme, toggleTheme } from "./ui-theme.js";
 import { initRouter, renderCurrent } from "./router.js";
 import { initPalette, openPalette } from "./palette.js";
 import { doLogin, logout, enterApp, paintLogin, forgotPassword, renderSetPassword } from "./auth.js";
-import { refresh, confirmDelete, bulkAct, askDel } from "./actions.js";
+import { confirmDelete, bulkAct, askDel } from "./actions.js";
 import { renderOnboarding } from "./views/onboarding.js";
 import { SELECT, clearSelection } from "./store.js";
 import { paintMachines, paintBulk } from "./views/machines.js";
@@ -19,7 +19,6 @@ function bindStatic(): void {
   document.getElementById("palbtn")?.addEventListener("click", openPalette);
   document.getElementById("theme-btn")?.addEventListener("click", toggleTheme);
   document.getElementById("lang-btn")?.addEventListener("click", toggleLang);
-  document.getElementById("refresh-btn")?.addEventListener("click", () => void refresh());
   document.getElementById("hv-sel")?.addEventListener("change", (e) => {
     setHv((e.target as HTMLSelectElement).value);
     location.reload();
@@ -72,12 +71,13 @@ async function bootInner(): Promise<void> {
   initTheme();
   initCustomTheme();
   loadPersistedView();
+  loadPersistedNav();
   loadSession();
   paintStatic();
   paintLogin();
   bindStatic();
   initRouter();
-  initPalette(getKey);
+  initPalette(getBearer);
   setOnUnauthorized(() => logout());
   // Public invite / reset link: no need to be logged in.
   const spm = (location.hash || "").match(/^#\/set-password\?token=([0-9a-f]+)/);

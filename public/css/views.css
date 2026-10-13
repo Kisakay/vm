@@ -7,6 +7,12 @@
 .cols2{display:block;columns:2;column-gap:14px}
 .cols2>*{min-width:0;break-inside:avoid;margin-top:0;margin-bottom:14px}
 @media(max-width:860px){.cols2{columns:1}}
+/* VM detail: two stable columns (left = lifecycles, right = system).
+   Replaces the `columns` masonry that stuck the cards together and mixed up the order. */
+.d-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.d-col{display:grid;gap:14px;grid-auto-rows:min-content;min-width:0}
+.d-col>.card{margin:0}
+@media(max-width:860px){.d-grid{grid-template-columns:minmax(0,1fr)}}
 .actrow{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--border-soft);font-size:13px}
 .actrow:first-of-type{border-top:0}
 .actrow .ic{width:15px;height:15px;margin-top:3px;color:var(--faint)}
@@ -29,6 +35,9 @@
 .vmcard.sel{border-color:var(--accent)}
 .spec{display:flex;align-items:center;gap:9px;font-size:13.5px;padding:3px 0}
 .spec .ic{color:var(--faint)} .spec b{font-weight:600} .spec small{color:var(--mut);font-size:12px}
+/* Real RAM: the label takes the width, the mini bar follows below. */
+.spec .memuse{flex:1;min-width:0}
+.membar{display:block;margin:5px 0 1px}
 table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 table.tbl th{text-align:left;color:var(--faint);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;
   padding:10px;border-bottom:1px solid var(--border-soft);white-space:nowrap}
@@ -148,19 +157,25 @@ table.tbl tr:hover td{background:var(--hover)}
 /* TOTP: centered card, QR + secret + confirmation aligned. */
 .totp-row{align-items:flex-start}
 .totp-actions{margin-top:10px}
-.totp-setup{display:grid;gap:12px;justify-items:center;text-align:center;margin-top:12px;max-width:340px}
+.totp-setup{display:grid;gap:12px;justify-items:stretch;text-align:left;margin-top:12px;max-width:380px}
 .totp-setup .card-d{margin:0}
-.totp-qr{border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0;max-width:210px;background:#fff}
+.totp-qr{border-radius:12px;overflow:hidden;border:1px solid var(--border);line-height:0;max-width:210px;background:#fff;justify-self:center}
 .totp-qr svg{display:block;max-width:100%;height:auto}
-.totp-secret{display:flex;gap:8px;align-items:stretch;width:100%;justify-content:center}
+.totp-secret{display:flex;gap:8px;align-items:center;width:100%}
 .totp-secret code{flex:1;min-width:0;word-break:break-all;font-size:13px;background:var(--hover2);border-radius:8px;padding:8px 10px;text-align:left}
-.totp-confirm{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.totp-confirm .inp{width:130px;text-align:center}
-/* Email: badge + button grouped, never squashed. */
+.totp-secret .btn{flex:none}
+.totp-confirm{display:flex;gap:8px;align-items:center;width:100%}
+.totp-confirm .inp{flex:1;min-width:0;text-align:left}
+.totp-confirm .btn{flex:none}
+/* Email: badge + button grouped, form aligned under the label. */
 .email-side{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .email-side .badge{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.email-form{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.email-form .inp{flex:1;min-width:180px}
+.email-form .btn{flex:none}
 .email-status{margin-top:8px}
 .email-status:empty{display:none}
+@media(max-width:560px){.setrow{flex-wrap:wrap}.email-side{width:100%;justify-content:flex-start}}
 /* Custom background: swatch + "Custom" tag clickable, popover never clipped. */
 .badge-custom{cursor:pointer;font:inherit}
 .badge-custom:hover{border-color:var(--mut);color:var(--txt)}
@@ -273,6 +288,18 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 @keyframes shimmer{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none;background:var(--hover2)}}
 @keyframes pulse{50%{opacity:.45}}
+/* Hypervisor: advanced panel (kernel, storage pie chart, throughput per interface). */
+.adv-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;align-items:start;padding:6px 2px}
+@media(max-width:700px){.adv-grid{grid-template-columns:minmax(0,1fr)}}
+.adv-main{min-width:0}
+.adv-donut{display:grid;gap:6px;justify-items:center;text-align:center}
+.adv-donut>b{font-size:13px}
+.donut{width:96px;height:96px}
+.donut-bg{fill:none;stroke:var(--hover2);stroke-width:10}
+.donut-fg{fill:none;stroke:var(--accent);stroke-width:10;stroke-linecap:round;transition:stroke-dasharray .5s}
+.donut-t{fill:var(--txt);font-size:15px;font-weight:700}
+.adv-ifaces{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.adv-ifaces>*{min-width:0}
 /* Custom dropdown (wizard): button + listbox popover. */
 .dropmenu{position:relative}
 .dropmenu-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;cursor:pointer}

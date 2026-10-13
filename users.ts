@@ -77,6 +77,14 @@ export function openUsersDb(path: string): Database {
   // Historical VMs: backfill (uuid = display = libvirt name) at boot.
   db.exec(`CREATE TABLE IF NOT EXISTS vm_names(
     uuid TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL);`);
+  // Persisted sessions: a server restart no longer logs out (the bearer
+  // stays valid until it expires). Only the sha256 fingerprint of the token
+  // is stored; the raw token only lives in memory and on the client side.
+  db.exec(`CREATE TABLE IF NOT EXISTS user_sessions(
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user',
+    email TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, expires INTEGER NOT NULL,
+    ip TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT '{}', label TEXT NOT NULL DEFAULT '');`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);`);
   dbPath = path;
   ensureUserColumns();
   return db;
@@ -694,4 +702,57 @@ export function backfillVmNames(names: string[]): void {
   for (const n of names) {
     try { stmt.run(n, n); } catch {}
   }
+}
+
+// ---------- persisted sessions (survive restart) ----------
+
+export interface SessionRow {
+  token_hash: string;
+  user_id: string;
+  role: string;
+  email: string;
+  created_at: number;
+  expires: number;
+  ip: string;
+  client: string;
+  label: string;
+}
+
+export function upsertSession(r: SessionRow): void {
+  needDb().query(
+    "INSERT INTO user_sessions(token_hash, user_id, role, email, created_at, expires, ip, client, label) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET role = excluded.role, email = excluded.email, expires = excluded.expires, ip = excluded.ip, client = excluded.client, label = excluded.label"
+  ).run(r.token_hash, r.user_id, r.role, r.email, r.created_at, r.expires, r.ip, r.client, r.label);
+}
+
+export function listAllSessions(): SessionRow[] {
+  return needDb().query(
+    "SELECT token_hash, user_id, role, email, created_at, expires, ip, client, label FROM user_sessions"
+  ).all() as SessionRow[];
+}
+
+export function deleteSessionByHash(hash: string): boolean {
+  const r = needDb().query("DELETE FROM user_sessions WHERE token_hash = ?").run(hash);
+  return (r as unknown as { changes: number }).changes > 0;
+}
+
+/** Revokes an account's sessions (except an excluded fingerprint). Returns the count. */
+export function deleteUserSessions(userId: string, exceptHash?: string | null): number {
+  const r = exceptHash
+    ? needDb().query("DELETE FROM user_sessions WHERE user_id = ? AND token_hash != ?").run(userId, exceptHash)
+    : needDb().query("DELETE FROM user_sessions WHERE user_id = ?").run(userId);
+  return (r as unknown as { changes: number }).changes ?? 0;
+}
+
+export function deleteExpiredSessions(now: number = Date.now()): number {
+  const r = needDb().query("DELETE FROM user_sessions WHERE expires < ?").run(now);
+  return (r as unknown as { changes: number }).changes ?? 0;
+}
+
+export function updateSessionLabelByHash(hash: string, label: string): boolean {
+  const r = needDb().query("UPDATE user_sessions SET label = ? WHERE token_hash = ?").run(label, hash);
+  return (r as unknown as { changes: number }).changes > 0;
+}
+
+export function updateSessionEmail(userId: string, email: string): void {
+  needDb().query("UPDATE user_sessions SET email = ? WHERE user_id = ?").run(email, userId);
 }

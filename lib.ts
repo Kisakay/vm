@@ -298,8 +298,8 @@ export function b32decode(s: string): Uint8Array {
 }
 
 async function hmacSha1(key: Uint8Array, msg: Uint8Array): Promise<Uint8Array> {
-  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", k, msg));
+  const k = await crypto.subtle.importKey("raw", key as unknown as BufferSource, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, msg as unknown as BufferSource));
 }
 
 export async function totpVerify(secret: string, code: string, nowMs: number = Date.now(), window = 1): Promise<boolean> {

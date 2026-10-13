@@ -53,6 +53,8 @@ export function vCreate(): void {
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
+    saveStep1Form();
+    saveSoftwareForm();
     WZ.isos = list;
     if (!WZ.iso && list.length) WZ.iso = list[0].path;
     paintWizard();
@@ -61,6 +63,8 @@ export function vCreate(): void {
   api("/api/pools")
     .then((j) => {
       if (!WZ) return;
+      saveStep1Form();
+      saveSoftwareForm();
       const pools = ((j as { pools: PoolInfo[] }).pools || []).filter((p) => /active/i.test(p.state));
       WZ.pools = pools;
       const def = (j as { defaultPool?: string }).defaultPool || "";
@@ -73,6 +77,8 @@ export function vCreate(): void {
     .then((j) => {
       const wz = WZ;
       if (!wz) return;
+      saveStep1Form();
+      saveSoftwareForm();
       const users = ((j as { users: Array<{ id: string; email: string }> }).users || []).filter((u) => u && u.id && u.email);
       wz.users = users;
       if (wz.owner && !users.some((u) => u.id === wz.owner)) wz.owner = "";
@@ -84,7 +90,8 @@ export function vCreate(): void {
 function paintWizard(): void {
   if (!WZ) return;
   const s = WZ.step;
-  const titles = [t("w_s1"), t("w_s2"), t("w_s3")];
+  // Order: 1 General → 2 Resources → 3 Software (image + optional delegation).
+  const titles = [t("w_s1"), t("w_s3"), t("w_s2")];
   const steps = titles
     .map((tt, i) => {
       const n = i + 1;
@@ -169,7 +176,7 @@ function paintWizard(): void {
           "</a></p></div>") +
       "</div>";
   }
-  if (s === 2 && WZ) {
+  if (s === 3 && WZ) {
     const methodRow =
       '<div><label class="lbl">' +
       t("w_method") +
@@ -332,42 +339,6 @@ function paintWizard(): void {
       esc(WZ.isoManual || "") +
       '"></div></div>' +
       cloudBody +
-      "</div>";
-  }
-  if (s === 3 && WZ) {
-    body =
-      '<div class="card-c" style="display:grid;gap:6px">' +
-      sliderRow("w-cpu", t("w_cpu"), "cpu", 1, 16, 1, WZ.cpu, "") +
-      sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " " + memU().g) +
-      sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " " + memU().disk) +
-      (WZ.pools.length
-        ? '<div><label class="lbl">' +
-          t("w_pool") +
-          "</label>" +
-          dropMenuHTML(
-            "w-pool-menu",
-            esc(WZ.pool),
-            WZ.pools
-              .map(
-                (p) =>
-                  '<div role="option" aria-selected="' +
-                  (WZ && WZ.pool === p.name ? "true" : "false") +
-                  '" class="owner-opt' +
-                  (WZ && WZ.pool === p.name ? " on" : "") +
-                  '" data-dropval="' +
-                  esc(p.name) +
-                  '" tabindex="-1">' +
-                  '<span class="owner-meta"><b class="mono">' +
-                  esc(p.name) +
-                  "</b></span>" +
-                  '<span class="owner-check">' +
-                  ic("check") +
-                  "</span></div>"
-              )
-              .join("")
-          ) +
-          "</div>"
-        : "") +
       '<div><label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer">' +
       '<input type="checkbox" class="chk" id="w-delegate"' +
       (WZ.delegate ? " checked" : "") +
@@ -415,6 +386,42 @@ function paintWizard(): void {
       "</div>" +
       "</div></div>";
   }
+  if (s === 2 && WZ) {
+    body =
+      '<div class="card-c" style="display:grid;gap:6px">' +
+      sliderRow("w-cpu", t("w_cpu"), "cpu", 1, 16, 1, WZ.cpu, "") +
+      sliderRow("w-mem", t("w_ram"), "memory-stick", 1, 64, 1, WZ.mem, " " + memU().g) +
+      sliderRow("w-disk", t("w_disk"), "hard-drive", 10, 500, 10, WZ.disk, " " + memU().disk) +
+      (WZ.pools.length
+        ? '<div><label class="lbl">' +
+          t("w_pool") +
+          "</label>" +
+          dropMenuHTML(
+            "w-pool-menu",
+            esc(WZ.pool),
+            WZ.pools
+              .map(
+                (p) =>
+                  '<div role="option" aria-selected="' +
+                  (WZ && WZ.pool === p.name ? "true" : "false") +
+                  '" class="owner-opt' +
+                  (WZ && WZ.pool === p.name ? " on" : "") +
+                  '" data-dropval="' +
+                  esc(p.name) +
+                  '" tabindex="-1">' +
+                  '<span class="owner-meta"><b class="mono">' +
+                  esc(p.name) +
+                  "</b></span>" +
+                  '<span class="owner-check">' +
+                  ic("check") +
+                  "</span></div>"
+              )
+              .join("")
+          ) +
+          "</div>"
+        : "") +
+      "</div>";
+  }
   view(
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("plus") +
@@ -452,6 +459,7 @@ function paintWizard(): void {
     });
     document.getElementById("w-assign")?.addEventListener("change", (e) => {
       if (!WZ) return;
+      saveStep1Form();
       WZ.assign = (e.target as HTMLInputElement).checked;
       if (!WZ.assign) {
         WZ.owner = "";
@@ -486,9 +494,41 @@ function paintWizard(): void {
     });
   }
   if (s === 2) {
+    bindSlider("w-cpu", (v) => {
+      if (WZ) WZ.cpu = v;
+    });
+    bindSlider("w-mem", (v) => {
+      if (WZ) WZ.mem = v;
+    });
+    bindSlider("w-disk", (v) => {
+      if (WZ) WZ.disk = v;
+    });
+    document.getElementById("w-back")?.addEventListener("click", () => {
+      if (!WZ) return;
+      WZ.step = 1;
+      paintWizard();
+    });
+    document.getElementById("w-next")?.addEventListener("click", () => {
+      if (!WZ) return;
+      WZ.step = 3;
+      paintWizard();
+    });
+    bindDropMenu("w-pool-menu", (v) => {
+      if (WZ) WZ.pool = v;
+      document.querySelectorAll("#w-pool-menu .owner-opt").forEach((o) => {
+        const on = o.getAttribute("data-dropval") === v;
+        o.classList.toggle("on", !!on);
+        o.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      const lbl = document.querySelector('#w-pool-menu [data-droplabel]') as HTMLElement | null;
+      if (lbl) lbl.textContent = v;
+    });
+  }
+  if (s === 3) {
     document.querySelectorAll("[data-m]").forEach((b) => {
       b.addEventListener("click", () => {
         if (!WZ) return;
+        saveSoftwareForm();
         WZ.method = b.getAttribute("data-m") === "cloud" ? "cloud" : "iso";
         paintWizard();
         if (WZ.method === "cloud") checkCloudBase();
@@ -497,6 +537,7 @@ function paintWizard(): void {
     const cloudIn = (id: string): HTMLInputElement | null => document.getElementById(id) as HTMLInputElement | null;
     bindDropMenu("w-distro-menu", (v) => {
         if (!WZ) return;
+        saveSoftwareForm();
         WZ.distro = v;
         document.querySelectorAll("#w-distro-menu .owner-opt").forEach((o) => {
           const on = o.getAttribute("data-dropval") === v;
@@ -577,6 +618,7 @@ function paintWizard(): void {
     });
     if (WZ && WZ.method === "cloud") checkCloudBase();
     document.getElementById("w-rescan")?.addEventListener("click", () => {
+      saveSoftwareForm();
       fetchISOs().then((l) => {
         if (!WZ) return;
         WZ.isos = l;
@@ -587,12 +629,29 @@ function paintWizard(): void {
     });
     document.getElementById("w-back")?.addEventListener("click", () => {
       if (!WZ) return;
-      WZ.isoManual = input("w-iso-man").value;
-      WZ.step = 1;
+      saveSoftwareForm();
+      WZ.step = 2;
       paintWizard();
     });
-    document.getElementById("w-next")?.addEventListener("click", () => {
+    document.getElementById("w-delegate")?.addEventListener("change", (e) => {
       if (!WZ) return;
+      WZ.delegate = (e.target as HTMLInputElement).checked;
+      if (WZ.delegate && !WZ.owner) {
+        WZ.delegate = false;
+        (e.target as HTMLInputElement).checked = false;
+        toast(t("w_delegate"), t("w_delegate_need_owner"), false);
+        return;
+      }
+      paintRecapOwner();
+      paintRecapDelegate();
+    });
+    document.getElementById("w-go")?.addEventListener("click", () => {
+      if (!WZ) return;
+      saveSoftwareForm();
+      if (WZ.delegate && WZ.owner) {
+        doCreate();
+        return;
+      }
       if (WZ.method === "cloud") {
         const err = validateCloudStep(WZ);
         if (err) {
@@ -603,19 +662,18 @@ function paintWizard(): void {
           toast(t("w_base_missing"), t("w_base_missing_d"), false);
           return;
         }
-        WZ.step = 3;
-        paintWizard();
+        doCreate();
         return;
       }
-      const man = input("w-iso-man").value.trim();
+      const manEl = document.getElementById("w-iso-man") as HTMLInputElement | null;
+      const man = (manEl?.value ?? WZ.isoManual ?? "").trim();
       WZ.isoManual = man;
       if (man) WZ.iso = man;
       if (!WZ.iso) {
         toast(t("w_need_iso"), t("w_need_iso_d"), false);
         return;
       }
-      WZ.step = 3;
-      paintWizard();
+      doCreate();
     });
     bindDropMenu("w-iso-menu", (v) => {
       if (!WZ) return;
@@ -635,45 +693,30 @@ function paintWizard(): void {
       if (lbl && WZ) lbl.innerHTML = isoBtnLabel(WZ.iso, WZ.isos);
     });
   }
-  if (s === 3) {
-    bindSlider("w-cpu", (v) => {
-      if (WZ) WZ.cpu = v;
-    });
-    bindSlider("w-mem", (v) => {
-      if (WZ) WZ.mem = v;
-    });
-    bindSlider("w-disk", (v) => {
-      if (WZ) WZ.disk = v;
-    });
-    document.getElementById("w-back")?.addEventListener("click", () => {
-      if (!WZ) return;
-      WZ.step = 2;
-      paintWizard();
-    });
-    bindDropMenu("w-pool-menu", (v) => {
-      if (WZ) WZ.pool = v;
-      document.querySelectorAll("#w-pool-menu .owner-opt").forEach((o) => {
-        const on = o.getAttribute("data-dropval") === v;
-        o.classList.toggle("on", !!on);
-        o.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      const lbl = document.querySelector('#w-pool-menu [data-droplabel]') as HTMLElement | null;
-      if (lbl) lbl.textContent = v;
-    });
-    document.getElementById("w-delegate")?.addEventListener("change", (e) => {
-      if (!WZ) return;
-      WZ.delegate = (e.target as HTMLInputElement).checked;
-      if (WZ.delegate && !WZ.owner) {
-        WZ.delegate = false;
-        (e.target as HTMLInputElement).checked = false;
-        toast(t("w_delegate"), t("w_delegate_need_owner"), false);
-        return;
-      }
-      paintRecapOwner();
-      paintRecapDelegate();
-    });
-    document.getElementById("w-go")?.addEventListener("click", doCreate);
-  }
+}
+
+/** Remembers the step 1 text fields before any re-render (assign toggle, async fetch). */
+function saveStep1Form(): void {
+  if (!WZ || WZ.step !== 1) return;
+  const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  WZ.name = g("w-name");
+  WZ.description = g("w-desc");
+  WZ.expiresAt = g("w-expires");
+  WZ.quota = g("w-quota");
+}
+
+/** Remembers the software fields before any re-render (method/distro toggle, async fetch). */
+function saveSoftwareForm(): void {
+  if (!WZ || WZ.step !== 3) return;
+  const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  WZ.hostname = g("w-hostname");
+  WZ.username = g("w-username");
+  WZ.password = g("w-password");
+  WZ.password2 = g("w-password2");
+  WZ.sshKeys = (document.getElementById("w-sshkeys") as HTMLTextAreaElement | null)?.value ?? WZ.sshKeys;
+  WZ.isoManual = g("w-iso-man");
+  const sudo = document.getElementById("w-sudo") as HTMLInputElement | null;
+  if (sudo) WZ.sudo = sudo.checked;
 }
 
 /** Updates the assignment note in the summary (without a full re-render). */

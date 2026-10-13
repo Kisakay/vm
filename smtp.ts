@@ -74,6 +74,20 @@ export function pendingMail(appUrl: string, email: string, display: string, spec
   };
 }
 
+/** One or more existing VMs have just been assigned to an account. */
+export function assignedMail(appUrl: string, email: string, displays: string[]): { subject: string; text: string } {
+  const link = `${appUrl.replace(/\/$/, "")}/#/machines`;
+  const list = displays.map((d) => `- ${d}`).join("\n");
+  const plural = displays.length > 1;
+  return {
+    subject: plural ? `${displays.length} VMs have been assigned to you (VM Manager)` : `VM '${displays[0] ?? "?"}' has been assigned to you (VM Manager)`,
+    text:
+      `Hello,\n\n${plural ? `The following machines have just been assigned to you` : `The following machine has just been assigned to you`} (${email}):\n${list}\n\n` +
+      `Find them in the panel:\n${link}\n\n` +
+      `If this does not concern you, ignore this message.\n`,
+  };
+}
+
 function buildMessage(from: string, to: string, subject: string, text: string): string {
   const id = randomBytes(8).toString("hex");
   const lines = [
@@ -148,7 +162,7 @@ export async function sendMail(cfg: SmtpConfig, to: string, subject: string, tex
         port: cfg.port,
         tls: cfg.tls === "ssl" ? { serverName: cfg.host } : false,
         socket: { data: (_s: unknown, d: Uint8Array) => onData(d), error: (_s: unknown, e: Error) => { failed = e; }, open() {}, close() {} },
-      } as Parameters<typeof Bun.connect>[0]),
+      } as unknown as Parameters<typeof Bun.connect>[0]),
       "SMTP connection"
     );
     const greet = await readReply();

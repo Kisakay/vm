@@ -33,7 +33,7 @@ export function bindDropMenu(id: string, onPick: (value: string) => void): void 
   if (!btn || !pop || !list) return;
 
   const items = (): HTMLElement[] =>
-    [...list.querySelectorAll("[data-dropval]")].filter((o) => (o as HTMLElement).style.display !== "none") as HTMLElement[];
+    Array.from(list.querySelectorAll("[data-dropval]")).filter((o) => (o as HTMLElement).style.display !== "none") as HTMLElement[];
 
   const setOpen = (open: boolean) => {
     document.querySelectorAll(".dropmenu-pop").forEach((p) => {

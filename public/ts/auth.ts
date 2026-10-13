@@ -1,6 +1,7 @@
 import { ic, input } from "./utils.js";
 import { t } from "./i18n/index.js";
 import { route } from "./router.js";
+import { startLive } from "./live.js";
 import { setRole, setSession, setEmail, setProfile, setNeedAdmin } from "./store.js";
 import type { Role } from "./types.js";
 import { showFatal, hideSplash } from "./ui.js";
@@ -216,6 +217,7 @@ export function enterApp(): void {
   login.style.display = "none";
   app.style.display = "block";
   document.title = "VM Manager";
+  startLive();
   if (!location.hash) {
     location.hash = "#/dashboard";
     return; // the hashchange triggers route()

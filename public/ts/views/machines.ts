@@ -3,7 +3,7 @@ import { VM_CACHE, PENDING_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQ
 import { fetchVMs, api } from "../api.js";
 import { view, toast, expiryBadge } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
-import { startListTimer } from "../timers.js";
+import { onLiveVms } from "../live.js";
 import { go } from "../nav.js";
 import { act, openConsole } from "../actions.js";
 import type { VM, PendingVm } from "../types.js";
@@ -45,11 +45,8 @@ export async function vMachines(): Promise<void> {
   try {
     await fetchVMs();
     paintMachines();
-    startListTimer(() => {
-      fetchVMs()
-        .then(() => paintMachines())
-        .catch(() => {});
-    });
+    // Live updates (global WS channel, HTTP fallback): no polling here.
+    onLiveVms(() => paintMachines());
   } catch (e) {
     const box = document.getElementById("cards");
     if (box) box.innerHTML = '<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>";
@@ -71,8 +68,24 @@ export function paintMachines(): void {
   paintBulk();
 }
 
-function sortVal(v: VM, k: string): string | number {
-  if (k === "cpu") return v.cpu || 0;
+/** RAM: real usage (balloon) on a running VM, allocation otherwise.
+ *  (When stopped, libvirt reports Used = Max: showing the allocation is the only honest figure.) */
+function memUseHtml(v: VM, bar: boolean): string {
+  const max = mib(v.maxMemKiB);
+  const unit = memU().m;
+  if (!/running/i.test(v.state) || !(v.maxMemKiB > 0)) {
+    return "<b>" + max + "</b> " + unit;
+  }
+  const used = mib(Math.max(0, v.usedMemKiB || 0));
+  const pct = Math.min(100, Math.round((used / Math.max(1, max)) * 100));
+  const cls = pct > 85 ? "crit" : pct > 60 ? "warn" : "";
+  return (
+    '<span title="' + pct + ' %"><b>' + used + "</b> / " + max + " " + unit + "</span>" +
+    (bar ? '<span class="bar membar ' + cls + '"><i style="width:' + pct + '%"></i></span>' : "")
+  );
+}
+
+function sortVal(v: VM, k: string): string | number {  if (k === "cpu") return v.cpu || 0;
   if (k === "mem") return v.maxMemKiB || 0;
   if (k === "state") return /running/i.test(v.state) ? 0 : 1;
   if (k === "os") return ((v.os || { label: "" }).label || "").toLowerCase();
@@ -215,10 +228,8 @@ export function paintCards(): void {
       "</b> vCPU</span></div>" +
       '<div class="spec">' +
       ic("memory-stick") +
-      "<span><b>" +
-      mib(v.maxMemKiB) +
-      "</b> " +
-      memU().m +
+      '<span class="memuse">' +
+      memUseHtml(v, true) +
       "</span></div></div>" +
       '<div class="card-f" style="margin-top:auto"><button class="btn btn-secondary btn-sm" data-open="' +
       esc(v.name) +
@@ -295,12 +306,13 @@ export function paintTable(): void {
         '<td class="mono">' +
         v.cpu +
         '</td><td class="mono">' +
-        mib(v.maxMemKiB) +
-        " M</td><td>" +
+        memUseHtml(v, false) +
+        "</td><td>" +
         g +
         '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-open="' +
         esc(v.name) +
         '">' +
+        ic("info") +
         t("details") +
         "</button> " +
         (running
