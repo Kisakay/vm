@@ -566,6 +566,9 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
     // Serial/TTY console password (never in clear text here: hash provided by
     // the caller). "!" = locked, SSH-only. SSH stays keys-only in all
     // cases (ssh_pwauth: false): the password is only for local use (TTY/su).
+    // lock_passwd MUST be false when a hash is provided (cloud-init default:
+    // true = locked account, the password would never work).
+    "    lock_passwd: " + (o.passwordHash ? "false" : "true") + "\n" +
     "    passwd: " + yamlScalar(o.passwordHash || "!") + "\n" +
     "    ssh_authorized_keys:\n" +
     keys + "\n" +

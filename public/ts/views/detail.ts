@@ -74,6 +74,7 @@ function sshCard(uuid: string): string {
     '<button class="btn btn-outline btn-sm" id="d-ssh-copy">' +
     t("d_copy") +
     "</button></div>" +
+    '<div id="d-ssh-warn"></div>' +
     '<p class="card-d" style="margin-top:10px">' +
     t("d_access_key") +
     "</p></div></div>"
@@ -367,6 +368,24 @@ function paintDetail(): void {
   paintSchedDays();
   document.getElementById("d-xml")?.addEventListener("click", () => downloadXml(v.name));
   document.getElementById("d-ssh-copy")?.addEventListener("click", () => copySshCmd());
+  // SSH proxy = account key: without a registered key, connection is impossible.
+  // Warns (best-effort, silent for the API key).
+  api("/api/auth/ssh-keys")
+    .then((j) => {
+      const keys = ((j as { keys?: unknown[] }).keys || []).length;
+      const w = document.getElementById("d-ssh-warn");
+      if (w && !keys) {
+        w.innerHTML =
+          '<div class="hint" style="margin-top:10px">' +
+          ic("key-round") +
+          "<span>" +
+          t("d_ssh_nokey") +
+          ' <a href="#/settings">' +
+          t("d_ssh_keys_go") +
+          "</a></span></div>";
+      }
+    })
+    .catch(() => {});
   document.getElementById("d-volink")?.addEventListener("click", () => copyViewLink(v.name));
   document.getElementById("d-mig")?.addEventListener("click", startMigration);
   refreshSnapshots();

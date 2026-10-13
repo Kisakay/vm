@@ -24,6 +24,8 @@ export const en: Dict = {
   d_access: "SSH access",
   d_access_hint: "Serial console via the SSH proxy (user = VM uuid).",
   d_access_key: "Auth with the public key of an account assigned to this VM (never a password).",
+  d_ssh_nokey: "No SSH key on your account - the proxy will refuse the connection. Add your public key in",
+  d_ssh_keys_go: "Settings → SSH keys",
   d_copy: "Copy",
   d_copied: "Command copied",
   d_auto_off: "Autostart off",
