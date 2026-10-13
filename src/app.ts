@@ -155,7 +155,7 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
     if (p === "/health") {
-      return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", host: remoteHost(defaultHv()), hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON, serialSsh: SERIAL_SSH_PORT > 0 && SERIAL_SSH_PUBLIC ? SERIAL_SSH_PUBLIC : null });
+      return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON, serialSsh: SERIAL_SSH_PORT > 0 && SERIAL_SSH_PUBLIC ? SERIAL_SSH_PUBLIC : null });
     }
 
     // Static noVNC files (vnc.html + core/vendor/app): public, no secret.

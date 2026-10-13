@@ -26,7 +26,7 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
                 return Response.json({
                   ok: true,
                   hypervisors: rows.map((r) => ({
-                    id: r.id, name: r.name, host: hvHostOf(r) || null,
+                    id: r.id, name: r.name, host: pub ? hvHostOf(r) || null : null,
                     remote: r.uri !== "", pool: r.pool, active: r.active,
                     ...(pub ? { uri: r.uri, ssh: r.ssh } : {}),
                   })),
@@ -44,7 +44,7 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
                   if (r) full = { uri: r.uri, ssh: r.ssh };
                 } catch {}
               }
-              return { id: h.id, name: h.name, host: remoteHost(h), remote: h.remote, pool: h.pool, active: hvActive(h), ...full };
+              return { id: h.id, name: h.name, host: role === "admin" ? remoteHost(h) : null, remote: h.remote, pool: h.pool, active: hvActive(h), ...full };
             }),
           });
         }

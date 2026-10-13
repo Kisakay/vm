@@ -1,5 +1,5 @@
 import { ic, esc } from "../utils.js";
-import { VM_CACHE, ISO_CACHE, ENV_INFO, ROLE } from "../store.js";
+import { VM_CACHE, ISO_CACHE, ENV_INFO, ROLE, HVS, HV } from "../store.js";
 import { api, fetchVMs, fetchISOs } from "../api.js";
 import { view, skelCards, skelRows, statCard, kv, toast } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
@@ -68,9 +68,11 @@ export async function vDashboard(): Promise<void> {
     }
     const hv = document.getElementById("d-hv");
     if (hv) {
+      // Node host: admin only (the /health endpoint no longer exposes it).
+      const hvHost = ROLE === "admin" ? HVS.find((h) => h.name === HV)?.host ?? null : null;
       hv.innerHTML =
         kv(t("hv_mode"), ENV_INFO.mode === "remote" ? t("hv_remote") : t("hv_local")) +
-        kv(t("hv_host"), ENV_INFO.host ? '<span class="mono">' + esc(ENV_INFO.host) + "</span>" : "—") +
+        (ROLE === "admin" ? kv(t("hv_host"), hvHost ? '<span class="mono">' + esc(hvHost) + "</span>" : "—") : "") +
         kv(t("set_console"), ENV_INFO.console ? t("console_on") : t("console_off")) +
         kv(t("iso_count"), String(ISO_CACHE.length));
     }
