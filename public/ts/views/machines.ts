@@ -1,7 +1,7 @@
 import { ic, esc, mib, osIcon } from "../utils.js";
 import { VM_CACHE, PENDING_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQuery, setMachView, setMachSort } from "../store.js";
 import { fetchVMs, api } from "../api.js";
-import { view, toast, expiryBadge } from "../ui.js";
+import { view, toast, expiryBadge, emptyInner } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
 import { onLiveVms } from "../live.js";
 import { go } from "../nav.js";
@@ -187,7 +187,19 @@ export function paintCards(): void {
   paintPending(box);
   const vms = filteredVMs();
   if (!vms.length && !filteredPending().length) {
-    box.innerHTML = '<div class="card empty">' + t("none_vm") + "</div>";
+    box.innerHTML =
+      '<div class="card empty">' +
+      emptyInner(
+        "monitor",
+        t("none_vm"),
+        t("none_vm_d"),
+        '<button class="btn btn-default btn-sm needs-admin" data-empty-create">' +
+          ic("plus") +
+          t("create") +
+          "</button>"
+      ) +
+      "</div>";
+    box.querySelector("[data-empty-create]")?.addEventListener("click", () => go("#/create"));
     return;
   }
   vms.forEach((v) => {
@@ -350,7 +362,18 @@ export function paintTable(): void {
     "<th>" +
     t("col_display") +
     "</th><th></th></tr>" +
-    (rows || '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:26px">' + t("none_vm") + "</td></tr>") +
+    (rows ||
+      '<tr><td colspan="7"><div class="tempty">' +
+        emptyInner(
+          "monitor",
+          t("none_vm"),
+          t("none_vm_d"),
+          '<button class="btn btn-default btn-sm needs-admin" data-empty-create">' +
+            ic("plus") +
+            t("create") +
+            "</button>"
+        ) +
+        "</div></td></tr>") +
     "</table>";
   box.appendChild(card);
   box.querySelectorAll("[data-sort]").forEach((h) => {
@@ -374,6 +397,7 @@ export function paintTable(): void {
 }
 
 function bindCards(box: HTMLElement): void {
+  box.querySelector("[data-empty-create]")?.addEventListener("click", () => go("#/create"));
   box.querySelectorAll("[data-sel]").forEach((c) => {
     c.addEventListener("change", () => {
       const key = c.getAttribute("data-sel") || "";

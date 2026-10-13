@@ -134,6 +134,7 @@ export const fr: Dict = {
   nav_roadmap: "Roadmap",
   nav_settings: "Settings",
   none_vm: "No machines.",
+  none_vm_d: "No machines yet - create one to get started.",
   pal_action: "action",
   pal_nothing: "No match.",
   pal_ph: "Machine, action…",

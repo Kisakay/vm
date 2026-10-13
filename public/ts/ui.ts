@@ -114,6 +114,19 @@ export function statCard(icon: string, val: string, lbl: string, up: boolean): s
   );
 }
 
+/** Elegant empty state: medallion + title + help + optional CTA (no wrapper). */
+export function emptyInner(icon: string, title: string, sub = "", cta = ""): string {
+  return (
+    '<div class="empty-ic">' +
+    ic(icon) +
+    "</div><b>" +
+    esc(title) +
+    "</b>" +
+    (sub ? "<p>" + esc(sub) + "</p>" : "") +
+    (cta || "")
+  );
+}
+
 export function kv(k: string, v: string): string {
   return '<div class="kv"><span>' + k + "</span><b>" + v + "</b></div>";
 }
