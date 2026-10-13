@@ -392,6 +392,7 @@ export const en: Dict = {
   w_owner_none: "— nobody (admin) —",
   w_owner_none_sub: "Stays admin-managed, visible to no account",
   w_owner_search: "Search accounts…",
+  w_owner_pick: "Choose an account…",
   w_owner_nousers: "No user accounts yet.",
   w_owner_create: "Create an account",
   w_owner_hint: "The VM will be visible to this account right after creation.",

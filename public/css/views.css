@@ -64,7 +64,8 @@ table.tbl tr:hover td{background:var(--hover)}
 .owner-opt:hover{border-color:var(--mut)}
 .owner-opt.on{border-color:var(--accent);background:var(--hover)}
 .owner-opt:focus-visible{outline:2px solid var(--mut);outline-offset:1px}
-.owner-av{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:14px;color:#fff;background:var(--av,#6366f1)}
+.owner-av{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:14px;color:#fff;background:var(--av,#6366f1);overflow:hidden}
+.owner-av img{width:100%;height:100%;object-fit:cover;display:block}
 .owner-meta{flex:1;min-width:0;display:grid}
 .owner-meta b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .owner-meta small{color:var(--faint);font-size:11.5px}

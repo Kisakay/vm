@@ -1,6 +1,6 @@
 {
   "name": "vm",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "description": "libvirt VM manager, Bun backend + modular TypeScript frontend, 100% local",
   "type": "module",
   "scripts": {

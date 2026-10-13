@@ -187,6 +187,7 @@ export function paintCards(): void {
   paintPending(box);
   const vms = filteredVMs();
   if (!vms.length && !filteredPending().length) {
+    box.className = "";
     box.innerHTML =
       '<div class="card empty">' +
       emptyInner(

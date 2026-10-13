@@ -18,7 +18,7 @@ export interface WizardState {
   isos: IsoFile[];
   pools: PoolInfo[];
   pool: string;
-  users: Array<{ id: string; email: string }>;
+  users: Array<{ id: string; email: string; first_name?: string; last_name?: string; avatar?: string }>;
   owner: string;
   quota: string;
   method: string;
@@ -79,7 +79,7 @@ export function vCreate(): void {
       if (!wz) return;
       saveStep1Form();
       saveSoftwareForm();
-      const users = ((j as { users: Array<{ id: string; email: string }> }).users || []).filter((u) => u && u.id && u.email);
+      const users = ((j as { users: Array<{ id: string; email: string; first_name?: string; last_name?: string; avatar?: string }> }).users || []).filter((u) => u && u.id && u.email);
       wz.users = users;
       if (wz.owner && !users.some((u) => u.id === wz.owner)) wz.owner = "";
       paintWizard();
@@ -138,18 +138,12 @@ function paintWizard(): void {
           t("w_assign") +
           "</label>" +
           (WZ.assign
-            ? (WZ.users.length > 5
-              ? '<div class="owner-search" style="margin-bottom:8px">' +
-                ic("search") +
-                '<input id="w-owner-q" class="inp" placeholder="' +
-                t("w_owner_search") +
-                '" autocomplete="off"></div>'
-              : "") +
-              '<div class="owner-list" id="w-owner-list" role="radiogroup" aria-label="' +
-              t("w_owner") +
-              '">' +
-              WZ.users.map((u) => ownerOpt(u.id, u.email, u.email, WZ?.owner === u.id)).join("") +
-              "</div>" +
+            ? dropMenuHTML(
+              "w-owner-menu",
+              ownerBtnLabel(),
+              WZ.users.map((u) => ownerMenuOpt(u, WZ?.owner === u.id)).join(""),
+              t("w_owner_search")
+            ) +
               '<div class="owner-quota' +
               (WZ.owner ? "" : " off") +
               '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
@@ -470,27 +464,20 @@ function paintWizard(): void {
       }
       paintWizard();
     });
-    document.querySelectorAll("#w-owner-list .owner-opt").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (!WZ) return;
-        WZ.owner = b.getAttribute("data-oid") || "";
-        document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
-          const on = o.getAttribute("data-oid") === WZ?.owner;
-          o.classList.toggle("on", !!on);
-          o.setAttribute("aria-checked", on ? "true" : "false");
-        });
-        const qr = document.getElementById("w-quota-row");
-        const qi = document.getElementById("w-quota") as HTMLInputElement | null;
-        if (qr) qr.classList.toggle("off", !WZ.owner);
-        if (qi) qi.disabled = !WZ.owner;
+    bindDropMenu("w-owner-menu", (v) => {
+      if (!WZ) return;
+      WZ.owner = v;
+      const lbl = document.querySelector('#w-owner-menu [data-droplabel]') as HTMLElement | null;
+      if (lbl) lbl.innerHTML = ownerBtnLabel();
+      document.querySelectorAll("#w-owner-menu .owner-opt").forEach((o) => {
+        const on = o.getAttribute("data-dropval") === v;
+        o.classList.toggle("on", !!on);
+        o.setAttribute("aria-selected", on ? "true" : "false");
       });
-    });
-    document.getElementById("w-owner-q")?.addEventListener("input", (e) => {
-      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
-      document.querySelectorAll("#w-owner-list .owner-opt").forEach((o) => {
-        const txt = (o.textContent || "").toLowerCase();
-        (o as HTMLElement).style.display = !q || txt.includes(q) ? "" : "none";
-      });
+      const qr = document.getElementById("w-quota-row");
+      const qi = document.getElementById("w-quota") as HTMLInputElement | null;
+      if (qr) qr.classList.toggle("off", !WZ.owner);
+      if (qi) qi.disabled = !WZ.owner;
     });
     document.getElementById("w-quota")?.addEventListener("input", (e) => {
       if (WZ) WZ.quota = (e.target as HTMLInputElement).value;
@@ -831,29 +818,50 @@ function avatarColor(email: string): string {
   return "hsl(" + (h % 360) + " 55% 45%)";
 }
 
-/** One option of the account selector (accessible custom radio). */
-function ownerOpt(id: string, label: string, sub: string, on: boolean): string {  const initial = (label.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+/** Account avatar badge: photo if set, initial otherwise. */
+function ownerFace(u: { id: string; email: string; avatar?: string }): string {
+  if (u.avatar) {
+    return '<span class="owner-av"><img src="/api/avatar/' + esc(u.id) + '" alt="" loading="lazy"></span>';
+  }
+  const label = u.email || "?";
+  const initial = (label.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+  return '<span class="owner-av" style="--av:' + avatarColor(label) + '">' + esc(initial) + "</span>";
+}
+
+/** Display name of an account (profile, fallback = email). */
+function ownerName(u: { email: string; first_name?: string; last_name?: string }): string {
+  const full = ((u.first_name ?? "") + " " + (u.last_name ?? "")).trim();
+  return full || u.email;
+}
+
+/** Label of the selector button (chosen account or placeholder). */
+function ownerBtnLabel(): string {
+  const u = WZ?.users.find((x) => x.id === WZ?.owner);
+  if (!u) {
+    return '<span class="owner-meta"><b style="color:var(--faint)">' + esc(t("w_owner_pick")) + "</b></span>";
+  }
+  return ownerFace(u) + '<span class="owner-meta"><b>' + esc(ownerName(u)) + "</b><small>" + esc(u.email) + "</small></span>";
+}
+
+/** One option of the account selector (accessible custom dropdown). */
+function ownerMenuOpt(u: { id: string; email: string; first_name?: string; last_name?: string; avatar?: string }, on: boolean): string {
   return (
-    '<button type="button" role="radio" aria-checked="' +
+    '<div role="option" aria-selected="' +
     (on ? "true" : "false") +
     '" class="owner-opt' +
     (on ? " on" : "") +
-    '" data-oid="' +
-    esc(id) +
-    '">' +
-    '<span class="owner-av" style="--av:' +
-    avatarColor(label || "admin") +
-    '">' +
-    esc(initial) +
-    "</span>" +
+    '" data-dropval="' +
+    esc(u.id) +
+    '" tabindex="-1">' +
+    ownerFace(u) +
     '<span class="owner-meta"><b>' +
-    esc(label) +
+    esc(ownerName(u)) +
     "</b><small>" +
-    esc(sub) +
+    esc(u.email) +
     "</small></span>" +
     '<span class="owner-check">' +
     ic("check") +
-    "</span></button>"
+    "</span></div>"
   );
 }
 

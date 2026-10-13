@@ -37,6 +37,7 @@ input[type=checkbox].chk{width:16px;height:16px;accent-color:var(--accent);curso
 .card-danger{border-color:color-mix(in srgb, #f87171 45%, transparent)}
 /* Empty state: centered medallion + title + help + CTA (grid + table). */
 .card.empty,.tempty{padding:44px 24px;text-align:center;display:grid;gap:6px;justify-items:center;align-content:center}
+.card.empty{min-height:280px}
 .tempty{padding:34px 16px}
 .empty-ic{width:58px;height:58px;border-radius:19px;display:grid;place-items:center;background:var(--hover2);
   border:1px solid var(--border-soft);color:var(--faint);margin-bottom:8px}
