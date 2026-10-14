@@ -97,6 +97,7 @@ export async function handleApi(req: Request, url: URL, p: string): Promise<Resp
         if (p === "/api/vms/define") return bad("admin required", 403);
         if (p === "/api/pools") return bad("admin required", 403);
         if (p === "/api/isos" || p.startsWith("/api/isos/")) return bad("admin required", 403);
+        if (p === "/api/cloud-images" || p.startsWith("/api/cloud-images/")) return bad("admin required", 403);
         if (p === "/api/networks" || p.startsWith("/api/networks/")) return bad("admin required", 403);
         if (p === "/api/host/stats") return bad("admin required", 403);
       }

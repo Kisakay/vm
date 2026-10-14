@@ -14,7 +14,7 @@ import { verifyCloudImage } from "../cloud.js";
 import { dirname } from "node:path";
 
 export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
-  const { req, url, p, hv, T } = ctx;
+  const { req, url, p, role, hv, T } = ctx;
 
         if (p === "/api/isos" && req.method === "GET") {
           if (curHV().remote) {
@@ -58,6 +58,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
         }
 
         if (p === "/api/isos/fetch" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
           const b = (await req.json().catch(() => ({}))) as any;
           const targetUrl = String(b.url ?? "").trim();
           let fname: string;
@@ -95,6 +96,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
         }
 
         if (p === "/api/cloud-images" && req.method === "GET") {
+          if (role !== "admin") return bad("admin required", 403);
           const hv = curHV();
           const rp = await resolvePool(url.searchParams.get("pool") ?? undefined);
           const poolName = rp.ok ? (rp.pool as string) : hv.pool;
@@ -111,6 +113,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
         }
 
         if (p === "/api/cloud-images/fetch" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
           const hv = curHV();
           const b = (await req.json().catch(() => ({}))) as any;
           const img = CLOUD_IMAGES[String(b.distro ?? "").trim()];
@@ -172,6 +175,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
         }
 
         if (p === "/api/isos/upload" && req.method === "POST") {
+          if (role !== "admin") return bad("admin required", 403);
           // Raw upload (octet-stream + X-Filename header): streamed without buffering,
           // large ISOs never pass through RAM. Via reverse proxy, body
           // limit is proxy-side; direct (SSH tunnel) has no limit.
