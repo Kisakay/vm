@@ -5,7 +5,7 @@ import { applyOwner, checkOwner, createPendingVm, ensureNoVncPasswd, parseDiskTo
 import { randomBytes, randomUUID } from "node:crypto";
 import { consoleTokens, liveTickets, serialTickets, statTickets } from "../ws.js";
 import { ACTIONS, BACKUP_DIR, CONSOLE_TOKEN_TTL_MS, CONSOLE_URL_BASE, HOST, IMAGE_DIR, ISO_DIR, MIGRATE_DEST, NAME_RE, NOVNC_DIR, PORT, VNC_LISTEN } from "../config.js";
-import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudUserData, checkVmDescription, extractXmlName, parseDommemstat, parseDomstats, parseExpiryDate, parseGraphics, parseSnapshotList, stripGraphicsPasswd } from "../../lib.js";
+import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudNetworkConfig, buildCloudUserData, checkVmDescription, extractXmlName, parseDommemstat, parseDomstats, parseExpiryDate, parseGraphics, parseSnapshotList, stripGraphicsPasswd } from "../../lib.js";
 import { udb, vmDisp, vmIdOf } from "../store.js";
 import { deletePending, deleteVmName, getPending, getPendingByDisplay, getUserById, listPending, resolveVmId, setVmMeta, setVmName, setVmPool, setVmQuota, unassignVm, vmOwner, vmPool, vmQuota } from "../../users.js";
 import { effectiveUri, remoteHost, remoteWritableIsoDir, run, sshRun, virshCmd } from "../exec.js";
@@ -165,7 +165,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
                 try { if (udb()) deleteVmName(vmId); } catch {}
                 return bad("invalid user-data: " + (e?.message ?? e), 400);
               }
-              const seed = await buildAndUploadSeed(curHV(), vmId, userData, metaData);
+              const seed = await buildAndUploadSeed(curHV(), vmId, userData, metaData, buildCloudNetworkConfig());
               if (!seed.ok || !seed.seedPath) {
                 await run(virshCmd(["vol-delete", volName, "--pool", poolName]));
                 try { if (udb()) deleteVmName(vmId); } catch {}
@@ -247,7 +247,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
                 try { if (udb()) deleteVmName(vmId); } catch {}
                 return { code: -1, out: "", err: "invalid user-data: " + (e?.message ?? e) };
               }
-              const seed = await buildAndUploadSeed(curHV(), vmId, userData, metaData);
+              const seed = await buildAndUploadSeed(curHV(), vmId, userData, metaData, buildCloudNetworkConfig());
               if (!seed.ok || !seed.seedPath) {
                 await run(["rm", "-f", diskPath]);
                 try { if (udb()) deleteVmName(vmId); } catch {}

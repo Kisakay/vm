@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
 import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "./smtp";
 
 let fails = 0;
@@ -230,6 +230,8 @@ const udPw = buildCloudUserData({ hostname: "web-prod", username: "soren", sshKe
 eq(udPw.includes('passwd: "$2b$10$'), true, "user-data password hash kept as is");
 eq(udPw.includes('passwd: "!"'), false, "no lock when hash provided");
 eq(udPw.includes("lock_passwd: false"), true, "user-data unlocked with password (otherwise no TTY)");
+const ncfg = buildCloudNetworkConfig();
+eq(ncfg.includes("version: 2") && ncfg.includes("dhcp4: true") && ncfg.includes('name: "en*"') && ncfg.includes("optional: true"), true, "network-config NoCloud (DHCP, non-blocking)");
 eq(ud.includes("99-panel-serial.cfg"), true, "user-data serial grub");
 eq(ud.includes("console=ttyS0,115200"), true, "user-data kernel on serial");
 eq(ud.includes("[update-grub]"), true, "user-data update-grub");

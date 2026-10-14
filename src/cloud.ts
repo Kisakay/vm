@@ -122,15 +122,16 @@ export async function putFileRemote(hv: HV, remotePath: string, data: Uint8Array
   return { ok: true };
 }
 
-/** Builds the NoCloud seed (user-data/meta-data) and drops it on the hypervisor side.
+/** Builds the NoCloud seed (user-data/meta-data/network-config) and drops it on the hypervisor side.
   * The seed STAYS attached to the VM (persistent cdrom, ~360 KB): deleting it
   * would break boot (QEMU requires the backing file). Returns its hv path. */
-export async function buildAndUploadSeed(hv: HV, vmId: string, userData: string, metaData: string): Promise<{ ok: boolean; seedPath?: string; error?: string }> {
+export async function buildAndUploadSeed(hv: HV, vmId: string, userData: string, metaData: string, networkConfig: string): Promise<{ ok: boolean; seedPath?: string; error?: string }> {
   const work = tmpdir() + "/vm-seed-" + randomBytes(6).toString("hex");
   try {
     mkdirSync(work, { recursive: true });
     writeFileSync(work + "/user-data", userData);
     writeFileSync(work + "/meta-data", metaData);
+    writeFileSync(work + "/network-config", networkConfig);
     const localIso = work + "/seed.iso";
     const mk = await makeSeedIso(work, localIso);
     if (!mk.ok) return { ok: false, error: mk.error };
@@ -162,7 +163,7 @@ export async function buildAndUploadSeed(hv: HV, vmId: string, userData: string,
 export async function makeSeedIso(workDir: string, outIso: string): Promise<{ ok: boolean; error?: string }> {
   let lastErr = "no ISO tool available (mkisofs/genisoimage/xorrisofs)";
   for (const maker of [["mkisofs"], ["genisoimage"], ["xorrisofs", "-as", "mkisofs"]]) {
-    const r = await run([...maker, "-o", outIso, "-volid", "cidata", "-joliet", "-rock", "-graft-points", "user-data=" + workDir + "/user-data", "meta-data=" + workDir + "/meta-data"]);
+    const r = await run([...maker, "-o", outIso, "-volid", "cidata", "-joliet", "-rock", "-graft-points", "user-data=" + workDir + "/user-data", "meta-data=" + workDir + "/meta-data", "network-config=" + workDir + "/network-config"]);
     if (r.code === 0 && existsSync(outIso)) return { ok: true };
     lastErr = r.err || ("exit " + r.code);
   }

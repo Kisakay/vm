@@ -600,6 +600,23 @@ export function buildCloudMetaData(uuid: string, hostname: string): string {
   return "instance-id: " + yamlScalar(uuid) + "\nlocal-hostname: " + yamlScalar(hostname) + "\n";
 }
 
+/** NoCloud network-config: IPv4 DHCP on the NIC (predictable names en*),
+ *  without blocking boot. Without this file, Debian/Ubuntu images
+ *  configure NO interface (no implicit DHCP). */
+export function buildCloudNetworkConfig(): string {
+  return (
+    "# Guest network (NoCloud)\n" +
+    "version: 2\n" +
+    "ethernets:\n" +
+    "  main:\n" +
+    "    match:\n" +
+    '      name: "en*"\n' +
+    "    dhcp4: true\n" +
+    "    dhcp6: false\n" +
+    "    optional: true\n"
+  );
+}
+
 /** Path of a pool's directory from `virsh pool-dumpxml` (dir/fs pools). Null if not found. */
 export function parseHvPoolPath(xml: string): string | null {
   const m = xml.match(/<target>\s*<path>([^<]+)<\/path>/);
