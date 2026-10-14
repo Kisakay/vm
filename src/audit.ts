@@ -1,4 +1,4 @@
-// audit.ts - Journal d'audit + webhooks.
+// audit.ts - Audit log + webhooks.
 import { AUDIT_FILE, WEBHOOK_URL } from "./config.js";
 import { clientIp } from "./ratelimit.js";
 import { appendFileSync, existsSync, statSync, renameSync } from "node:fs";
@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, statSync, renameSync } from "node:fs";
 export function audit(action: string, target: string, detail: string, req?: Request): void {
   if (!AUDIT_FILE) return;
   try {
-    // Simple rotation: beyond 5 MB, the old log becomes .old (one generation).
+    // Simple rotation: beyond 5 MB, the old log becomes .old (single generation).
     try {
       if (existsSync(AUDIT_FILE) && statSync(AUDIT_FILE).size > 5 * 1024 * 1024) {
         renameSync(AUDIT_FILE, AUDIT_FILE + ".old");
@@ -21,7 +21,7 @@ export function audit(action: string, target: string, detail: string, req?: Requ
   }
 }
 
-// Same journal for the SSH proxy (no HTTP Request: IP passed in clear).
+// Same log for the SSH proxy (no HTTP Request: plain IP passed).
 export function auditIp(action: string, target: string, detail: string, ip?: string): void {
   if (!AUDIT_FILE) return;
   try {
@@ -49,4 +49,4 @@ export function notify(event: string, data: Record<string, unknown>): void {
   }).catch(() => {});
 }
 
-// ---------- jobs longs (backups, migrations) ----------
+// ---------- long jobs (backups, migrations) ----------

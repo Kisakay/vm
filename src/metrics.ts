@@ -1,4 +1,4 @@
-// metrics.ts: Metrics persistence.
+// metrics.ts - Metrics persistence.
 import { STATS_DB, STATS_INTERVAL_MS, STATS_RETENTION_DAYS } from "./config.js";
 import { HVS, curHV } from "./hv.js";
 import type { HV } from "./types.js";
@@ -22,8 +22,8 @@ export function metricsDb(): Database | null {
     } catch {
       /* column already there */
     }
-    // Verifies instead of assuming: a non-conforming schema would make
-    // every INSERT silent (swallowed by the catch in recordMetrics).
+    // Verify instead of assuming: a non-conforming schema would
+    // silently swallow every INSERT (eaten by the recordMetrics catch).
     const cols = mdb.query("PRAGMA table_info(samples)").all() as Array<{ name: string }>;
     for (const c of ["t", "vm", "cpu", "mem", "rx", "tx", "rd", "wr", "vcpus", "hv"]) {
       if (!cols.some((x) => x.name === c)) throw new Error(`incomplete schema (column ${c} missing)`);
@@ -64,7 +64,7 @@ export async function recordMetrics(hv: HV = curHV()): Promise<void> {
           rwr = Math.max(0, (wr - p.wr) / dt / 1024);
         }
         prevCounters.set(key, { t: now, cpu: s.cpuTimeNs, rx, tx, rd, wr });
-        // Explicit columns: a drifted schema must never shift values silently.
+        // Explicit columns: a drifted schema must never silently shift values.
         try {
           db.run("INSERT INTO samples (t,vm,cpu,mem,rx,tx,rd,wr,vcpus,hv) VALUES (?,?,?,?,?,?,?,?,?,?)", [now, name, cpu, Math.round(s.memCurrentKib / 1024), rrx, rtx, rrd, rwr, s.vcpus, hv.name]);
         } catch (e: any) {
@@ -91,5 +91,5 @@ if (STATS_DB && STATS_INTERVAL_MS > 0) {
 }
 
 // ---------- scheduling (simple HH:MM + days format, no cron) ----------
-// Nested format {hv: {vm: [...]}}; old flat files {vm: [...]}
-// are migrated under the default hv (never overwritten without a prior read).
+// Nested format {hv: {vm: [...]}}; legacy flat files {vm: [...]}
+// are migrated under the default hv (never overwritten without prior read).

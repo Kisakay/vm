@@ -1,4 +1,4 @@
-// apikey.ts: API keys + front-end TOTP.
+// apikey.ts - Frontend API keys + TOTP.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { API_KEYS_FILE, TOTP_FILE } from "./config.js";

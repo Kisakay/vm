@@ -1,4 +1,4 @@
-// onboarding.ts: First start.
+// onboarding.ts - First boot.
 import { bad } from "./respond.js";
 import { clientIp, onboardLimited, onboardNoteFail, setupTokens, validSetupToken } from "./ratelimit.js";
 import { udb } from "./store.js";
@@ -21,7 +21,7 @@ export function needAdmin(): boolean {
   }
 }
 
-/** Onboarding required? (never done AND no admin in the database). */
+/** Onboarding required? (never done AND no admin in DB). */
 export function onboardingNeeded(): boolean {
   try {
     if (!udb()) return false;
@@ -101,13 +101,13 @@ export async function onboardingRoute(p: string, req: Request): Promise<Response
       return bad(v, 400);
     }
     const hv: HV = { id: "legacy", name: v.name, uri: v.uri, ssh: v.ssh, pool: v.pool, remote: v.uri !== "" };
-    // Probe BEFORE writing: never overwrite legacy with a dead one
-    // (panel totally broken otherwise, incident 2026-10-10).
-    // virsh AND ssh required (ssh is used for ISO listing, backups...); local:
+    // Probe BEFORE writing: never overwrite legacy with a dead endpoint
+    // (otherwise the panel is fully broken - 2026-10-10 incident).
+    // Both virsh AND ssh required (ssh is used for ISO listing, backups…); local:
     // sshOk is true by construction when no ssh is configured.
     const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
     if (!t.virshOk || !t.sshOk) {
-      // No rate-limit here: a network failure is not an auth attempt.
+      // No rate limit here: a network failure is not an auth attempt.
       audit("onboard-hv-fail", v.name, t.error || "unreachable", req);
       return bad("hypervisor unreachable: " + (t.error || "check URI/SSH"), 502);
     }
@@ -123,7 +123,7 @@ export async function onboardingRoute(p: string, req: Request): Promise<Response
     } catch (e: any) {
       return bad("save failed: " + (e?.message ?? e), 500);
     }
-    // Active iff reachable AND trusted (local = nothing to verify; remote =
+    // Active iff reachable AND trusted (local = nothing to check; remote =
     // known_hosts, otherwise activation via the Nodes page after onboarding).
     setHypervisorActive("legacy", !hv.remote || t.trusted);
     reloadHVs();

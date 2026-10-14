@@ -1,4 +1,4 @@
-// host.ts: Counters + host stats.
+// host.ts - Counters + host stats.
 import type { HV } from "./types.js";
 import { curHV } from "./hv.js";
 import { run, virshCmd, sshRun } from "./exec.js";
@@ -32,7 +32,7 @@ export async function readUptime(hv: HV = curHV()): Promise<{ sec: number; kerne
   return { sec, kernel: kr.code === 0 ? kr.out.split("\n")[0].trim() : "" };
 }
 
-// ---------- qcow2 backups (VM must be powered off) ----------
+// ---------- qcow2 backups (powered-off VM required) ----------
 /** Host stats (same content as GET /api/host/stats): HTTP and live channel. */
 export async function getHostStats(): Promise<{
   info: Record<string, string>; mem: Record<string, number>; cpuPct: number;

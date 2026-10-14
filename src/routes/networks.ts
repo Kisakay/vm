@@ -1,4 +1,4 @@
-// networks.ts - Routes /api/networks (+ pools).
+// networks.ts - /api/networks routes (+ pools).
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { pool, run, virshCmd } from "../exec.js";
@@ -41,7 +41,7 @@ export async function handleNetworkRoutes(ctx: RouteCtx): Promise<Response | nul
           if (!sm || sm.slice(1, 5).some((o) => Number(o) > 255) || Number(sm[5]) > 30 || Number(sm[5]) < 8) {
             return bad("invalid subnet (e.g. 192.168.100.0/24)", 400);
           }
-          // Mask + DHCP range computed from the prefix (not only /24).
+          // Netmask + DHCP range computed from the prefix (not just /24).
           const bits = Number(sm[5]);
           const maskNum = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
           const mask = [(maskNum >>> 24) & 255, (maskNum >>> 16) & 255, (maskNum >>> 8) & 255, maskNum & 255].join(".");

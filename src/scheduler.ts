@@ -1,4 +1,4 @@
-// scheduler.ts: Scheduling + expirations.
+// scheduler.ts - Scheduling + expirations.
 import { SCHEDULE_FILE } from "./config.js";
 import { hvByName, defaultHv } from "./hv.js";
 import { udb, vmDisp } from "./store.js";
@@ -53,7 +53,7 @@ setInterval(() => {
             return;
           }
           if (e.action === "backup") {
-            // qcow2 backup = VM must be powered off; if it is running, runBackup
+            // qcow2 backup = powered-off VM required; if running, runBackup
             // records it as an explicit failure (snapshots are the live path).
             const id = newJob(`scheduled backup ${hv.name}/${dvm}`);
             audit("schedule", hv.name + "/" + dvm, `scheduled backup started (job ${id})`);
@@ -67,7 +67,7 @@ setInterval(() => {
       }
       }
     }
-    // Expiration (dates, not times): expired pendings cancelled, expired
+    // Expiry (dates, not times): expired pendings cancelled, expired
     // VMs powered off (once a day, best-effort).
     void (async () => {
     try {

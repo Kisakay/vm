@@ -53,7 +53,7 @@ eq(
 );
 eq(deriveBg("#080d16")?.["--card"] !== "#080d16", true, "card distinct from the background");
 
-// Conversions HSV (popover custom).
+// HSV conversions (custom popover).
 eq(hexToHsv("#ff0000"), { h: 0, s: 100, v: 100 }, "red");
 eq(hexToHsv("#ffffff"), { h: 0, s: 0, v: 100 }, "white");
 eq(hexToHsv("#000000"), { h: 0, s: 0, v: 0 }, "black");

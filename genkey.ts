@@ -1,7 +1,7 @@
-// Generates an API key `vm_<64 hex>` (256 bits) and stores it with chmod 600.
+// Generate a `vm_<64 hex>` API key (256 bits) and store it with chmod 600.
 // Usage: bun run genkey [--print] [--force]
-//   --print: only displays, writes nothing
-//   --force: overwrites the existing file
+//   --print: print only, write nothing
+//   --force: overwrite the existing file
 import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync, chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";

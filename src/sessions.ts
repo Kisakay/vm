@@ -1,4 +1,4 @@
-// sessions.ts: Persisted sessions + authorization.
+// sessions.ts - Persisted sessions + authorization.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { getUserById } from "../users.js";
 import type { ClientInfo } from "../lib.js";
@@ -21,8 +21,8 @@ export function roleOf(bearer: string | null): Role | null {
       sessDelRaw(bearer);
       return null;
     }
-    // Fresh role from the database (immediate demotion/deactivation,
-    // even without explicit revocation). Fallback: stored role if database is down.
+    // Fresh role from the DB (immediate demotion/deactivation,
+    // even without explicit revocation). Fallback: stored role if DB is down.
     if (s.userId && udb()) {
       const u = getUserById(s.userId);
       if (!u || !u.active) {
@@ -36,20 +36,20 @@ export function roleOf(bearer: string | null): Role | null {
   return null;
 }
 
-// 12 h sessions: TOTP is only required at login, not on every request
-// (unpollable otherwise). Revoked at logout, purged when expired.
-// "user" sessions carry userId + email (mail+password accounts).
-// sqlite persistence (user_sessions): a server restart no longer logs users out.
-// The Map is indexed by sha256 FINGERPRINT of the token (the raw one lives only in
-// memory and on the client): hydration at boot recovers exactly the
-// same keys, so pre-restart bearers stay valid.
+// 12h sessions: TOTP is only required at login, not on each request
+// (unpractical otherwise). Revoked on logout, purged when expired.
+// "user" sessions carry userId + email (email+password accounts).
+// sqlite persistence (user_sessions): a server restart no longer logs out.
+// The Map is indexed by the token's sha256 FINGERPRINT (the raw token only lives
+// in memory and client-side): boot-time hydration finds exactly the same
+// keys, so pre-restart bearers stay valid.
 export const SESSION_TTL_MS = 12 * 3600 * 1000;
 export const sessions = new Map<string, { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string; client: ClientInfo; label?: string }>();
 
 export const sessHash = (tok: string): string => createHash("sha256").update(tok).digest("hex");
 export const cur2hash = (bearer: string | null): string | null => (bearer ? sessHash(bearer) : null);
 
-/** Session write: memory + sqlite (best-effort). Without userId or without database: memory only. */
+/** Session write: memory + sqlite (best-effort). Without userId or DB: memory only. */
 export function sessSetRaw(tok: string, rec: { role: Role; userId?: string; email?: string; expires: number; createdAt: number; ip: string; client: ClientInfo; label?: string }): void {
   const h = sessHash(tok);
   sessions.set(h, rec);
@@ -83,7 +83,7 @@ export function sessDelRaw(bearer: string | null): boolean {
   return sessDelHash(sessHash(bearer));
 }
 
-/** Reloads memory from sqlite at boot (purges expired ones). */
+/** Reload memory from sqlite at boot (purge expired ones). */
 export function hydrateSessions(): void {
   if (!udb()) return;
   try {
@@ -111,7 +111,7 @@ export function hydrateSessions(): void {
   }
 }
 
-/** Revokes an account's sessions (returns the count). Role change/reset/deletion. */
+/** Revoke an account's sessions (returns the count). Role change/reset/deletion. */
 export function revokeUserSessions(userId: string, exceptToken?: string | null): number {
   const exceptHash = exceptToken ? sessHash(exceptToken) : null;
   let n = 0;
@@ -135,7 +135,7 @@ export function sessionOf(bearer: string | null): { role: Role; userId?: string;
   return s;
 }
 
-// Accounts database: opened lazily, best-effort (if down, accounts disabled,
+// Accounts DB: opened lazily, best-effort (if down, accounts disabled,
 export function isAuthorized(req: Request): boolean {
   const ip = clientIp(req);
   const now = Date.now();

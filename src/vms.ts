@@ -1,4 +1,4 @@
-// vms.ts: VMs domain (inventory, creation, pending).
+// vms.ts - VM domain (inventory, creation, pending).
 import { bad } from "./respond.js";
 import type { HV } from "./types.js";
 import { curHV } from "./hv.js";
@@ -46,7 +46,7 @@ export async function ensureNoVncPasswd(name: string, xml: string, req?: Request
   return { xml: fresh.out, g };
 }
 
-// P3: the admin creates VMs for users -> optional owner (email or id) + backup quota
+// P3: admin creates VMs for users -> optional owner (email or id) + backup quota
 // at creation. checkOwner validates (error -> Response), applyOwner assigns.
 export function checkOwner(
   b: any,
@@ -86,7 +86,7 @@ export function applyOwner(
 }
 
 /** Creates a "pending setup" reservation (POST /api/vms {pending:true}):
- *  identity + hardware + owner, WITHOUT a libvirt domain. The software will be
+ *  identity + hardware + owner, WITHOUT a libvirt domain. The software is
  *  configured later (by the owner via /pending/:id/setup). */
 export async function createPendingVm(b: any, req: Request, hv: HV, T: string): Promise<Response> {
   if (!udb()) return bad("accounts disabled", 503);
@@ -107,7 +107,7 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
   }
   const memMiB = parseMemToMiB(String(b?.memory ?? "4G"));
   const diskStr = parseDiskToG(String(b?.diskSize ?? "40G"));
-  // parseDiskToG normalizes to a string ("20G"/"512M"): the pending stores numeric.
+  // parseDiskToG normalizes to a string ("20G"/"512M"): pending stores a number.
   const diskGB = (() => {
     const m = /^([\d.]+)([GMK])$/.exec(diskStr);
     if (!m) return 40;
@@ -152,7 +152,7 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
   }
   audit("pending", T + display, `reserved for ${own.user.email} (${vcpus}c/${memMiB}M/${diskGB}G)`, req);
   notify("vm.pending", { hv: hv.name, vm: display, owner: own.user.email });
-  // Closed loop on the user side: best-effort mail with a direct link to the setup.
+  // Closed loop on the user side: best-effort mail with a direct setup link.
   let mailed = false;
   const cfg = smtpConfigFromEnv();
   if (cfg) {
@@ -212,7 +212,7 @@ export async function listVMs() {
       run(virshCmd(["dumpxml", libName])),
     ]);
     const d = parseDominfo(info.out);
-    // name = display (base, fallback = uuid), uuid = stable libvirt name.
+    // name = display (database, fallback = uuid), uuid = stable libvirt name.
     const name = vmDisp(libName);
     return {
       name,
@@ -230,7 +230,7 @@ export async function listVMs() {
   });
 }
 
-/** VMs + pendings inventory (same filtering as GET /api/vms): HTTP and live channel. */
+/** VM inventory + pendings (same filtering as GET /api/vms): HTTP and live channel. */
 export async function vmsPayload(role: Role, userId?: string): Promise<{ vms: unknown[]; pending?: unknown[] }> {
   const all = await listVMs();
   const withMeta = (v: (typeof all)[number]) => {
@@ -251,7 +251,7 @@ export async function vmsPayload(role: Role, userId?: string): Promise<{ vms: un
       pending: pendAll.filter((pd) => pd.owner === userId),
     };
   }
-  // P4: the admin sees owner + quota per VM (best-effort).
+  // P4: admin sees owner + quota per VM (best-effort).
   if (udb()) {
     const cache = new Map<string, string>();
     return {

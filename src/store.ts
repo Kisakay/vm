@@ -1,4 +1,4 @@
-// store.ts: Database access + VM identities.
+// store.ts - DB access + VM identities.
 import { openUsersDb, resolveVmId, getVmDisplay } from "../users.js";
 import { USERS_DB } from "./config.js";
 import type { Database } from "bun:sqlite";
@@ -16,9 +16,9 @@ export function udb(): Database | null {
   }
 }
 
-// VM identities: the API/panel/SSH speak display, libvirt speaks uuid.
-// vmIdOf resolves (uuid or display → uuid, fallback = entry as is if database
-// unavailable); vmDisp does the opposite for display (fallback = uuid).
+// VM identities: the API/panel/SSH speak display names, libvirt speaks uuid.
+// vmIdOf resolves (uuid or display → uuid, fallback = input as-is when DB
+// unavailable); vmDisp does the reverse for display (fallback = uuid).
 export function vmIdOf(input: string): string {
   try {
     if (udb()) return resolveVmId(input) ?? input;

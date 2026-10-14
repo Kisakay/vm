@@ -1,4 +1,4 @@
-/** Auto-refresh timers (injected callbacks → no dependency). */
+/** Auto-refresh timers (injected callbacks → no dependencies). */
 
 let listTimer: number | null = null;
 let hostTimer: number | null = null;

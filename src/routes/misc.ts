@@ -1,4 +1,4 @@
-// misc.ts - Routes audit, tests, jobs.
+// misc.ts - Audit, tests, jobs routes.
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { AUDIT_FILE } from "../config.js";
@@ -19,7 +19,7 @@ export async function handleMiscRoutes(ctx: RouteCtx): Promise<Response | null> 
           return Response.json({ ok: true, entries });
         }
 
-        // Health of the 24/7 tests (vm-tests timer): last run + detail per suite.
+        // Round-the-clock test health (vm-tests timer): last run + per-suite detail.
         if (p === "/api/tests/status" && req.method === "GET") {
           if (role !== "admin") return bad("admin required", 403);
           const f = process.env.TEST_STATUS_FILE ?? "/var/lib/vm-manager/test-status.json";

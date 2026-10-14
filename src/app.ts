@@ -1,4 +1,4 @@
-// app.ts: API gate, dispatcher, HTTP/WS server, boot.
+// app.ts - API gateway, dispatcher, HTTP/WS server, boot.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { totpVerify } from "../lib.js";
 import { PORT, HOST, REMOTE, NOVNC_DIR, TOTP_FILE, LIBVIRT_KNOWN_HOSTS_VERIFY, SERIAL_SSH_PORT, SERIAL_SSH_HOST, SERIAL_SSH_HOST_KEY_FILE, SERIAL_SSH_PUBLIC, NAME_RE } from "./config.js";
@@ -59,8 +59,8 @@ export async function handleApi(req: Request, url: URL, p: string): Promise<Resp
           defaults: d0 ? { name: d0.name, uri: d0.uri, ssh: d0.ssh, pool: d0.pool } : null,
         });
       }
-      // Public avatar read: an <img> cannot send the Bearer,
-      // so display requires an unauthenticated URL (16-char hex id, not enumerable,
+      // Public read-only avatar: an <img> cannot send the Bearer,
+      // so display requires an auth-free URL (non-enumerable 16-char hex id,
       // non-sensitive content, forced Content-Type + nosniff, nginx rate-limit).
       {
         const pub = p.match(/^\/api\/avatar\/([0-9a-f]+)$/);
@@ -82,16 +82,16 @@ export async function handleApi(req: Request, url: URL, p: string): Promise<Resp
       }
       const role = roleOf(bearerOf(req));
       if (!role) return bad("unauthorized", 401);
-      // Reader = GET only (the backend enforces, the frontend hides too).
-      // "user" sessions: their POSTs land here, each route then applies
+      // Reader = GET only (enforced by the backend, also hidden by the frontend).
+      // "user" sessions: their POSTs pass here, each route then enforces
       // VM ownership + scope (P3 choke-point + per-route guards).
       const me = sessionOf(bearerOf(req));
       const isUserSession = role === "user" && !!me?.userId;
       if (role !== "admin" && req.method !== "GET" && !isUserSession) {
         return bad("read-only role", 403);
       }
-      // P3: "user" accounts cannot touch creation, ISOs,
-      // networks, or host stats. The per-VM scope is filtered further down.
+      // P3: "user" accounts touch neither creation, nor ISOs,
+      // nor networks, nor host stats. Per-VM scope is filtered below.
       if (role === "user") {
         if (p === "/api/vms" && req.method === "POST") return bad("admin required", 403);
         if (p === "/api/vms/define") return bad("admin required", 403);
@@ -100,7 +100,7 @@ export async function handleApi(req: Request, url: URL, p: string): Promise<Resp
         if (p === "/api/networks" || p.startsWith("/api/networks/")) return bad("admin required", 403);
         if (p === "/api/host/stats") return bad("admin required", 403);
       }
-      // TOTP required except for sessions (checked at login).
+      // TOTP required except for sessions (verified at login).
       const isSession = !!sessGetRaw(bearerOf(req));
       if (TOTP_ON && !isSession) {
         const ok = await totpVerify(totpSecret, req.headers.get("x-totp") ?? "");
@@ -136,7 +136,7 @@ async function handleApiRoutes(req: Request, url: URL, p: string, role: Role, me
 
 // ---------- server ----------
 // Persisted sessions: hydrated BEFORE Bun.serve (no window where a
-// valid bearer would get 401 right after a restart).
+// valid bearer would return 401 right after a restart).
 hydrateSessions();
 
 export const server = Bun.serve<{ target?: { host: string; port: number }; sock?: any; statName?: string; serialName?: string; hvName?: string; stopStat?: () => void; liveRole?: Role; liveUserId?: string; liveHv?: string; stopLive?: () => void }>({
@@ -149,7 +149,7 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       const raw = await indexHtmlTemplate();
       const html = raw
         .replace('name="app-version" content="dev"', `name="app-version" content="${APP_VERSION}"`)
-        // CSS cache-busting: the browser never mixes old CSS + new JS again.
+        // CSS cache-busting: the browser never mixes old CSS with new JS.
         .replace(/"\/css\/([\w-]+\.css)"/g, `"/css/$1?v=${APP_VERSION}"`)
         .replace(/"\/xterm\/([\w-]+\.css)"/g, `"/xterm/$1?v=${APP_VERSION}"`);
       return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
@@ -158,13 +158,13 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON, serialSsh: SERIAL_SSH_PORT > 0 && SERIAL_SSH_PUBLIC ? SERIAL_SSH_PUBLIC : null });
     }
 
-    // Static noVNC files (vnc.html + core/vendor/app): public, no secret.
+    // noVNC static files (vnc.html + core/vendor/app) - public, no secrets.
     if (p === "/console/" || p.startsWith("/console/")) {
       if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
       const rel = decodeURIComponent(p.slice("/console/".length));
       if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return bad("invalid path", 400);
-      // noVNC >= 1.5 requests these files if they exist, warning otherwise:
-      // we reply {} to avoid 404 noise (no forced setting).
+      // noVNC >= 1.5 requests these files if present, warns otherwise:
+      // reply {} to avoid 404 noise (no forced settings).
       if (rel === "defaults.json" || rel === "mandatory.json") {
         return new Response("{}", { headers: { "Content-Type": "application/json", ...NO_STORE } });
       }
@@ -174,7 +174,7 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", ...NO_STORE } });
     }
 
-    // Vendored SPICE client (spice-html5) + custom console.html page: public, no secret.
+    // Vendored SPICE client (spice-html5) + custom console.html page - public, no secrets.
     if (p === "/spice/" || p.startsWith("/spice/")) {
       const rel = decodeURIComponent(p.slice("/spice/".length));
       if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return bad("invalid path", 400);
@@ -184,8 +184,8 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       return new Response(f, { headers: { "Content-Type": MIME[ext] ?? "application/octet-stream", ...NO_STORE } });
     }
 
-    // Front-end assets: CSS as is + TypeScript transpiled on the fly
-    // (zero build step, 100% local). /js/x.js <- public/ts/x.ts
+    // Frontend assets: CSS as-is + TypeScript transpiled on the fly
+    // (zero build step, 100% local). /js/x.js ← public/ts/x.ts
     if (p === "/css/" || p.startsWith("/css/")) {
       return servePublicFile(p.slice("/css/".length), "css");
     }
@@ -207,14 +207,14 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       }
     }
 
-    // Vendored xterm.js client (serial terminal): public, no secret.
+    // Vendored xterm.js client (serial terminal) - public, no secrets.
     if (p === "/xterm/" || p.startsWith("/xterm/")) {
       return servePublicFile(decodeURIComponent(p.slice("/xterm/".length)), "xterm");
     }
 
-    // WebSocket → TCP bridge (VNC or SPICE, pure byte relay). Auth = token
-    // ephemeral in query (the browser cannot set a header in WS).
-    // TTL only, not single use: clients reconnect (reconnect=true).
+    // WebSocket → TCP bridge (VNC or SPICE, pure byte relay). Auth = ephemeral
+    // query token (the browser cannot set headers over WS).
+    // TTL only, no single-use: clients reconnect (reconnect=true).
     if (p === "/websockify" || p === "/websockify/") {
       if (!NOVNC_DIR) return new Response("console disabled", { status: 404 });
       const token = url.searchParams.get("token") ?? "";
@@ -243,8 +243,8 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       return undefined as unknown as Response;
     }
 
-    // Live stats per socket: ephemeral ticket (POST /api/vms/:name/stats-ticket),
-    // then wss://.../ws/stats?name=X&ticket=Y. Push every 2 s, no polling.
+    // Live socket stats: ephemeral ticket (POST /api/vms/:name/stats-ticket),
+    // then wss://…/ws/stats?name=X&ticket=Y. Push every 2s, no polling.
     if (p === "/ws/stats") {
       const token = url.searchParams.get("ticket") ?? "";
       const qn = url.searchParams.get("name") ?? "";
@@ -259,7 +259,7 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
     }
 
     // Global live channel: ephemeral ticket (POST /api/live-ticket),
-    // then wss://.../ws/live?ticket=Y. Host push / 5 s, inventory / 10 s.
+    // then wss://…/ws/live?ticket=Y. Host push / 5s, inventory / 10s.
     if (p === "/ws/live") {
       const token = url.searchParams.get("ticket") ?? "";
       const sess = token ? liveTickets.get(token) : undefined;
@@ -329,9 +329,9 @@ export async function boot(): Promise<void> {
     if (extraKeys.length) console.error(`[auth] ${extraKeys.length} additional key(s) loaded (${extraKeys.filter((k) => k.role === "reader").length} read-only)`);
     console.log(`vm-manager on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
 
-    // VM identity backfill (vm_names table): existing domains with no row
-    // (created before uuids, or outside the panel) are registered as is
-    // (uuid = display = libvirt name). Best-effort, without blocking startup.
+    // VM identity backfill (vm_names table): existing domains without a row
+    // (created before uuids, or outside the panel) are registered as-is
+    // (uuid = display = libvirt name). Best-effort, non-blocking at startup.
     void (async () => {
       try {
         if (!udb()) return;
@@ -346,7 +346,7 @@ export async function boot(): Promise<void> {
     })();
 
     // Database-driven hypervisors: one-time Nix import, then the database is
-    // authoritative; multiplexing SSH config regenerated (included via static Include, see Nix module).
+    // authoritative; regenerated SSH multiplexing config (included via static Include, see Nix module).
     try {
       if (udb()) {
         importNixHVs();
@@ -367,8 +367,8 @@ export async function boot(): Promise<void> {
       console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
     }
 
-    // SSH -> serial proxy (built-in fake sshd, SSH user = VM uuid, panel account pubkeys).
-    // Inactive by default (SERIAL_SSH_PORT=0). Enabled by NixOS via serialSsh.enable.
+    // SSH → serial proxy (built-in fake sshd, SSH user = VM uuid, panel account pubkeys).
+    // Disabled by default (SERIAL_SSH_PORT=0). Enabled via NixOS with serialSsh.enable.
     if (SERIAL_SSH_PORT > 0) {
       if (!SERIAL_SSH_HOST_KEY_FILE || !existsSync(SERIAL_SSH_HOST_KEY_FILE)) {
         console.error(`[ssh-serial] SERIAL_SSH_PORT=${SERIAL_SSH_PORT} but host key missing (${SERIAL_SSH_HOST_KEY_FILE || "not configured"}); SSH proxy disabled`);
@@ -390,7 +390,7 @@ export async function boot(): Promise<void> {
             }
           },
           ownerOfVm: (vm: string) => {
-            // `vm` is already the uuid (checked by the proxy, never a display).
+            // `vm` is already the uuid (verified by the proxy, never a display name).
             try {
               if (!udb()) return null;
               return vmOwner(vm);

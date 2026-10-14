@@ -1,4 +1,4 @@
-// probe.ts: Non-destructive node probe.
+// probe.ts - Non-destructive node probe.
 import { run } from "./exec.js";
 import { SSH_KNOWN_HOSTS_FILE } from "./config.js";
 import { existsSync, writeFileSync, unlinkSync } from "node:fs";
@@ -24,7 +24,7 @@ export async function probeHv(uri: string, ssh: string, keyFile: string): Promis
       }
     }
   }
-  let trusted = !uri; // local: nothing to verify
+  let trusted = !uri; // local: nothing to check
   if (SSH_KNOWN_HOSTS_FILE && host && existsSync(SSH_KNOWN_HOSTS_FILE)) {
     const f = await run(["ssh-keygen", "-F", host, "-f", SSH_KNOWN_HOSTS_FILE]);
     trusted = f.code === 0 && !!f.out.trim();
@@ -39,7 +39,7 @@ export async function probeHv(uri: string, ssh: string, keyFile: string): Promis
     const params: string[] = [];
     if (keyFile && existsSync(keyFile)) params.push(`keyfile=${keyFile}`);
     if (SSH_KNOWN_HOSTS_FILE) params.push(`known_hosts=${SSH_KNOWN_HOSTS_FILE}`);
-    // Connectivity probe: the fingerprint is verified separately (explicit trust).
+    // Connectivity probe: fingerprint is verified separately (explicit trust).
     params.push("known_hosts_verify=ignore");
     const v = await run(["virsh", "-c", uri + (uri.includes("?") ? "&" : "?") + params.join("&"), "list", "--name"]);
     virshOk = v.code === 0;

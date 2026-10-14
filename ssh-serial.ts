@@ -1,8 +1,8 @@
 // SSH proxy → serial console (`virsh console --force <uuid>`).
 // Fake SSH server (`ssh2` lib) embedded in the vm-manager process:
-// the SSH username is the VM's uuidv4 (stable, never renamed; not the
+// the SSH username is the VM uuidv4 (stable, never renamed - not the
 // display name), auth is by public key of an active panel account assigned to
-// this VM. 1 session = 1 console (--force steals the console, like the panel's
+// this VM. 1 session = 1 console (--force steals the console, like the panel
 // serial button).
 import { Server } from "ssh2";
 import { readFileSync } from "node:fs";
@@ -62,7 +62,7 @@ export function startSshSerialProxy(opts: SshSerialOpts): Server {
         opts.audit("ssh-login", ctx.username ?? "?", `refused (method ${ctx.method}, pubkey required)`, ip);
         return ctx.reject(["publickey"]);
       }
-      // Username = VM uuidv4 (not the display: renamable, ambiguous).
+      // Username = VM uuidv4 (not the display name: renamable, ambiguous).
       const vm = String(ctx.username ?? "");
       if (!UUID_RE.test(vm)) {
         noteFail(ip);
@@ -93,7 +93,7 @@ export function startSshSerialProxy(opts: SshSerialOpts): Server {
     });
 
     client.on("ready", () => {
-      // No TCP forwarding: we only listen for 'session' (direct-tcpip is
+      // No TCP forwarding: only 'session' is listened for (direct-tcpip is
       // automatically rejected with ADMINISTRATIVELY_PROHIBITED).
       client.on("session", (accept: any, reject: any) => {
         const session = accept();
@@ -211,9 +211,9 @@ async function runSerialBridge(
   // No kill here: stream close → serialDetach() (clean Ctrl+] detach).
 }
 
-// Clean detach: Ctrl+] (virsh escape) then safety kill,
+// Clean detach: Ctrl+] (virsh escape) then safety kill -
 // same logic as /ws/serial (the `virsh console` child of `script`
-// would otherwise survive as an orphan and keep the console busy).
+// would otherwise survive orphaned and keep the console busy).
 function serialDetach(proc: any): void {
   if (!proc) return;
   try {

@@ -1,4 +1,4 @@
-// self.ts: Own-account routes (profile, keys, sessions).
+// self.ts - Own-account routes (profile, keys, sessions).
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb } from "../store.js";
@@ -50,7 +50,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
             return Response.json({ ok: true });
           }
         }
-        // Admin: read/add/remove an account's keys.
+        // Admin: read/add/remove keys of an account.
         {
           const am = p.match(/^\/api\/users\/([0-9a-f]+)\/ssh-keys(?:\/([0-9a-f]+))?$/);
           if (am && (req.method === "GET" || req.method === "POST" || req.method === "DELETE")) {

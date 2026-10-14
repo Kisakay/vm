@@ -13,7 +13,7 @@ interface HvTest {
   error: string;
 }
 
-/** Hypervisor nodes (admin): add, test, trust, activate, delete. */
+/** Hypervisor nodes (admin): add, test, trust, enable, delete. */
 export async function vHypervisors(): Promise<void> {
   stopAdv();
   view(skelPage());
@@ -25,8 +25,8 @@ export async function vHypervisors(): Promise<void> {
   }
 }
 
-/** Advanced node panel: kernel, storage (pie chart), throughput per interface.
- *  Short history accumulated while open (sample / 5 s). */
+/** Advanced panel of a node: kernel, storage (donut), per-interface throughput.
+ *  Short history accumulated while open (sample / 5s). */
 let ADV_TIMER: number | null = null;
 let ADV_NAME = "";
 const ADV_HIST = new Map<string, { rx: number[]; tx: number[] }>();

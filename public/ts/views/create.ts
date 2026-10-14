@@ -28,11 +28,11 @@ export interface WizardState {
   sshKeys: string;
   password: string;
   password2: string;
-  /** Assignment to an account: option collapsed by default (checkbox). */
+  /** Assigned to an account: collapsed option by default (checkbox). */
   assign: boolean;
   description: string;
   expiresAt: string;
-  /** Delegate the software to the owner (pending setup). */
+  /** Delegate the software step to the owner (pending setup). */
   delegate: boolean;
   sudo: boolean;
   cloudOk: boolean;
@@ -90,7 +90,7 @@ export function vCreate(): void {
 function paintWizard(): void {
   if (!WZ) return;
   const s = WZ.step;
-  // Order: 1 General → 2 Resources → 3 Software (image + optional delegation).
+  // Order: 1 General → 2 Resources → 3 Software (image + possible delegation).
   const titles = [t("w_s1"), t("w_s3"), t("w_s2")];
   const steps = titles
     .map((tt, i) => {
@@ -665,7 +665,7 @@ function paintWizard(): void {
     bindDropMenu("w-iso-menu", (v) => {
       if (!WZ) return;
       WZ.iso = v;
-      // The manual path always wins if filled (cleared on selection).
+      // The manual path always wins when filled (cleared on selection).
       const man = document.getElementById("w-iso-man") as HTMLInputElement | null;
       if (man) {
         man.value = "";
@@ -682,7 +682,7 @@ function paintWizard(): void {
   }
 }
 
-/** Remembers the step 1 text fields before any re-render (assign toggle, async fetch). */
+/** Saves the step-1 text fields before any re-render (assign toggle, async fetch). */
 function saveStep1Form(): void {
   if (!WZ || WZ.step !== 1) return;
   const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
@@ -692,7 +692,7 @@ function saveStep1Form(): void {
   WZ.quota = g("w-quota");
 }
 
-/** Remembers the software fields before any re-render (method/distro toggle, async fetch). */
+/** Saves the software fields before any re-render (method/distro toggle, async fetch). */
 function saveSoftwareForm(): void {
   if (!WZ || WZ.step !== 3) return;
   const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
@@ -709,13 +709,13 @@ function saveSoftwareForm(): void {
 const CLOUD_DISTROS = ["debian-13", "ubuntu-24.04"];
 const CLOUD_RESERVED = ["root", "admin", "administrator", "toor", "debian", "ubuntu"];
 
-/** Effective hostname (entered or display in lowercase). */
+/** Effective hostname (typed or lowercase display). */
 function cloudHostname(): string {
   if (!WZ) return "";
   return (WZ.hostname.trim() || WZ.name.trim().toLowerCase()).trim();
 }
 
-/** Cloud validation on the wizard side (mirror of the backend): null if OK, otherwise message. */
+/** Wizard-side cloud validation (backend mirror): null when OK, else a message. */
 function validateCloudStep(wz: WizardState): string | null {
   if (!CLOUD_DISTROS.includes(wz.distro)) return t("w_bad_distro");
   if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(cloudHostname())) return t("w_bad_hostname");
@@ -732,7 +732,7 @@ function validateCloudStep(wz: WizardState): string | null {
   return null;
 }
 
-/** Base image state: updates the row + fetch button (without re-render). */
+/** Base image state: updates the row + fetch button (no re-render). */
 async function checkCloudBase(): Promise<void> {
   const line = document.getElementById("w-cbase");
   const btn = document.getElementById("w-cfetch") as HTMLButtonElement | null;
@@ -760,7 +760,7 @@ async function checkCloudBase(): Promise<void> {
   }
 }
 
-/** Polls the progress of an image download until present (without re-render). */
+/** Polls an image download's progress until present (no re-render). */
 async function pollCloudBase(jobId: string): Promise<void> {
   const line = document.getElementById("w-cbase");
   const btn = document.getElementById("w-cfetch") as HTMLButtonElement | null;
@@ -790,8 +790,8 @@ async function pollCloudBase(jobId: string): Promise<void> {
       }
       if (dl?.done) {
         if (!dl.ok) {
-          // Definitive failure (e.g. Permission denied on write): display
-          // the error as is instead of looping back to "missing".
+          // Definitive failure (e.g. Permission denied on write): show
+          // the error as-is instead of looping back on "missing".
           if (WZ) WZ.cloudOk = false;
           if (line) line.textContent = t("w_base_fail") + (dl.error ? " : " + dl.error : "");
           if (btn) btn.style.display = "";
@@ -818,7 +818,7 @@ function avatarColor(email: string): string {
   return "hsl(" + (h % 360) + " 55% 45%)";
 }
 
-/** Account avatar badge: photo if set, initial otherwise. */
+/** Account avatar badge: photo when set, initial otherwise. */
 function ownerFace(u: { id: string; email: string; avatar?: string }): string {
   if (u.avatar) {
     return '<span class="owner-av"><img src="/api/avatar/' + esc(u.id) + '" alt="" loading="lazy"></span>';
@@ -828,13 +828,13 @@ function ownerFace(u: { id: string; email: string; avatar?: string }): string {
   return '<span class="owner-av" style="--av:' + avatarColor(label) + '">' + esc(initial) + "</span>";
 }
 
-/** Display name of an account (profile, fallback = email). */
+/** Account display name (profile, fallback = email). */
 function ownerName(u: { email: string; first_name?: string; last_name?: string }): string {
   const full = ((u.first_name ?? "") + " " + (u.last_name ?? "")).trim();
   return full || u.email;
 }
 
-/** Label of the selector button (chosen account or placeholder). */
+/** Selector button label (chosen account or placeholder). */
 function ownerBtnLabel(): string {
   const u = WZ?.users.find((x) => x.id === WZ?.owner);
   if (!u) {
@@ -843,7 +843,7 @@ function ownerBtnLabel(): string {
   return ownerFace(u) + '<span class="owner-meta"><b>' + esc(ownerName(u)) + "</b><small>" + esc(u.email) + "</small></span>";
 }
 
-/** One option of the account selector (accessible custom dropdown). */
+/** One account-selector option (accessible custom dropdown). */
 function ownerMenuOpt(u: { id: string; email: string; first_name?: string; last_name?: string; avatar?: string }, on: boolean): string {
   return (
     '<div role="option" aria-selected="' +
@@ -964,7 +964,7 @@ async function doCreate(): Promise<void> {
     btn.textContent = t("w_creating");
   }
   try {
-    // Quota only if an account is assigned (the backend ignores it otherwise).
+    // Quota only when an account is assigned (the backend ignores it otherwise).
     const quotaRaw = WZ.owner ? WZ.quota.trim() : "";
     const quota = quotaRaw === "" ? undefined : Number(quotaRaw);
     if (quota !== undefined && (!Number.isInteger(quota) || quota < 0 || quota > 100)) {

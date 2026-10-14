@@ -1,5 +1,5 @@
-/** Custom dropdown (button + listbox popover): replaces native <select>
- *  and the long radio lists of the wizard. Pure on the HTML side, full keyboard support.
+/** Custom dropdown (button + popover listbox): replaces native <select>
+ *  and the wizard's long radio lists. Pure HTML-side, full keyboard support.
  *  Usage: dropMenuHTML(id, btnLabel, listHTML, filterPh?) then bindDropMenu(id, {onPick}).
  *  Options = `[data-dropval="…"]` elements; filter = `[data-dropfilter]` (optional). */
 export function dropMenuHTML(id: string, btnLabel: string, listHTML: string, filterPh?: string): string {

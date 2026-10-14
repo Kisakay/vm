@@ -1,4 +1,4 @@
-// hypervisors.ts - Routes /api/hypervisors.
+// hypervisors.ts - /api/hypervisors routes.
 import type { HV, RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb } from "../store.js";
@@ -15,8 +15,8 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
   const { req, p, role } = ctx;
 
         if (p === "/api/hypervisors" && req.method === "GET") {
-          // Full database truth (active AND inactive, otherwise a disabled node
-          // becomes unmanageable). Env fallback if the table is empty/database is down.
+          // Full database truth (active AND inactive - otherwise a disabled node
+          // becomes unmanageable). Env fallback if the table is empty/DB down.
           // Detailed URI/SSH: admin only.
           try {
             if (udb()) {
@@ -161,7 +161,7 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
               return Response.json({ ok: true, hypervisor: after });
             }
             if (!hm[2] && req.method === "DELETE") {
-              // Refused if domains exist on it (no silent cascade).
+              // Refuse if domains exist on it (no silent cascade).
               const l = await run(hv.remote ? ["virsh", "-c", effectiveUri(hv), "list", "--all", "--name"] : ["virsh", "list", "--all", "--name"]);
               const domains = l.code === 0 ? l.out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
               if (domains.length) return bad(`${domains.length} domain(s) on this node (${domains.slice(0, 5).join(", ")}); empty it first`, 400);

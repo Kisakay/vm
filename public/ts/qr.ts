@@ -1,7 +1,7 @@
-/** SVG rendering of a QR Code (vendored Nayuki lib, MIT, see vendor/). Pure, tested. */
+/** SVG rendering of a QR code (vendored Nayuki lib, MIT - see vendor/). Pure, tested. */
 import { qrcodegen } from "./vendor/qrcodegen.js";
 
-/** Encodes `text` (e.g. otpauth:// URL) as crisp square SVG, white background (quiet zone included). */
+/** Encodes `text` (e.g. otpauth:// URL) as crisp-square SVG, white background (quiet zone included). */
 export function qrSvg(text: string, scale = 5, border = 2): string {
   const qr = qrcodegen.QrCode.encodeText(text, qrcodegen.QrCode.Ecc.MEDIUM);
   const n = qr.size;

@@ -1,6 +1,6 @@
-// Non-regression: "Done" toasts only fire once per job.
-// (Before: `seen` flag set on JSON objects re-created on each poll →
-// spam every 2 s as long as the ISOs view stayed open.)
+// Regression guard: "Done" toasts fire only once per job.
+// (Before: `seen` flag set on JSON objects recreated on each poll →
+// spam every 2s while the ISOs view stayed open.)
 import { freshDownloads } from "./isos.js";
 import type { IsoDownload } from "../types.js";
 

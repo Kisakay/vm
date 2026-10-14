@@ -1,4 +1,4 @@
-// types: Shared backend types.
+// types - Shared backend types.
 import type { ClientInfo, ScheduleEntry } from "../lib.js";
 
 export type Role = "admin" | "reader" | "user";
@@ -24,13 +24,13 @@ export interface SessRec {
   label?: string;
 }
 
-/** Context of an API route (destructured at the top of each handler). */
+/** API route context (destructured at the top of each handler). */
 export interface RouteCtx {
   req: Request;
   url: URL;
   p: string;
   role: Role;
-  // Decoded session (null for the API key); deliberate `any` (variable shape).
+  // Decoded session (null for the API key) - intentional `any` (variable shape).
   me: any;
   isUserSession: boolean;
   hv: HV;

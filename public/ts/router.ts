@@ -39,8 +39,8 @@ function setTitle(text: string): void {
   document.title = text + " · VM Manager";
 }
 
-/** Re-renders the current view. On an already open VM page:
- *  simple header refresh (graphs + socket preserved). */
+/** Re-renders the current view. On an already open VM detail page:
+ *  header-only refresh (graphs + socket preserved). */
 export function renderCurrent(): void {
   const r = parseHash();
   if (r.name === "vm" && r.param && isDetailOpen(r.param)) {
@@ -57,9 +57,9 @@ export function route(): void {
   stopAllTimers();
   clearLiveSubs();
   const r = parseHash();
-  // The grouped actions bar only belongs to the machines list.
+  // The bulk-action bar only belongs to the machines list.
   if (r.name !== "machines") document.getElementById("bulkbar")?.classList.remove("show");
-  // Public password page (invite / reset): no auth.
+  // Public password page (invitation / reset): no auth.
   if (r.name === "set-password" || r.name.startsWith("set-password?")) {
     const m = (location.hash || "").match(/token=([0-9a-f]+)/);
     if (m) {
@@ -67,14 +67,14 @@ export function route(): void {
       return;
     }
   }
-  // First-start onboarding: public, the view checks `needed` itself.
+  // First-boot onboarding: public, the view checks `needed` itself.
   if (r.name === "onboarding") {
     setTitle(t("ob_title"));
     renderOnboarding();
     return;
   }
-  // Role guards (the backend enforces them too: this only hides).
-  // Admin without account: everything except settings is locked until the claim.
+  // Role guards (the backend enforces too: this only hides).
+  // Account-less admin: everything but settings stays locked until the claim.
   if (NEED_ADMIN && r.name !== "settings") {
     go("#/settings");
     return;
@@ -121,7 +121,7 @@ export function route(): void {
   bindGoLinks();
 }
 
-/** Declarative data-go links work after each render. */
+/** Declarative data-go links work after every render. */
 export function bindGoLinks(): void {
   document.querySelectorAll("#view-inner [data-go]").forEach((el) => {
     el.addEventListener("click", () => go(el.getAttribute("data-go") || "#/dashboard"));

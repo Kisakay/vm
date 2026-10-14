@@ -2,7 +2,7 @@ import { esc } from "../utils.js";
 import { toast, hideSplash } from "../ui.js";
 import { t } from "../i18n/index.js";
 
-/** First-start onboarding: public, checks `needed` on the server side. */
+/** First-boot onboarding: public, checks `needed` server-side. */
 export async function renderOnboarding(): Promise<void> {
   hideSplash();
   const login = document.getElementById("login");

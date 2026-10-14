@@ -244,7 +244,7 @@ try { buildCloudUserData({ hostname: "Web", username: "soren", sshKeys: [KEY1], 
 try { buildCloudUserData({ hostname: "web", username: "root", sshKeys: [KEY1], sudo: true }); } catch { udThrew++; }
 try { buildCloudUserData({ hostname: "web", username: "soren", sshKeys: [], sudo: true }); } catch { udThrew++; }
 eq(udThrew, 3, "user-data rejections (hostname/user/empty)");
-// Key content validated server-side (parseSshPubkey), not in the builder:
+// Key contents validated server-side (parseSshPubkey), not in the builder:
 let keyThrew = 0;
 try { parseSshPubkey("$(reboot)"); } catch { keyThrew++; }
 eq(keyThrew, 1, "injection key rejected by parseSshPubkey");
@@ -255,7 +255,7 @@ eq(parseHvPoolPath("<pool><name>x</name></pool>"), null, "pool path absent");
 eq(parseSumsLine("abcd1234  debian-13-genericcloud-amd64.qcow2\n", "other.iso"), null, "sums of another file ignored");
 eq(parseSumsLine("ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890  ./debian-13-genericcloud-amd64.qcow2\n", "debian-13-genericcloud-amd64.qcow2"), "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890", "sums match basename + lowercase");
 
-// Session client (User-Agent + language): browser/OS/device bounded.
+// Session client (User-Agent + language): bounded browser/OS/device.
 const CHROME_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 eq(parseClient(CHROME_WIN, "fr-FR,fr;q=0.9"), { browser: "Chrome 131", os: "Windows", device: "desktop", lang: "fr-FR" }, "client chrome/windows");
 const SAFARI_IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";

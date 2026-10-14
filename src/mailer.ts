@@ -1,4 +1,4 @@
-// mailer.ts: Best-effort sends (invitation, reset, assignment).
+// mailer.ts - Best-effort sending (invitation, reset, assignment).
 import { APP_URL } from "./config.js";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, assignedMail } from "../smtp.js";
 
@@ -30,7 +30,7 @@ export async function sendReset(email: string, raw: string): Promise<void> {
   }
 }
 
-/** VM assignment(s): best-effort mail to the recipient account (never blocking). */
+/** VM assignment: best-effort mail to the recipient account (never blocking). */
 export async function sendAssigned(email: string, displays: string[]): Promise<boolean> {
   if (!displays.length) return false;
   const cfg = smtpConfigFromEnv();
@@ -48,7 +48,7 @@ export async function sendAssigned(email: string, displays: string[]): Promise<b
   }
 }
 
-// VNC/SPICE without password (security = ephemeral token + TLS + login): if the VM
-// XML sets a passwd (manual import, virt-manager...), we remove it. Persistent via
-// `virsh define` (takes effect at next boot) + live clear via the QEMU monitor
+// Passwordless VNC/SPICE (security = ephemeral token + TLS + login): if the VM
+// XML sets a passwd (manual import, virt-manager…), remove it. Persisted via
+// `virsh define` (takes effect on next boot) + live clear via the QEMU monitor
 // for a running VM (`change vnc password ""` disables auth). Returns the XML

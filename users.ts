@@ -59,7 +59,7 @@ export function openUsersDb(path: string): Database {
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     kind TEXT NOT NULL, expires INTEGER NOT NULL);`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_tokens_user ON acct_tokens(user_id);`);
-  // Meta keys (onboarding, HV import...).
+  // Meta keys (onboarding, HV import…).
   db.exec(`CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
   // Hypervisor nodes (non-sensitive config; private keys on disk, never here).
   db.exec(`CREATE TABLE IF NOT EXISTS hypervisors(
@@ -73,13 +73,13 @@ export function openUsersDb(path: string): Database {
     created_at INTEGER NOT NULL);`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sshkeys_user ON user_ssh_keys(user_id);`);
   // VM identities: libvirt name = uuid (stable, never renamed),
-  // human display name (unique) for the API, the panel and SSH.
-  // Historical VMs: backfill (uuid = display = libvirt name) at boot.
+  // human display name (unique) for the API, panel, and SSH.
+  // Legacy VMs: backfill (uuid = display = libvirt name) at boot.
   db.exec(`CREATE TABLE IF NOT EXISTS vm_names(
     uuid TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL);`);
   // Persisted sessions: a server restart no longer logs out (the bearer
-  // stays valid until it expires). Only the sha256 fingerprint of the token
-  // is stored; the raw token only lives in memory and on the client side.
+  // stays valid until expiry). Only the sha256 hash of the token
+  // is stored; the raw token lives only in memory and client-side.
   db.exec(`CREATE TABLE IF NOT EXISTS user_sessions(
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user',
     email TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, expires INTEGER NOT NULL,
@@ -90,7 +90,7 @@ export function openUsersDb(path: string): Database {
   return db;
 }
 
-/** Idempotent additive migrations of `users` (profiles P1, roles P2). */
+/** Idempotent additive migrations of `users` (P1 profiles, P2 roles). */
 function ensureUserColumns(): void {
   const cols = new Set(
     (needDb().query("PRAGMA table_info(users)").all() as Array<{ name: string }>).map((c) => c.name)
@@ -183,19 +183,19 @@ export function getUserTotpPending(id: string): string | null {
   return r?.totp_pending ?? null;
 }
 
-/** Profile: first/last name validated by the caller (validateProfileName). */
+/** Profile: first/last names validated by the caller (validateProfileName). */
 export function setUserProfile(id: string, first: string, last: string): void {
   needDb().query("UPDATE users SET first_name = ?, last_name = ?, updated_at = ? WHERE id = ?").run(
     first.trim().slice(0, 64), last.trim().slice(0, 64), Date.now(), id
   );
 }
 
-/** Avatar: file name (never a URL), "" to remove. */
+/** Avatar: filename (never a URL), "" to remove. */
 export function setUserAvatar(id: string, filename: string): void {
   needDb().query("UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?").run(filename.slice(0, 64), Date.now(), id);
 }
 
-/** Role user|admin. The caller applies the anti-lockout guards. */
+/** user|admin role. The caller enforces anti-lockout guards. */
 export function setUserRole(id: string, role: string): void {
   needDb().query("UPDATE users SET role = ?, updated_at = ? WHERE id = ?").run(role, Date.now(), id);
 }
@@ -254,7 +254,7 @@ export function countAdmins(): number {
   return r?.n ?? 0;
 }
 
-/** Hard delete: account + tokens + SSH keys. VMs transferred beforehand by the caller. */
+/** Hard delete: account + tokens + SSH keys. VMs reassigned beforehand by the caller. */
 export function deleteUserAccount(id: string): void {
   needDb().query("DELETE FROM acct_tokens WHERE user_id = ?").run(id);
   needDb().query("DELETE FROM user_ssh_keys WHERE user_id = ?").run(id);
@@ -320,7 +320,7 @@ export function updateHypervisor(id: string, patch: { name?: string; uri?: strin
     ssh: (patch.ssh ?? cur.ssh).trim(),
     pool: (patch.pool ?? cur.pool).trim() || "default",
   };
-  // Changing URI/SSH requires re-trust (back to inactive).
+  // URI/SSH change = re-trust required (back to inactive).
   const resetActive = (next.uri !== cur.uri || next.ssh !== cur.ssh) ? 0 : cur.active;
   try {
     needDb().query("UPDATE hypervisors SET name = ?, uri = ?, ssh = ?, pool = ?, active = ? WHERE id = ?").run(
@@ -392,7 +392,7 @@ export interface VmMeta {
   expiresAt: string | null;
 }
 
-/** Meta of a VM (pool + description + expiry). Missing = defaults. */
+/** VM meta (pool + description + expiry). Missing = defaults. */
 export function getVmMeta(vm: string): VmMeta {
   try {
     ensureVmMetaColumns();
@@ -435,7 +435,7 @@ export function listVmMeta(): Array<{ vm: string; pool: string; description: str
   }
 }
 
-/** Backup quota of a VM (default 3 if not configured). */
+/** Backup quota of a VM (default 3 if unconfigured). */
 export function vmQuota(vm: string): number {
   const r = needDb().query("SELECT max_backups FROM vm_quota WHERE vm = ?").get(vm) as { max_backups: number } | null;
   return r ? r.max_backups : 3;
@@ -462,7 +462,7 @@ function ensurePendingTable(): void {
     disk INTEGER NOT NULL, pool TEXT NOT NULL DEFAULT 'default', quota INTEGER, created_at INTEGER NOT NULL);`);
 }
 
-/** Creates a "pending setup" reservation (no libvirt domain). */
+/** Create a "pending setup" reservation (no libvirt domain). */
 export function createPending(p: Omit<PendingVm, "createdAt">): PendingVm {
   ensurePendingTable();
   const row: PendingVm = { ...p, createdAt: Date.now() };
@@ -588,7 +588,7 @@ export function setVmQuota(vm: string, max: number): void {
   needDb().query("INSERT INTO vm_quota(vm, max_backups) VALUES(?,?) ON CONFLICT(vm) DO UPDATE SET max_backups = excluded.max_backups").run(vm, max);
 }
 
-// ---------- invitation / reset tokens (single use, hashed) ----------
+// ---------- invitation / reset tokens (single-use, hashed) ----------
 
 export function purgeTokens(now: number = Date.now()): void {
   try {
@@ -605,7 +605,7 @@ export function createToken(userId: string, kind: "invite" | "reset", ttlMs: num
   return raw;
 }
 
-/** Consumes a token (single use): returns {userId, kind} or null. */
+/** Consume a token (single-use): returns {userId, kind} or null. */
 export function consumeToken(raw: string): { userId: string; kind: string } | null {
   purgeTokens();
   const h = shaToken((raw ?? "").trim());
@@ -660,7 +660,7 @@ export function deleteUserKey(userId: string, keyId: string): boolean {
   return (r as unknown as { changes: number }).changes > 0;
 }
 
-/** Active owner of a public key (exact match of the base64 blob). Null if unknown/inactive. */
+/** Active owner of a public key (exact base64 blob match). Null if unknown/inactive. */
 export function findUserBySshKey(keyB64: string): UserRow | null {
   const r = needDb().query(
     "SELECT u.* FROM user_ssh_keys k JOIN users u ON u.id = k.user_id WHERE k.key_b64 = ? AND u.active = 1"
@@ -668,22 +668,22 @@ export function findUserBySshKey(keyB64: string): UserRow | null {
   return r ?? null;
 }
 
-// ---------- VM identities (libvirt name = uuid, display in database) ----------
+// ---------- VM identities (libvirt name = uuid, display in DB) ----------
 
-/** Registers a VM identity (libvirt uuid + unique display). Throws if display is taken. */
+/** Register a VM identity (libvirt uuid + unique display). Throws if display is taken. */
 export function setVmName(uuid: string, display: string): void {
   needDb().query(
     "INSERT INTO vm_names(uuid, display) VALUES(?,?) ON CONFLICT(uuid) DO UPDATE SET display = excluded.display"
   ).run(uuid, display);
 }
 
-/** Display of a VM by its libvirt uuid. Null if unknown. */
+/** Display name of a VM by its libvirt uuid. Null if unknown. */
 export function getVmDisplay(uuid: string): string | null {
   const r = needDb().query("SELECT display FROM vm_names WHERE uuid = ?").get(uuid) as { display: string } | null;
   return r ? r.display : null;
 }
 
-/** Resolves an input identifier (uuid or display) to the libvirt uuid. Null if unknown. */
+/** Resolve an input identifier (uuid or display) to the libvirt uuid. Null if unknown. */
 export function resolveVmId(input: string): string | null {
   const byUuid = needDb().query("SELECT uuid FROM vm_names WHERE uuid = ?").get(input) as { uuid: string } | null;
   if (byUuid) return byUuid.uuid;
@@ -691,12 +691,12 @@ export function resolveVmId(input: string): string | null {
   return byDisplay ? byDisplay.uuid : null;
 }
 
-/** Forgets a VM identity (deletion). */
+/** Forget a VM identity (deletion). */
 export function deleteVmName(uuid: string): void {
   needDb().query("DELETE FROM vm_names WHERE uuid = ?").run(uuid);
 }
 
-/** Backfill of historical VMs (uuid = display = libvirt name), without overwriting existing ones. */
+/** Backfill legacy VMs (uuid = display = libvirt name), without overwriting existing rows. */
 export function backfillVmNames(names: string[]): void {
   const stmt = needDb().query("INSERT INTO vm_names(uuid, display) VALUES(?,?) ON CONFLICT DO NOTHING");
   for (const n of names) {
@@ -735,7 +735,7 @@ export function deleteSessionByHash(hash: string): boolean {
   return (r as unknown as { changes: number }).changes > 0;
 }
 
-/** Revokes an account's sessions (except an excluded fingerprint). Returns the count. */
+/** Revoke an account's sessions (except excluded hash). Returns the count. */
 export function deleteUserSessions(userId: string, exceptHash?: string | null): number {
   const r = exceptHash
     ? needDb().query("DELETE FROM user_sessions WHERE user_id = ? AND token_hash != ?").run(userId, exceptHash)

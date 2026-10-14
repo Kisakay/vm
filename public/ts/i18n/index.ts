@@ -33,7 +33,7 @@ export function memU(): { m: string; g: string; disk: string } {
   return lang() === "fr" ? { m: "MiB", g: "GiB", disk: "GB" } : { m: "MiB", g: "GiB", disk: "GB" };
 }
 
-/** Localized short days (0 = Sunday, see Date.getDay). */
+/** Localized short weekdays (0 = Sunday, cf. Date.getDay). */
 export function dowShort(): string[] {
   return lang() === "fr"
     ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]

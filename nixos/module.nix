@@ -1,0 +1,268 @@
+{ lib, pkgs, config, ... }:
+let
+  cfg = config.services.vm-manager;
+  json = pkgs.formats.json { };
+  hypervisorsJson = json.generate "hypervisors.json" cfg.hypervisors;
+in
+{
+  options.services.vm-manager = {
+    enable = lib.mkEnableOption "KisaVM - QEMU/KVM dashboard (formerly vm-manager)";
+
+    package = lib.mkOption {
+      type = lib.types.path;
+      description = "Server source (KisaVM repo checkout). E.g. inputs.kisavm";
+    };
+
+    user = lib.mkOption {
+      type = lib.types.str;
+      default = "vm-manager";
+      description = "System user for the service.";
+    };
+
+    dataDir = lib.mkOption {
+      type = lib.types.path;
+      default = "/var/lib/vm-manager";
+      description = "State directory: api.key, ssh/, *.db, schedules.json, backup metadata.";
+    };
+
+    host = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1";
+      description = "Panel listen address (keep on localhost behind a reverse proxy).";
+    };
+
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 13501;
+      description = "Panel listen port.";
+    };
+
+    appUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "https://vm.example.com";
+      description = "Public URL (invite/reset links + CONSOLE_URL_BASE when identical).";
+    };
+
+    hypervisors = lib.mkOption {
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption { type = lib.types.str; example = "hv1"; };
+          uri = lib.mkOption { type = lib.types.str; example = "qemu+ssh://root@192.168.50.10/system"; };
+          ssh = lib.mkOption { type = lib.types.str; default = ""; example = "root@192.168.50.10"; };
+          pool = lib.mkOption { type = lib.types.str; default = "default"; };
+        };
+      });
+      default = [ ];
+      description = ''
+        Remote libvirt nodes. Empty = local daemon (empty LIBVIRT_URI/REMOTE_SSH).
+        Exposed to the service via HYPERVISORS (JSON). Every bound API request takes ?hv=<name>.
+      '';
+    };
+
+    libvirtPool = lib.mkOption { type = lib.types.str; default = "default"; description = "Default libvirt pool (single-host mode)."; };
+    isoDirs = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "/var/lib/libvirt/isos" ]; description = "Remote ISO directories (REMOTE_ISO_DIRS)."; };
+    backupDir = lib.mkOption { type = lib.types.str; default = "/var/lib/libvirt/backups"; description = "qcow2 backup directory (on the hypervisor in remote mode)."; };
+    backupKeep = lib.mkOption { type = lib.types.int; default = 3; description = "Backup rotation count per VM."; };
+
+    manageLibvirtd = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Enable virtualisation.libvirtd + qemu on this machine (panel + host combined). Set to false when the hypervisor is remote.";
+    };
+
+    openFirewallForSerialSsh = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Open SERIAL_SSH_PORT in the firewall.";
+    };
+
+    serialSsh = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          port = lib.mkOption { type = lib.types.port; default = 2222; };
+          publicEndpoint = lib.mkOption { type = lib.types.str; default = ""; example = "vm-ssh.example.com:2222"; };
+        };
+      });
+      default = null;
+      description = "SSH → serial console proxy (auth = public key of an account assigned to the VM).";
+    };
+
+    smtp = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          host = lib.mkOption { type = lib.types.str; example = "mail.example.com"; };
+          port = lib.mkOption { type = lib.types.port; default = 587; };
+          user = lib.mkOption { type = lib.types.str; default = ""; };
+          passwordFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "File containing SMTP_PASS (outside the store)."; };
+          from = lib.mkOption { type = lib.types.str; default = ""; example = "vm-manager <noreply@example.com>"; };
+          tls = lib.mkOption { type = lib.types.enum [ "ssl" "starttls" "off" ]; default = "starttls"; };
+        };
+      });
+      default = null;
+      description = "Outbound relay (invites + password reset). Null = emails disabled (admin copies the URL from the API response).";
+    };
+
+    extraEnv = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = { POOL_ALERT_PCT = "90"; VNC_LISTEN = "127.0.0.1"; };
+      description = "Free-form environment variables (WEBHOOK_URL, TOTP_FILE, FETCH_ALLOW_HOSTS, …).";
+    };
+
+    apiKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Pre-provisioned VM_API_KEY file (sops/agenix). Otherwise generated on activation at dataDir/api.key (600).";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.hypervisors == [ ] || builtins.all (h: h.uri != "") cfg.hypervisors;
+        message = "services.vm-manager.hypervisors: every entry must define uri.";
+      }
+    ];
+
+    users.users.${cfg.user} = {
+      isSystemUser = true;
+      group = cfg.user;
+      home = cfg.dataDir;
+      description = "KisaVM panel";
+    };
+    users.groups.${cfg.user} = { };
+
+    # Local hypervisor (optional): libvirtd + qemu + client tools.
+    virtualisation.libvirtd.enable = lib.mkIf cfg.manageLibvirtd true;
+    virtualisation.libvirtd.qemu.package = lib.mkIf cfg.manageLibvirtd pkgs.qemu_kvm;
+    users.users.${cfg.user}.extraGroups = lib.mkIf cfg.manageLibvirtd [ "libvirtd" "kvm" ];
+
+    environment.systemPackages = [
+      (pkgs.writeShellScriptBin "vm" ''
+        exec ${pkgs.bash}/bin/bash ${cfg.package}/vm "$@"
+      '')
+    ] ++ lib.optionals cfg.manageLibvirtd [ pkgs.libvirt pkgs.virt-manager pkgs.qemu_kvm ];
+
+    systemd.tmpfiles.rules = [
+      "d ${cfg.dataDir} 0700 ${cfg.user} ${cfg.user} -"
+      "d ${cfg.dataDir}/ssh 0700 ${cfg.user} ${cfg.user} -"
+      "d /var/lib/libvirt/isos 0755 root root -"
+      "d /var/lib/libvirt/backups 0755 root root -"
+    ];
+
+    # Secrets outside the store: 256-bit API key + SSH keypair towards the hypervisor(s).
+    system.activationScripts.vm-manager-secrets = {
+      text = ''
+        set -eu
+        DIR="${cfg.dataDir}"
+        install -d -m 0700 -o ${cfg.user} -g ${cfg.user} "$DIR" "$DIR/ssh"
+        ${lib.optionalString (cfg.apiKeyFile != null) ''
+          install -m 0600 -o ${cfg.user} -g ${cfg.user} "${cfg.apiKeyFile}" "$DIR/api.key"
+        ''}
+        if [ ! -s "$DIR/api.key" ]; then
+          ${pkgs.bun}/bin/bun "${cfg.package}/genkey.ts" --out "$DIR/api.key" >/dev/null || {
+            KEY="vm_$(${pkgs.openssl}/bin/openssl rand -hex 32)"
+            printf '%s' "$KEY" > "$DIR/api.key"
+          }
+          chmod 600 "$DIR/api.key"
+          chown ${cfg.user}:${cfg.user} "$DIR/api.key"
+          echo "[vm-manager] API key generated: sudo cat $DIR/api.key" >&2
+        fi
+        if [ ! -f "$DIR/ssh/id_hv" ]; then
+          ${pkgs.openssh}/bin/ssh-keygen -t ed25519 -N "" -f "$DIR/ssh/id_hv" -C "vm-manager@$(hostname)"
+          chmod 600 "$DIR/ssh/id_hv"
+          chown ${cfg.user}:${cfg.user} "$DIR/ssh/id_hv" "$DIR/ssh/id_hv.pub"
+          echo "[vm-manager] SSH keypair generated: sudo cat $DIR/ssh/id_hv.pub (add it to the hypervisor authorized_keys)" >&2
+        fi
+        # known_hosts: keyscan every remote host (TOFU on activation, verified afterwards).
+        ${lib.concatMapStringsSep "\n" (h:
+          let m = builtins.match ".*@([^:/]+).*" (if h.ssh != "" then h.ssh else h.uri);
+              host = if m == null then "" else builtins.head m;
+          in lib.optionalString (host != "") ''
+            ${pkgs.openssh}/bin/ssh-keyscan -t ed25519 ${lib.escapeShellArg host} 2>/dev/null \
+              | ${pkgs.gnugrep}/bin/grep -v "^#" >> "$DIR/ssh/known_hosts_hv" || true
+          '') cfg.hypervisors}
+        [ -f "$DIR/ssh/known_hosts_hv" ] && { chmod 600 "$DIR/ssh/known_hosts_hv"; chown ${cfg.user}:${cfg.user} "$DIR/ssh/known_hosts_hv"; sort -u "$DIR/ssh/known_hosts_hv" -o "$DIR/ssh/known_hosts_hv" || true; }
+      '';
+      deps = [ ];
+    };
+
+    # SSH client locked towards hypervisors (dedicated key + known_hosts).
+    programs.ssh.extraConfig = lib.mkIf (cfg.hypervisors != [ ]) (
+      lib.concatMapStringsSep "\n" (h:
+        let m = builtins.match ".*@([^:/]+).*" (if h.ssh != "" then h.ssh else h.uri);
+            host = if m == null then "" else builtins.head m;
+        in lib.optionalString (host != "") ''
+          Host ${host}
+            IdentityFile ${cfg.dataDir}/ssh/id_hv
+            UserKnownHostsFile ${cfg.dataDir}/ssh/known_hosts_hv
+            IdentitiesOnly yes
+        '') cfg.hypervisors
+    );
+
+    networking.firewall.allowedTCPPorts = lib.mkIf (cfg.serialSsh != null && cfg.openFirewallForSerialSsh) [ cfg.serialSsh.port ];
+
+    systemd.services.vm-manager = {
+      description = "KisaVM - QEMU/KVM VM dashboard";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ] ++ lib.optionals cfg.manageLibvirtd [ "libvirtd.service" ];
+      environment =
+        {
+          HOST = cfg.host;
+          PORT = toString cfg.port;
+          VM_API_KEY_FILE = "${cfg.dataDir}/api.key";
+          USERS_DB_FILE = "${cfg.dataDir}/users.db";
+          STATS_DB_FILE = "${cfg.dataDir}/stats.db";
+          AUDIT_FILE = "${cfg.dataDir}/audit.jsonl";
+          SCHEDULE_FILE = "${cfg.dataDir}/schedules.json";
+          AVATAR_DIR = "${cfg.dataDir}/avatars";
+          SSH_KEY_FILE = "${cfg.dataDir}/ssh/id_hv";
+          SSH_KNOWN_HOSTS_FILE = "${cfg.dataDir}/ssh/known_hosts_hv";
+          LIBVIRT_POOL = cfg.libvirtPool;
+          REMOTE_ISO_DIRS = lib.concatStringsSep "," cfg.isoDirs;
+          BACKUP_DIR = cfg.backupDir;
+          BACKUP_KEEP = toString cfg.backupKeep;
+          APP_URL = if cfg.appUrl != "" then cfg.appUrl else "http://${cfg.host}:${toString cfg.port}";
+          CONSOLE_URL_BASE = if cfg.appUrl != "" then cfg.appUrl else "";
+          HYPERVISORS = if cfg.hypervisors == [ ] then "" else builtins.readFile hypervisorsJson;
+        }
+        // lib.optionalAttrs (cfg.serialSsh != null) {
+          SERIAL_SSH_PORT = toString cfg.serialSsh.port;
+          SERIAL_SSH_HOST = cfg.host;
+          SERIAL_SSH_HOST_KEY_FILE = "${cfg.dataDir}/ssh/serial_host_ed25519";
+          SERIAL_SSH_PUBLIC = cfg.serialSsh.publicEndpoint;
+        }
+        // lib.optionalAttrs (cfg.smtp != null) {
+          SMTP_HOST = cfg.smtp.host;
+          SMTP_PORT = toString cfg.smtp.port;
+          SMTP_USER = cfg.smtp.user;
+          SMTP_FROM = if cfg.smtp.from != "" then cfg.smtp.from else "vm-manager <noreply@${cfg.smtp.host}>";
+          SMTP_TLS = cfg.smtp.tls;
+        }
+        // cfg.extraEnv;
+      serviceConfig = {
+        Type = "simple";
+        User = cfg.user;
+        Group = cfg.user;
+        WorkingDirectory = cfg.package;
+        ExecStart = "${pkgs.bun}/bin/bun ${cfg.package}/server.ts";
+        Restart = "on-failure";
+        RestartSec = "3s";
+        # File-based secrets (never in the store / Nix env):
+        EnvironmentFile = lib.mkIf (cfg.smtp != null && cfg.smtp.passwordFile != null) [ "-${cfg.smtp.passwordFile}" ];
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = "read-only";
+        PrivateTmp = true;
+        ProtectKernelTunables = true;
+        ProtectControlGroups = true;
+        RestrictSUIDSGID = true;
+        ReadWritePaths = [ cfg.dataDir "/var/lib/libvirt" ];
+        UMask = "0077";
+      };
+    };
+  };
+
+  meta.maintainers = [ ];
+}

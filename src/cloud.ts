@@ -1,4 +1,4 @@
-// cloud.ts - Cloud-init : validation, seeds, images.
+// cloud.ts - Cloud-init: validation, seeds, images.
 import type { HV } from "./types.js";
 import { run, sshRun, sshBase, sq } from "./exec.js";
 import { bad } from "./respond.js";
@@ -18,11 +18,11 @@ export interface CloudCreateOpts {
   username: string;
   sshKeys: string[];
   sudo: boolean;
-  /** Console password in CLEAR, transient (hashed before user-data, never logged). */
+  /** Console password in PLAIN TEXT, transient (hashed before user-data, never logged). */
   password: string | null;
 }
 
-// Validates the `cloud` block of POST /api/vms (SSH-only: never a password).
+// Validate the `cloud` block of POST /api/vms (SSH-only: never a password).
 // Same convention as checkOwner: fills out, returns a Response on error.
 export function checkCloud(
   b: any,
@@ -45,9 +45,9 @@ export function checkCloud(
   }
   const rawKeys = Array.isArray(cl.sshKeys) ? cl.sshKeys : [];
   // Serial/TTY console password (optional, no complexity enforced:
-  // just the bcrypt limit so the check is exact). SSH stays
-  // key-only in all cases (ssh_pwauth: false): with no key AND no password,
-  // no entry is possible.
+  // just the bcrypt limit so verification stays exact). SSH stays
+  // keys-only in all cases (ssh_pwauth: false): with neither key nor password,
+  // no login is possible.
   const password = String(cl.password ?? "");
   if (password.length > 72) return bad("password: 72 characters maximum (bcrypt limit)", 400);
   if ((!rawKeys.length && !password) || rawKeys.length > 10) return bad("access required: 1 to 10 SSH keys and/or a password (serial console)", 400);
@@ -64,7 +64,7 @@ export function checkCloud(
   return null;
 }
 
-/** Verifies the checksum of a downloaded base image (best-effort: warns if checksums are unreachable). */
+/** Verify the checksum of a downloaded base image (best-effort: warn if sums are unreachable). */
 export async function verifyCloudImage(id: string, imgId: string, path: string, hv: HV): Promise<void> {
   const job = fetches.get(id);
   const img = CLOUD_IMAGES[imgId];
@@ -122,9 +122,9 @@ export async function putFileRemote(hv: HV, remotePath: string, data: Uint8Array
   return { ok: true };
 }
 
-/** Builds the NoCloud seed (user-data/meta-data/network-config) and drops it on the hypervisor side.
-  * The seed STAYS attached to the VM (persistent cdrom, ~360 KB): deleting it
-  * would break boot (QEMU requires the backing file). Returns its hv path. */
+/** Build the NoCloud seed (user-data/meta-data/network-config) and drop it on the hypervisor.
+ * The seed STAYS attached to the VM (persistent cdrom, ~360 KB): deleting it
+ * would break boot (QEMU requires the backing file). Returns its hv path. */
 export async function buildAndUploadSeed(hv: HV, vmId: string, userData: string, metaData: string, networkConfig: string): Promise<{ ok: boolean; seedPath?: string; error?: string }> {
   const work = tmpdir() + "/vm-seed-" + randomBytes(6).toString("hex");
   try {
@@ -170,7 +170,7 @@ export async function makeSeedIso(workDir: string, outIso: string): Promise<{ ok
   return { ok: false, error: lastErr };
 }
 
-/** Small text GET (checksums), 60 s timeout. Null on failure. */
+/** Small text GET (checksums), 60s timeout. Null on failure. */
 export async function fetchText(url: string): Promise<string | null> {
   const r = await run(["curl", "-sSLf", "--max-time", "60", url]);
   return r.code === 0 ? r.out : null;

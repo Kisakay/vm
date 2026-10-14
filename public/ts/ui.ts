@@ -14,7 +14,7 @@ let lastToastSig = "";
 let lastToastAt = 0;
 
 export function toast(title: string, desc = "", ok = true): void {
-  // Anti-spam: the same error repeated (auto poll down) = a single notification.
+  // Anti-spam: same repeated error (auto-poll down) = a single notification.
   const now = Date.now();
   const sig = (ok ? "ok:" : "err:") + title + "\n" + desc;
   if (!ok && sig === lastToastSig && now - lastToastAt < 15000) return;
@@ -82,7 +82,7 @@ export function skelRows(n = 3, h = 44): string {
   return '<div style="display:grid;gap:10px" aria-hidden="true">' + s + "</div>";
 }
 
-/** Expiry badge (VM or pending): empty if no date. */
+/** Expiry badge (VM or pending): empty when no date. */
 export function expiryBadge(expiresAt: string | null | undefined): string {
   if (!expiresAt) return "";
   const d = new Date();

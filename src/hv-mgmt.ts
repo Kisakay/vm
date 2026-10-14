@@ -1,4 +1,4 @@
-// hv-mgmt.ts: Node management (database, SSH config).
+// hv-mgmt.ts - Node management (DB, SSH config).
 import type { HV } from "./types.js";
 import { parseHVs, setHVs, HVS } from "./hv.js";
 import { udb } from "./store.js";
@@ -13,7 +13,7 @@ export function hvHostOf(hv: { ssh: string; uri: string }): string {  const s = 
   return m ? m[1] : "";
 }
 
-/** Node active? (1 by default: env without database, unknown node). */
+/** Active node? (1 by default: env without DB, unknown node). */
 export function hvActive(h: HV): number {
   try {
     if (!udb()) return 1;
@@ -40,13 +40,13 @@ export function validateHvInput(b: any): { name: string; uri: string; ssh: strin
   return { name, uri, ssh, pool };
 }
 
-/** Loads nodes from the database. Empty/missing -> env/Nix config (fallback). */
+/** Load nodes from the DB. Empty/missing → env/Nix config (fallback). */
 export function loadHVsFromDb(): HV[] {
   try {
     if (!udb()) return [];
     // Active only: an inactive node (or an emptied row) must
-    // never become the live HVS (incident 2026-10-10: legacy emptied -> all
-    // virsh went local, panel totally broken).
+    // never become the live HVS (2026-10-10 incident: emptied legacy → all
+    // virsh went local, panel fully broken).
     const rows = listHypervisors().filter((r) => r.active);
     if (!rows.length) return [];
     return rows.map((r) => ({
@@ -58,10 +58,10 @@ export function loadHVsFromDb(): HV[] {
   }
 }
 
-/** One-time import of the Nix/env config into the database (zero regression),
-  * plus self-repair of the emptied legacy row (Nix is authoritative for
-  * the default node; a deliberate deactivation keeps its URI and
-  * is never touched here). */
+/** One-time import of Nix/env config into the DB (zero regression),
+ * plus auto-repair of the emptied legacy row (Nix is authoritative for
+ * the default node; a voluntary deactivation keeps its URI and
+ * is never touched here). */
 export function importNixHVs(): void {
   try {
     if (!udb()) return;
@@ -111,15 +111,15 @@ export function needDbForImport(h: HV): void {
   );
 }
 
-/** Reloads HVS from the database (called at boot and by /api/hypervisors/reload). */
+/** Reload HVS from the DB (called at boot and by /api/hypervisors/reload). */
 export function reloadHVs(): HV[] {
   const fromDb = loadHVsFromDb();
   if (fromDb.length) {
     setHVs(fromDb);
     if (HVS.length > 1) console.error(`[hv] ${HVS.length} hypervisors (base): ${HVS.map((h) => h.name).join(", ")}`);
   } else {
-    // Nix fallback: deactivating the only node never cuts the panel
-    // (intended; to cut it, stop the service).
+    // Nix fallback: disabling the only node never cuts off the panel
+    // (intended - to cut it off, stop the service).
     try {
       if (udb() && listHypervisors().length) {
         console.error("[hv] no active node in database; falling back to Nix config");
@@ -130,7 +130,7 @@ export function reloadHVs(): HV[] {
   return HVS;
 }
 
-/** Multiplexing SSH config of remote nodes (included via static Include, see Nix module). */
+/** SSH multiplexing config for remote nodes (included via static Include, see Nix module). */
 export function writeHvSshConfig(): void {
   try {
     const dir = sshDir() + "/config.d";
@@ -157,7 +157,7 @@ export function writeHvSshConfig(): void {
   }
 }
 
-/** Purges ControlMaster sockets (stale connections after reload/removal). */
+/** Purge ControlMaster sockets (stale connections after reload/deletion). */
 export function purgeHvControlMasters(): void {
   try {
     for (const f of readdirSync(sshDir())) {

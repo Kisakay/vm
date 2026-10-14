@@ -1,6 +1,6 @@
 import type { RouteName } from "./types.js";
 
-/** Hash navigation + re-render point (wired by router.ts, without a cycle). */
+/** Hash navigation + re-render entry point (wired by router.ts, no cycle). */
 
 export interface ParsedRoute {
   name: RouteName | string;

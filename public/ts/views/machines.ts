@@ -432,7 +432,7 @@ function bindCards(box: HTMLElement): void {
 }
 
 export function paintBulk(): void {
-  // Purges vanished VMs (deleted / other hypervisor): otherwise the counter lies.
+  // Purge vanished VMs (deleted / other hypervisor): else the counter lies.
   const alive = new Set(VM_CACHE.map((v) => v.name));
   for (const k of Object.keys(SELECT)) {
     if (!SELECT[k] || !alive.has(k)) delete SELECT[k];
@@ -446,7 +446,7 @@ export function paintBulk(): void {
   bar.setAttribute("aria-hidden", n > 0 && onMachines ? "false" : "true");
   const lbl = document.getElementById("bulk-n");
   if (lbl) lbl.textContent = String(n);
-  // "Select all" checkbox: checked / indeterminate depending on the actual selection.
+  // "Select all" checkbox: checked / indeterminate per the real selection.
   const all = document.getElementById("sel-all") as HTMLInputElement | null;
   if (all) {
     const ids = filteredVMs().map((v) => v.name);

@@ -1,4 +1,4 @@
-// static.ts: Static files + frontend transpile.
+// static.ts - Static files + frontend transpile.
 import { bad } from "./respond.js";
 
 export let indexCache: string | null = null;
@@ -16,7 +16,7 @@ export const MIME: Record<string, string> = {
   ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
 };
 
-// No browser cache on the frontend (otherwise updates are invisible: old JS + old HTML).
+// No browser cache on the frontend (otherwise invisible updates: stale JS + stale HTML).
 export const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 
 // Static file under public/<dir> (shared anti-traversal guard).

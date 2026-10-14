@@ -11,7 +11,7 @@ interface PalItem {
   label: string;
   hint: string;
   run: () => void;
-  /** Visible to admins only (hidden in read-only). */
+  /** Visible to admins only (hidden read-only). */
   admin?: boolean;
   /** Actions on one's own VMs (admin + user accounts, hidden for reader). */
   owner?: boolean;

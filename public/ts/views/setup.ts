@@ -8,7 +8,7 @@ import { dropMenuHTML, bindDropMenu } from "../dropmenu.js";
 import { brandTile } from "./isos.js";
 import type { PendingVm, IsoFile } from "../types.js";
 
-/** Software setup by the owner of a pending VM (delegated wizard): ISO or cloud-init. */
+/** Software setup by a pending VM's owner (delegated wizard): ISO or cloud-init. */
 export async function vSetup(id: string): Promise<void> {
   view(skelPage());
   try {
@@ -28,7 +28,7 @@ export async function vSetup(id: string): Promise<void> {
     const isos = await fetchISOs();
     paintIsoOptions(isos);
   } catch {
-    /* empty catalog: manual entry possible */
+    /* empty catalog: manual entry still possible */
   }
 }
 
@@ -174,7 +174,7 @@ function paintSetup(pd: PendingVm): void {
               },
             }
           : { method: "iso", iso: g("s-iso-man").trim() || isoPick };
-      // Local mirror of the validation (the backend has the final say): avoids the empty round trip.
+      // Local mirror of validation (the backend decides): avoids an empty round-trip.
       if (method === "cloud") {
         const cl = (body.cloud ?? {}) as { username?: string; sshKeys?: string[]; password?: string };
         const pw = String((document.getElementById("s-password") as HTMLInputElement | null)?.value ?? "");

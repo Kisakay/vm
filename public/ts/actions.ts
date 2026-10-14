@@ -55,7 +55,7 @@ export async function bulkAct(action: string, label: string): Promise<void> {
   renderCurrent();
 }
 
-/** Generic confirmation modal (reboot/stop/force…): resolves true if confirmed. */
+/** Generic confirmation modal (reboot/stop/force…): resolves true when confirmed. */
 export interface ConfirmOpts {
   icon: string;
   title: string;
@@ -116,7 +116,7 @@ export function confirmDlg(o: ConfirmOpts): Promise<boolean> {
   });
 }
 
-/** Stop/reboot/force with confirmation (start goes straight through, harmless). */
+/** Stop/reboot/force with confirmation (start goes through directly, harmless). */
 export async function askAct(name: string, action: string): Promise<void> {
   if (action === "shutdown") {
     if (!(await confirmDlg({ icon: "power", title: t("cf_shutdown_t"), name, desc: t("cf_shutdown_d"), confirm: t("stop") }))) return;
@@ -128,7 +128,7 @@ export async function askAct(name: string, action: string): Promise<void> {
   await act(name, action);
 }
 
-/** Grouped stop with confirmation (count + names). */
+/** Bulk stop with confirmation (count + names). */
 export async function askBulkStop(): Promise<void> {
   const names = Object.keys(SELECT).filter((n) => SELECT[n]);
   if (!names.length) return;
@@ -182,13 +182,13 @@ export async function openConsole(name: string): Promise<void> {
   }
 }
 
-// Freshness duration of a prefetched href (90 s token on the server side).
+// Freshness window of a prefetched href (90s token server-side).
 const CONSOLE_HREF_TTL_MS = 60_000;
 
-/** Real console link button: <a target=_blank> with a real href.
- * - href prefetched on hover (middle click / copy link / screen reader);
- * - left click: fresh href → native navigation, otherwise synchronous POST inside the
- *   gesture (`about:blank` tab opened BEFORE the await → never blocked as a popup).
+/** True console button-link: <a target=_blank> with a real href.
+ * - href prefetched on hover (middle-click / copy link / screen reader);
+ * - left click: fresh href → native navigation, else synchronous POST within the
+ *   gesture (`about:blank` tab opened BEFORE the await → never blocked as popup).
  */
 export function bindConsoleLink(el: HTMLAnchorElement, name: string): void {
   let at = 0;

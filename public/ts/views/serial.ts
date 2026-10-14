@@ -4,7 +4,7 @@ import { t } from "../i18n/index.js";
 import { ic, esc } from "../utils.js";
 import { go } from "../nav.js";
 
-// UMD vendored locally (/xterm/*, 100% local, loaded on demand).
+// Local vendored UMD (/xterm/*, 100% local, loaded on demand).
 declare const Terminal: any;
 declare const FitAddon: any;
 
@@ -88,7 +88,7 @@ export async function vSerial(name: string): Promise<void> {
       try {
         fit.fit();
       } catch {
-        /* container hidden */
+        /* hidden container */
       }
     };
     window.addEventListener("resize", onResize);

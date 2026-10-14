@@ -1,4 +1,4 @@
-// storage.ts: Storage: pools, volumes, backups.
+// storage.ts - Storage: pools, volumes, backups.
 import type { HV } from "./types.js";
 import { HVS, curHV } from "./hv.js";
 import { run, sq, sshRaw, sshRun, virshCmd } from "./exec.js";
@@ -26,16 +26,16 @@ export async function volPath(pool: string, vol: string, _hv: HV = curHV()): Pro
   return r.out.split("\n")[0].trim();
 }
 
-/** Folder path of a pool (dir/fs) via `pool-dumpxml`. Null if not found. */
+/** Pool directory path (dir/fs) via `pool-dumpxml`. Null if not found. */
 export async function poolDirPath(pool: string, hv: HV = curHV()): Promise<string | null> {
   const r = await run(virshCmd(["pool-dumpxml", pool], hv));
   if (r.code !== 0) return null;
   return parseHvPoolPath(r.out);
 }
 
-/** Tells libvirt about a file dropped outside its control in a dir/fs pool
+/** Notifies libvirt about a file dropped outside its control into a dir/fs pool
  * (downloaded base image, manual copy): without a rescan, `vol-info` stays
- * blind and the wizard blocks on "base image missing". Best-effort. */
+ * blind and the wizard blocks on "missing base image". Best-effort. */
 export async function refreshPool(poolName: string, hv: HV = curHV()): Promise<boolean> {
   const r = await run(virshCmd(["pool-refresh", "--pool", poolName], hv));
   if (r.code !== 0) audit("cloud-fetch", poolName, "pool-refresh: " + (r.err || ("exit " + r.code)));
@@ -49,7 +49,7 @@ export async function volHasBacking(pool: string, vol: string, hv: HV = curHV())
   return /<backingStore>\s*<path>[^<]+<\/path>/.test(r.out);
 }
 
-/** Writes a small file on the remote hypervisor (proven pattern from the ISO upload). */
+/** Writes a small file on the remote hypervisor (proven ISO upload pattern). */
 export async function listBackups(name: string, hv: HV = curHV()): Promise<{ ok: boolean; rows?: Array<{ name: string; size: number }>; error?: string }> {
   await ensureBackupDir(hv);
   const r = hv.remote ? await sshRun(["ls", "-l", "--block-size=1", BACKUP_DIR], hv) : await run(["ls", "-l", "--block-size=1", BACKUP_DIR]);
@@ -129,9 +129,9 @@ export async function runRestore(name: string, file: string, id: string, hv: HV 
   }
 }
 
-// ---------- automatic snapshots (scheduled) ----------
-// Named auto-YYYYMMDD-HHMM (sortable), disk only + atomic: safe when hot.
-// Retention: we NEVER touch anything but auto-* (manual ones are sacred).
+// ---------- scheduled automatic snapshots ----------
+// Named auto-YYYYMMDD-HHMM (sortable), disk-only + atomic: hot-safe.
+// Retention: NEVER touch anything but auto-* (manual ones are sacred).
 export async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV()): Promise<void> {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
@@ -151,7 +151,7 @@ export async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV
   }
   audit("snapshot", T + dname, `scheduled ${snap} ok`);
   notify("vm.snapshot", { hv: hv.name, vm: dname, snapshot: snap, ok: true, scheduled: true });
-  // Retention: keeps the `keep` most recent, deletes the older auto-*.
+  // Retention: keep the `keep` most recent, delete older auto-* ones.
   try {
     const ls = await run(virshCmd(["snapshot-list", name]));
     if (ls.code !== 0) return;
@@ -170,7 +170,7 @@ export async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV
 }
 
 // Resolves the storage pool before any volume creation: existence,
-// active state (pool-start attempted if inactive), auto fallback to the first pool
+// active state (pool-start attempted if inactive), auto-fallback to the first pool
 export async function resolvePool(requested?: string): Promise<{ ok: boolean; pool?: string; auto?: boolean; error?: string }> {
   const want = (requested ?? "").trim() || curHV().pool;
   const lp = await run(virshCmd(["pool-list", "--all"]));

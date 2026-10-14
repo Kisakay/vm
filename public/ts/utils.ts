@@ -1,6 +1,6 @@
-/** Pure DOM + format helpers (no dependency). */
+/** Pure DOM + format helpers (no dependencies). */
 
-/** Gets an element that MUST exist (otherwise bug → explicit error). */
+/** Gets an element that MUST exist (otherwise a bug → explicit error). */
 export function $(s: string): HTMLElement {
   const el = document.querySelector(s);
   if (!el) throw new Error("missing element: " + s);

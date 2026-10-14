@@ -1,4 +1,4 @@
-// ws.ts: Tickets + WebSocket loops (serial, stats, live).
+// ws.ts - Tickets + WebSocket loops (serial, stats, live).
 import type { Role } from "./types.js";
 import { hvByName, defaultHv, hvStore } from "./hv.js";
 import type { HV } from "./types.js";
@@ -13,7 +13,7 @@ import { deleteExpiredSessions } from "../users.js";
 export const consoleTokens = new Map<string, { host: string; port: number; expires: number }>();
 export const statTickets = new Map<string, { name: string; hv: string; expires: number }>();
 export const serialTickets = new Map<string, { name: string; hv: string; expires: number }>();
-/** Ephemeral tickets of the global live channel (inventory + host stats). */
+/** Ephemeral tickets for the global live channel (inventory + host stats). */
 export const liveTickets = new Map<string, { role: Role; userId?: string; hv: string; expires: number }>();
 setInterval(() => {
   const now = Date.now();
@@ -44,7 +44,7 @@ export async function startSerial(ws: any, name: string): Promise<void> {
   const dec = new TextDecoder();
   let proc: any;
   // `virsh console` requires a controlling terminal: `script -qec` allocates a
-  // PTY (stdin/stdout remain pipes on the Bun side). Without it: "Cannot run
+  // PTY (stdin/stdout stay pipes on the Bun side). Without it: "Cannot run
   // interactive console without a controlling TTY".
   const cmd = virshCmd(["console", "--force", name], hv).map(sq).join(" ");
   try {
@@ -78,7 +78,7 @@ export async function startSerial(ws: any, name: string): Promise<void> {
   })();
   const code = await proc.exited.catch(() => -1);
   try { ws.data.serialProc = null; } catch {}
-  // Fast exit + stderr = the VM probably has no serial console.
+  // Fast exit + stderr = the VM likely has no serial console.
   if (errText.trim()) {
     try { ws.send("\r\n[virsh console: " + errText.trim().split("\n").slice(0, 3).join(" | ") + "]\r\n"); } catch {}
   } else if (code !== 0) {
@@ -108,8 +108,8 @@ export async function startStatLoop(ws: any) {  const name: string = ws.data.sta
   try { ws.close(); } catch {}
 }
 
-/** Global live channel: host push / 5 s (admin), inventory / 10 s (filtered by role).
- *  The client subscribes at login; if it drops, HTTP fallback on the client. */
+/** Global live channel: host push / 5s (admin), inventory / 10s (role-filtered).
+ *  The client subscribes at login; on drop, client-side HTTP fallback. */
 export async function startLiveLoop(ws: any) {
   const role = ws.data.liveRole as Role;
   const userId = ws.data.liveUserId as string | undefined;

@@ -49,7 +49,7 @@ function bindStatic(): void {
       paintMachines();
     }
   });
-  // Language change: re-renders the current view (the settings tab is kept).
+  // Language switch: re-renders the current view (settings tab is preserved).
   window.addEventListener("vm:langchange", () => {
     if (document.getElementById("view-inner")?.innerHTML) renderCurrent();
   });
@@ -79,7 +79,7 @@ async function bootInner(): Promise<void> {
   initRouter();
   initPalette(getBearer);
   setOnUnauthorized(() => logout());
-  // Public invite / reset link: no need to be logged in.
+  // Public invitation / reset link: no login required.
   const spm = (location.hash || "").match(/^#\/set-password\?token=([0-9a-f]+)/);
   if (spm) {
     renderSetPassword(spm[1]);
@@ -94,8 +94,8 @@ async function bootInner(): Promise<void> {
       serialSsh?: string | null;
       version?: string;
     };
-    // Anti version-mix guard: the shell embeds the served version.
-    // Shell WITHOUT meta tag = older than versioning → necessarily stale.
+    // Version-mix guard: the shell embeds the served version.
+    // Shell WITHOUT meta tag = predates versioning → necessarily stale.
     const metaV = document.querySelector('meta[name="app-version"]')?.getAttribute("content") || "";
     if (!metaV) {
       showFatal(
@@ -114,17 +114,17 @@ async function bootInner(): Promise<void> {
     const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired, serialSsh: h.serialSsh || null };
     setEnvInfo(env);
   } catch {
-    /* backend unreachable: the login will show the error */
+    /* backend unreachable: login will show the error */
   }
   if (!getKey() && !sessionStorage.getItem("vm_sess")) {
-    // First start: onboarding rather than login.
+    // First boot: onboarding instead of login.
     try {
       const ob = (await (await fetch("/api/onboarding")).json()) as { needed?: boolean };
       if (ob.needed) renderOnboarding();
     } catch {
-      /* backend unreachable: the login will show the error */
+      /* backend unreachable: login will show the error */
     }
-    hideSplash(); // login (ou onboarding) visible, plus d'overlay
+    hideSplash(); // login (or onboarding) visible, no more overlay
     return;
   }
   try {
@@ -135,7 +135,7 @@ async function bootInner(): Promise<void> {
     try {
       const hj = (await api("/api/hypervisors")) as { hypervisors: import("./types.js").Hypervisor[] };
       loadPersistedHv();
-      // Selector = active nodes only (inactive ones remain manageable on the Nodes page).
+      // Selector = active nodes only (inactive ones stay manageable on the Nodes page).
       setHVs((hj.hypervisors || []).filter((h) => h.active !== 0));
     } catch {
       /* backend without multi-hv: single selection */
@@ -144,9 +144,9 @@ async function bootInner(): Promise<void> {
   } catch {
     sessionStorage.removeItem("vm_key");
     setSession(null);
-    hideSplash(); // stay on the login, without overlay
+    hideSplash(); // stay on login, without overlay
   }
 }
 
-// "Log in" button et al.: the auth module exposes doLogin via the form (bound here).
+// "Sign in" button et al.: the auth module exposes doLogin via the form (bound here).
 void boot();

@@ -5,9 +5,9 @@ import type { VM, PendingVm, HostStats } from "./types.js";
 
 /**
  * Global live channel (inventory + host stats): a single WebSocket for
- * the whole app, wired at login. Replaces list polling (15 s)
- * and host polling (5 s); automatic HTTP fallback if the socket drops.
- * Views subscribe on mount (subscriptions are forgotten on each navigation).
+ * the whole app, connected at login. Replaces list polling (15s)
+ * and host polling (5s); automatic HTTP fallback if the socket drops.
+ * Views subscribe on mount (subscriptions forgotten on each navigation).
  */
 
 type VmsCb = () => void;
@@ -30,7 +30,7 @@ export function onLiveVms(cb: VmsCb): () => void {
   };
 }
 
-/** Push host stats → dashboard. */
+/** Host stats push → dashboard. */
 export function onLiveHost(cb: HostCb): () => void {
   hostSubs.add(cb);
   ensureFallback();
@@ -50,7 +50,7 @@ function emitVms(): void {
     try {
       cb();
     } catch {
-      /* view gone in the meantime */
+      /* view gone meanwhile */
     }
   });
 }
@@ -60,7 +60,7 @@ function emitHost(h: HostStats): void {
     try {
       cb(h);
     } catch {
-      /* view gone in the meantime */
+      /* view gone meanwhile */
     }
   });
 }
@@ -158,12 +158,12 @@ async function wsOnce(): Promise<void> {
   }
 }
 
-/** To be wired once the app is entered (enterApp): survives navigations. */
+/** To wire once the app is entered (enterApp): survives navigations. */
 export function startLive(): void {
   if (started) return;
   started = true;
   // Hidden tab: cut the socket (the server stops its loop),
-  // the fallback timers already go quiet on their own.
+  // fallback timers already stay silent on their own.
   document.addEventListener("visibilitychange", () => {
     if (!started) return;
     if (document.hidden) {

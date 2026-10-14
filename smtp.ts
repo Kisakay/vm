@@ -1,7 +1,7 @@
 // Minimal SMTP client (native Bun, zero deps): invitation + password reset.
 // Modes: ssl (465, implicit TLS), starttls (587, upgrade via socket.upgradeTLS),
 // off (25/local, no encryption). AUTH LOGIN if SMTP_USER/SMTP_PASS are set.
-// Best-effort: errors are logged, the admin gets the URL in the API response.
+// Best-effort: errors are logged, the admin gets the URL from the API response.
 import { randomBytes } from "node:crypto";
 
 export interface SmtpConfig {
@@ -34,7 +34,7 @@ const escHtml = (s: string): string =>
 
 export interface MailContent {
   subject: string;
-  /** Text version (fallback + text clients). */
+  /** Plain-text version (fallback + text clients). */
   text: string;
   /** HTML version (layout, buttons). */
   html: string;
@@ -81,7 +81,7 @@ function mailCode(code: string): string {
 
 const mailIgnore = "<p>If you did not make this request, ignore this message.</p>";
 
-/** Email contents (pure, tested in test.ts). */
+/** Mail contents (pure, tested in test.ts). */
 export function emailChangeMail(newEmail: string, code: string): MailContent {
   return {
     subject: "Confirm your new VM Manager email",
@@ -144,7 +144,7 @@ export function resetMail(appUrl: string, email: string, token: string): MailCon
   };
 }
 
-/** An admin reserves a VM for you: it is up to you to install the software (pending install). */
+/** An admin reserves a VM for you: you install the software (pending install). */
 export function pendingMail(appUrl: string, email: string, display: string, specs: string, pendingId: string): MailContent {
   const link = `${appUrl.replace(/\/$/, "")}/#/setup/${pendingId}`;
   return {
@@ -170,7 +170,7 @@ export function pendingMail(appUrl: string, email: string, display: string, spec
   };
 }
 
-/** One or more existing VMs have just been assigned to an account. */
+/** One or more existing VMs were just assigned to an account. */
 export function assignedMail(appUrl: string, email: string, displays: string[]): MailContent {
   const link = `${appUrl.replace(/\/$/, "")}/#/machines`;
   const list = displays.map((d) => `- ${d}`).join("\n");
@@ -210,7 +210,7 @@ function buildMessage(from: string, to: string, subject: string, text: string, h
     `Message-ID: <${id}@vm-manager>`,
     `MIME-Version: 1.0`,
   ];
-  // Multipart text + HTML (HTML alone would deprive text clients).
+  // Multipart text + HTML (HTML alone would exclude text clients).
   const lines =
     html === null
       ? [
@@ -272,7 +272,7 @@ export async function sendMail(cfg: SmtpConfig, to: string, subject: string, tex
       if (failed) rej(failed);
     });
   };
-  // Possibly multiline response (250-... then 250 ...).
+  // Possibly multiline reply (250-… then 250 …).
   const readReply = async (): Promise<{ code: number; text: string }> => {
     const lines: string[] = [];
     for (;;) {

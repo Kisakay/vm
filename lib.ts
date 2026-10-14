@@ -1,4 +1,4 @@
-// Pure parsers (testable) for virsh output. No side effects.
+// Pure (testable) parsers for virsh output. No side effects.
 export interface NetStat { name: string; dev: string; rxBytes: number; txBytes: number; rxPkts: number; txPkts: number }
 export interface BlockStat { name: string; dev: string; path: string; rdBytes: number; wrBytes: number }
 export interface DomStats {
@@ -53,7 +53,7 @@ export function parseDomstats(out: string): DomStats {
   };
 }
 
-// parse `virsh dommemstat` / `virsh nodememstats` ("key value" or "key : value")
+// parse `virsh dommemstat` / `virsh nodememstats` ("key value" or "key: value")
 export function parseDommemstat(out: string): Record<string, number> {
   const m: Record<string, number> = {};
   for (const line of out.split("\n")) {
@@ -118,7 +118,7 @@ export function parseProcNetDev(out: string): IfaceCounters[] {
 export interface OsInfo { family: "windows" | "linux" | "other"; label: string }
 
 // OS detection from `virsh dumpxml` (+ name as fallback).
-// virt-install writes the detected os-variant in the libosinfo metadata.
+// virt-install writes the detected os-variant into libosinfo metadata.
 export function detectOS(xml: string, name: string): OsInfo {
   const low = (xml + "\n" + name).toLowerCase();
   const meta = xml.match(/libosinfo:os[^>]*id="([^"]+)"/)?.[1]?.toLowerCase() ?? "";
@@ -143,7 +143,7 @@ export interface Graphics { type: string; port: number; listen: string; passwd: 
 
 // <graphics type='vnc' port='5901' autoport='yes' listen='0.0.0.0'>
 // possible passwd='xxx' (inherited from an imported XML or set outside the panel): the panel
-// works with VNC without a password (security = ephemeral token + TLS + login).
+// uses passwordless VNC (security = ephemeral token + TLS + login).
 export function parseGraphics(xml: string): Graphics | null {
   const g = xml.match(/<graphics\s+([^>]*?)\/?>/);
   if (!g) return null;
@@ -152,7 +152,7 @@ export function parseGraphics(xml: string): Graphics | null {
   return { type: attr("type") || "?", port: Number(attr("port")) || 0, listen: attr("listen") || "", passwd: pw.length > 0 };
 }
 
-/** Removes passwd='…' from the <graphics> tags of a libvirt XML (import without a password). */
+/** Remove passwd='…' from <graphics> tags in libvirt XML (passwordless import). */
 export function stripGraphicsPasswd(xml: string): { xml: string; stripped: boolean } {
   let stripped = false;
   const out = xml.replace(/<graphics\b([^>]*?)>/g, (tag) => {
@@ -165,7 +165,7 @@ export function stripGraphicsPasswd(xml: string): { xml: string; stripped: boole
 
 export interface DiskDev { type: string; device: string; target: string; source: string }
 
-// parse `virsh domblklist --details` (header + lines)
+// parse `virsh domblklist --details` (header + rows)
 export function parseDomblklist(out: string): DiskDev[] {
   const rows: DiskDev[] = [];
   for (const line of out.split("\n")) {
@@ -181,7 +181,7 @@ export interface IsoFile { path: string; size: number }
 
 export interface IsoDistro { slug: string; label: string; version: string }
 
-// Guesses the distro from an ISO file name (gallery).
+// Guess the distro from an ISO filename (gallery).
 export function detectIsoDistro(filename: string): IsoDistro | null {
   const low = filename.toLowerCase();
   const ver = (re: RegExp): string => {
@@ -210,7 +210,7 @@ export function detectIsoDistro(filename: string): IsoDistro | null {
 }
 
 // parse `ls -l --block-size=1` (regular .iso files, names with spaces OK,
-// day/month order varies with the locale).
+// day/month order varies by locale).
 export function parseLsL(out: string, dir: string): IsoFile[] {
   const rows: IsoFile[] = [];
   for (const line of out.split("\n")) {
@@ -236,7 +236,7 @@ export function parseSnapshotList(out: string): Snapshot[] {
   return rows;
 }
 
-// Safe ISO file name (basename, .iso, no shell characters).
+// Safe ISO filename (basename, .iso, no shell characters).
 export function sanitizeIsoName(input: string): string {
   const name = (input.split(/[\\/]/).pop() ?? "").trim();
   if (!name.toLowerCase().endsWith(".iso")) throw new Error("the file must have the .iso extension");
@@ -259,7 +259,7 @@ export function parseNetList(out: string): VirtNet[] {
   return rows;
 }
 
-// Domain name from a libvirt XML (<name>…</name>).
+// Domain name from libvirt XML (<name>…</name>).
 export function extractXmlName(xml: string): string | null {
   const m = xml.match(/<name>\s*([^<>\s]+)\s*<\/name>/);
   return m ? m[1] : null;
@@ -278,7 +278,7 @@ export function scheduleDue(entries: ScheduleEntry[], now: Date): ScheduleEntry[
   );
 }
 
-// ---------- TOTP RFC 6238 (SHA-1, 30 s, no dependency) ----------
+// ---------- TOTP RFC 6238 (SHA-1, 30s, no dependencies) ----------
 export function b32decode(s: string): Uint8Array {
   const t = s.trim().replace(/\s+/g, "");
   if (!/^[A-Z2-7]+={0,6}$/i.test(t)) throw new Error("invalid base32 secret");
@@ -348,7 +348,7 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
 }
 
-/** Password policy: returns null if OK, otherwise the reason for refusal. */
+/** Password policy: returns null if OK, otherwise the rejection reason. */
 export function passwordPolicy(pw: string): string | null {
   if (typeof pw !== "string" || pw.length < 12) return "12 characters minimum";
   if (pw.length > 256) return "256 characters maximum";
@@ -380,7 +380,7 @@ const SSH_KEY_TYPES = new Set([
   "sk-ecdsa-sha2-nistp256@openssh.com",
 ]);
 
-/** OpenSSH fingerprint (SHA256:base64-without-padding) of the raw key bytes. */
+/** OpenSSH fingerprint (SHA256:unpadded-base64) of the raw key bytes. */
 export async function sshFingerprintBytes(raw: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", raw as unknown as ArrayBuffer);
   let bin = "";
@@ -389,14 +389,14 @@ export async function sshFingerprintBytes(raw: Uint8Array): Promise<string> {
 }
 
 function sshFingerprintBytesSync(raw: Uint8Array): string {
-  // crypto.subtle is async: a synchronous fallback via pure JS hashing is forbidden -
-  // we go through Bun.hash or node:crypto depending on the env. Here a sync version
-  // minimal: uses a hash implemented below (JS SHA-256, slow but
-  // keys < 1 KiB, called off the hot path).
+  // crypto.subtle is async: sync fallback via pure-JS hashing is off-limits -
+  // use Bun.hash or node:crypto depending on the env. Here a minimal sync
+  // version: uses the embedded hash below (JS SHA-256, slow but
+  // keys < 1KB, called off the hot path).
   return "SHA256:" + sha256base64(raw).replace(/=+$/, "");
 }
 
-// Compact synchronous SHA-256 (public domain, ~60 lines); avoids the import
+// Compact synchronous SHA-256 (public domain, ~60 lines) - avoids importing
 // node:crypto in lib.ts (pure, testable everywhere).
 function sha256base64(data: Uint8Array): string {
   const K = [
@@ -450,7 +450,7 @@ function sha256base64(data: Uint8Array): string {
   return btoa(bin);
 }
 
-/** Parses + validates an OpenSSH public key line (`type base64 [comment]`). Throws if invalid. */
+/** Parse + validate an OpenSSH public key line (`type base64 [comment]`). Throws if invalid. */
 export function parseSshPubkey(input: string): ParsedSshKey {
   const line = (input ?? "").trim().split("\n")[0]?.trim() ?? "";
   if (!line || line.startsWith("#")) throw new Error("empty SSH key");
@@ -473,18 +473,18 @@ export function parseSshPubkey(input: string): ParsedSshKey {
   return { type, b64, fingerprint: sshFingerprintBytesSync(raw) };
 }
 
-/** Profile name (first/last name): 1–64 chars after trim. Returns null if OK, otherwise the reason. */
+/** Profile name (first/last): 1–64 chars after trim. Returns null if OK, otherwise the reason. */
 export function validateProfileName(v: string): string | null {
   const s = (v ?? "").trim();
   if (!s) return "required";
   if (s.length > 64) return "64 characters maximum";
-  // Angle brackets & co: rendering escapes anyway (esc()), but we refuse
-  // control characters and line breaks (single-line fields).
+  // Angle brackets & co: rendering escapes anyway (esc()), but control
+  // characters and line breaks are rejected (single-line fields).
   if (/[\x00-\x1f\x7f]/.test(s)) return "control characters forbidden";
   return null;
 }
 
-/** Image type by magic bytes (png/jpeg/webp). Null if unknown; SVG refused (XSS). */
+/** Image type by magic bytes (png/jpeg/webp). Null if unknown - SVG rejected (XSS). */
 export function avatarKindFromBytes(b: Uint8Array): "png" | "jpeg" | "webp" | null {
   if (!b || b.length < 12) return null;
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return "png";
@@ -524,11 +524,11 @@ export const CLOUD_IMAGES: Record<string, CloudImage> = {
   },
 };
 
-/** Strict RFC 1123 hostname (lowercase, 1–63, no hyphen at the ends). */
+/** Strict RFC 1123 hostname (lowercase, 1–63, no leading/trailing hyphen). */
 export const CLOUD_HOSTNAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 /** Safe Linux username for cloud-init. */
 export const CLOUD_USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
-/** Forbidden users (root, privileged, or colliding with the image's default user). */
+/** Forbidden users (root, role-like, or collision with the image default user). */
 export const CLOUD_RESERVED_USERS = ["root", "admin", "administrator", "toor", "debian", "ubuntu"];
 
 /** Double-quoted YAML scalar (throws on control characters). */
@@ -547,7 +547,7 @@ export interface CloudUserDataOpts {
   passwordHash?: string | null;
 }
 
-/** #cloud-config user-data built as a structure (never blind concatenation). */
+/** Structured #cloud-config user-data (never blind concatenation). */
 export function buildCloudUserData(o: CloudUserDataOpts): string {
   if (!CLOUD_HOSTNAME_RE.test(o.hostname)) throw new Error("invalid hostname");
   if (!CLOUD_USER_RE.test(o.username) || CLOUD_RESERVED_USERS.includes(o.username)) {
@@ -563,8 +563,8 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
     "  - name: " + yamlScalar(o.username) + "\n" +
     (o.sudo ? "    sudo: ALL=(ALL) NOPASSWD:ALL\n" : "") +
     "    shell: /bin/bash\n" +
-    // Serial/TTY console password (never in clear text here: hash provided by
-    // the caller). "!" = locked, SSH-only. SSH stays keys-only in all
+    // Serial/TTY console password (never plaintext here: caller-provided hash).
+    // "!" = locked, SSH-only. SSH stays keys-only in all
     // cases (ssh_pwauth: false): the password is only for local use (TTY/su).
     // lock_passwd MUST be false when a hash is provided (cloud-init default:
     // true = locked account, the password would never work).
@@ -578,7 +578,7 @@ export function buildCloudUserData(o: CloudUserDataOpts): string {
     "  mode: auto\n" +
     '  devices: ["/"]\n' +
     // Serial console from boot: grub (menu + kernel) on ttyS0 from the NEXT
-    // boot (update-grub), getty immediately. Without this, the first boot is silent if
+    // boot (update-grub), immediate getty. Without this, first boot is silent if
     // the image does not configure serial itself.
     "write_files:\n" +
     "  - path: /etc/default/grub.d/99-panel-serial.cfg\n" +
@@ -600,7 +600,7 @@ export function buildCloudMetaData(uuid: string, hostname: string): string {
   return "instance-id: " + yamlScalar(uuid) + "\nlocal-hostname: " + yamlScalar(hostname) + "\n";
 }
 
-/** NoCloud network-config: IPv4 DHCP on the NIC (predictable names en*),
+/** NoCloud network-config: DHCP IPv4 on the NIC (predictable en* names),
  *  without blocking boot. Without this file, Debian/Ubuntu images
  *  configure NO interface (no implicit DHCP). */
 export function buildCloudNetworkConfig(): string {
@@ -617,13 +617,13 @@ export function buildCloudNetworkConfig(): string {
   );
 }
 
-/** Path of a pool's directory from `virsh pool-dumpxml` (dir/fs pools). Null if not found. */
+/** Directory path of a pool from `virsh pool-dumpxml` (dir/fs pools). Null if not found. */
 export function parseHvPoolPath(xml: string): string | null {
   const m = xml.match(/<target>\s*<path>([^<]+)<\/path>/);
   return m ? m[1].trim() : null;
 }
 
-/** Extracts `SHA256SUMS`-style `<hash>  <file>` for a given file name. */
+/** Extract a `SHA256SUMS`-style `<hash>  <file>` line for a given filename. */
 export function parseSumsLine(sumsText: string, filename: string): string | null {
   for (const line of sumsText.split("\n")) {
     const m = line.match(/^([0-9a-fA-F]{64,128})\s+\*?(.+)$/);
@@ -644,7 +644,7 @@ export interface ClientInfo {
 /** Non-browser agents (scripts/API): server icon, no useful OS. */
 const SERVER_AGENTS = [/curl\//i, /\bwget\//i, /python-requests/i, /go-http-client/i, /undici\//i, /^node\//i, /^bun\//i, /^deno\//i];
 
-/** Summarizes a User-Agent + Accept-Language into bounded labels (sessions). Pure, tested. */
+/** Summarize a User-Agent + Accept-Language into bounded labels (sessions). Pure, tested. */
 export function parseClient(ua: string, acceptLang: string): ClientInfo {
   const u = (ua || "").slice(0, 512);
   let lang = "?";
@@ -688,13 +688,13 @@ export function parseClient(ua: string, acceptLang: string): ClientInfo {
   return { browser, os, device, lang };
 }
 
-/** Local date YYYY-MM-DD (safe lexicographic comparisons). */
+/** Local date YYYY-MM-DD (lexicographically safe comparisons). */
 export function todayStr(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
 }
 
-/** Optional expiry: "" → null, otherwise valid YYYY-MM-DD and not past (throws otherwise). */
+/** Optional expiry: "" → null, otherwise valid non-past YYYY-MM-DD (throws otherwise). */
 export function parseExpiryDate(s: string, today = todayStr()): string | null {
   const t = (s || "").trim();
   if (!t) return null;
@@ -708,7 +708,7 @@ export function parseExpiryDate(s: string, today = todayStr()): string | null {
   return t;
 }
 
-/** True if the expiry is reached (date comparison, not time). */
+/** True if expiry is reached (date comparison, not time). */
 export function isExpired(expiresAt: string | null, today = todayStr()): boolean {
   return !!expiresAt && expiresAt <= today;
 }

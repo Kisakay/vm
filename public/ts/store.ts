@@ -1,7 +1,7 @@
 import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile, PendingVm } from "./types.js";
 import { t } from "./i18n/index.js";
 
-/** Mutable global app state (stored here to avoid import cycles). */
+/** Mutable global app state (kept here to avoid import cycles). */
 
 export const HIST_N = 90;
 
@@ -11,7 +11,7 @@ export let PENDING_CACHE: PendingVm[] = [];
 export let ENV_INFO: EnvInfo = { mode: "?", host: null, console: false, totpRequired: false, serialSsh: null };
 export let ROLE: Role = "admin";
 export let SESSION: string | null = null;
-/** Email of the logged-in account ("user" sessions, returned by /api/auth/verify). */
+/** Email of the signed-in account ("user" sessions, returned by /api/auth/verify). */
 export let EMAIL: string | null = null;
 export let SELECT: Record<string, boolean> = {};
 export let MACH_Q = "";
@@ -54,7 +54,7 @@ export function loadPersistedHv(): void {
   }
 }
 
-/** Fills the sidebar selector (hidden if there is a single hypervisor). */
+/** Fills the sidebar selector (hidden with a single hypervisor). */
 export function paintHvSelect(): void {
   const sel = document.getElementById("hv-sel") as HTMLSelectElement | null;
   const wrap = document.getElementById("hv-wrap");
@@ -141,7 +141,7 @@ export function getKey(): string {
   return sessionStorage.getItem("vm_key") || "";
 }
 
-/** Effective bearer: 12h session if present, otherwise API key. */
+/** Effective bearer: 12h session when present, else API key. */
 export function getBearer(): string {
   return SESSION || getKey();
 }
@@ -153,13 +153,13 @@ export function setRole(r: Role): void {
   paintRoleBadge();
 }
 
-/** true when the admin (API key, no account) must first create an admin account. */
+/** True when the admin (API key, no account) must first create an admin account. */
 export let NEED_ADMIN = false;
 export function setNeedAdmin(v: boolean): void {
   NEED_ADMIN = v;
 }
 
-/** Role badge (recalled on language change). */
+/** Role badge (repainted on language switch). */
 export function paintRoleBadge(): void {
   const b = document.getElementById("role-badge");
   if (!b) return;
@@ -168,7 +168,7 @@ export function paintRoleBadge(): void {
   paintProfile();
 }
 
-/** Displayed profile (avatar + name, recalled on language change / login). */
+/** Displayed profile (avatar + name, repainted on language switch / login). */
 export let PROFILE: Profile = { first_name: "", last_name: "", avatar: "", user_id: "" };
 
 export function setProfile(p: Partial<Profile> | null): void {
@@ -176,13 +176,13 @@ export function setProfile(p: Partial<Profile> | null): void {
     first_name: p?.first_name ?? "",
     last_name: p?.last_name ?? "",
     avatar: p?.avatar ?? "",
-    // Kept if the patch does not carry it (verify/login provide it).
+    // Kept when the patch omits it (verify/login provide it).
     user_id: p?.user_id ?? PROFILE.user_id,
   };
   paintProfile();
 }
 
-/** Public avatar URL (readable by <img>, without auth). */
+/** Public avatar URL (readable by <img>, no auth). */
 export function avatarUrl(): string {
   if (!PROFILE.avatar || !PROFILE.user_id) return "";
   return "/api/avatar/" + encodeURIComponent(PROFILE.user_id);
@@ -228,7 +228,7 @@ export function loadSession(): void {
   }
 }
 
-/** Called by api() on 401, wired at boot by app.ts (avoids an auth↔api cycle). */
+/** Called by api() on 401 - wired at boot by app.ts (avoids an auth↔api cycle). */
 export let onUnauthorized: () => void = () => location.reload();
 
 export function setOnUnauthorized(fn: () => void): void {

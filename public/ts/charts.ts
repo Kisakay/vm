@@ -4,7 +4,7 @@ import { HIST_N } from "./store.js";
 
 export interface Series {
   values: number[];
-  /** Parallel timestamps in ms (optional: otherwise regular spacing). */
+  /** Parallel ms timestamps (optional: otherwise even spacing). */
   times?: number[];
   color: string;
   label: string;
@@ -59,8 +59,8 @@ export function niceMax(v: number): number {
 }
 
 export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): string {
-  // Sanitizes: keeps only finite (value, time) pairs, preserving
-  // the values/times alignment (otherwise X(i) reads a time from another index → NaN).
+  // Sanitize: keep only finite (value, time) pairs, preserving
+  // values/times alignment (else X(i) reads another index's time → NaN).
   const clean = series.map((s) => {
     if (!s.times || s.times.length !== s.values.length) {
       return { ...s, values: s.values.filter((v) => Number.isFinite(v)), times: undefined as number[] | undefined };
@@ -82,7 +82,7 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
   const T = 10;
   const B = 20;
   const HN = (o.window || HIST_N) - 1;
-  // Axis max: data + thresholds (an out-of-scale threshold always stays visible),
+  // Axis max: data + thresholds (an off-scale threshold stays always visible),
   // rounded to a nice step for readable ticks.
   let rawMax = o.max || 0;
   for (const s of clean) for (const v of s.values) if (v > rawMax) rawMax = v;
@@ -92,7 +92,7 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
   const max = niceMax(rawMax);
   const iw = W - L - R;
   const ih = H - T - B;
-  // Common reference time: the most recent of all series.
+  // Common time reference: the newest point across all series.
   let tLast = 0;
   let hasTimes = false;
   for (const s of clean) {
@@ -149,7 +149,7 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
   }
   clean.forEach((s, k) => {
     if (s.values.length === 1) {
-      // A single point: draw it (no line).
+      // Single point: draw it (no line).
       const px = X(0, s);
       const py = Y(s.values[0]);
       out += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="3.5" fill="' + s.color + '" stroke="var(--bg)" stroke-width="1.5"><title>' + esc(s.label + ": " + fmt(s.values[0])) + "</title></circle>";

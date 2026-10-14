@@ -15,7 +15,7 @@ eq(a, b, "deterministic");
 eq(a.startsWith("<svg") && a.includes("</svg>") && a.includes('fill="#fff"'), true, "svg + quiet zone");
 eq(/width="(\d+)"/.exec(a)?.[1] === /height="(\d+)"/.exec(a)?.[1], true, "square");
 eq((a.match(/<rect /g) || []).length > 100, true, "modules present");
-// "x" (1 octet) → version 1 (21 modules) : dim = (21 + 2*2) * 5 = 125.
+// "x" (1 byte) → version 1 (21 modules): dim = (21 + 2*2) * 5 = 125.
 eq(/width="(\d+)"/.exec(qrSvg("x"))?.[1], "125", "dimension version 1");
 eq(qrSvg(URL) !== qrSvg(URL + "y"), true, "distinct content");
 eq(a.includes('viewBox="0 0 '), true, "viewBox present");

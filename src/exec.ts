@@ -1,4 +1,4 @@
-// exec.ts: virsh/SSH execution (commands, quoting, paths).
+// exec.ts - virsh/SSH execution (commands, quoting, paths).
 import type { HV } from "./types.js";
 import { curHV } from "./hv.js";
 import { REMOTE_ISO_DIRS, SSH_KEY_FILE, SSH_STRICT, SSH_KNOWN_HOSTS_FILE, LIBVIRT_KNOWN_HOSTS_VERIFY } from "./config.js";
@@ -37,7 +37,7 @@ export async function run(cmd: string[]): Promise<{ code: number; out: string; e
 export function sshDir(): string {
   return dirname(SSH_KEY_FILE || "/var/lib/vm-manager/ssh/id_hv");
 }
-/** Node SSH private key: legacy `id_hv` for legacy, `hv-<id>` otherwise. */
+/** Node SSH private key: historic `id_hv` for legacy, `hv-<id>` otherwise. */
 export function hvKeyFile(hv: HV): string {
   if (!hv.remote) return "";
   if (hv.id === "legacy" || !SSH_KEY_FILE) return SSH_KEY_FILE;
@@ -64,8 +64,8 @@ export function remoteHost(hv: HV = curHV()): string | null {
   return m ? m[1] : hv.uri;
 }
 
-// Concurrency limiter: bursts of parallel virsh get dropped by the
-// hypervisor MaxStartups/fail2ban ("Connection reset by peer"). Used
+// Concurrency limiter: parallel virsh bursts get rejected by the
+// hypervisor's MaxStartups/fail2ban ("Connection reset by peer"). Used
 // by listVMs (3xN processes without it).
 export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
@@ -88,7 +88,7 @@ export function sshBase(hv: HV = curHV()): string[] {
   return a;
 }
 
-// Command run ON the remote hypervisor (ISO listing, debug...).
+// Command executed ON the remote hypervisor (ISO listing, debug…).
 // Disk/VM operations go through libvirt (vol-create-as, virt-install --connect).
 // Each argument is quoted for the remote shell (names with spaces OK).
 export const sq = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
@@ -96,10 +96,10 @@ export async function sshRun(remoteCmd: string[], hv: HV = curHV()) {
   if (!hv.ssh) throw new Error("REMOTE_SSH not configured (required in remote mode)");
   return run([...sshBase(hv), hv.ssh, "--", ...remoteCmd.map(sq)]);
 }
-// Shell string run as is (redirections...). Only use with paths already quoted via sq().
+// Shell string executed as-is (redirections…). Only use with paths already quoted via sq().
 export async function sshRaw(shell: string, hv: HV = curHV()) {
   if (!hv.ssh) throw new Error("REMOTE_SSH not configured (required in remote mode)");
   return run([...sshBase(hv), hv.ssh, shell]);
 }
 
-/** SSH host of the node (from `user@host`, otherwise from the libvirt URI). */
+/** Node SSH host (from `user@host`, otherwise from the libvirt URI). */

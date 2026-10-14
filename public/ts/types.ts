@@ -11,7 +11,7 @@ export interface Graphics {
   type: string;
   port: number;
   listen: string;
-  /** true if the XML sets a VNC/SPICE password (the backend strips it at the console). */
+  /** True when the XML sets a VNC/SPICE password (the backend strips it at console). */
   passwd?: boolean;
 }
 
@@ -24,7 +24,7 @@ export interface DiskDev {
 
 export interface VM {
   name: string;
-  /** Stable libvirt name (uuidv4): SSH user of the serial proxy. */
+  /** Stable libvirt name (uuidv4) - SSH user of the serial proxy. */
   uuid: string;
   state: string;
   autostart: boolean;
@@ -35,7 +35,7 @@ export interface VM {
   id: string;
   os: OsInfo;
   graphics: Graphics | null;
-  /** Provided for the admin: owner + backup quota. */
+  /** Filled for the admin: owner + backup quota. */
   owner?: string | null;
   quota?: number;
   /** Meta (wizard step 1): description + expiration date. */
@@ -135,7 +135,7 @@ export interface EnvInfo {
   host: string | null;
   console: boolean;
   totpRequired: boolean;
-  /** Public endpoint of the SSH→serial proxy (host:port), null if not exposed. */
+  /** Public endpoint of the SSH→serial proxy (host:port), null when not exposed. */
   serialSsh: string | null;
 }
 

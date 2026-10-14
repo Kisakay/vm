@@ -1,4 +1,4 @@
-// hv.ts: Hypervisor registry + per-request selection (AsyncLocalStorage).
+// hv.ts - Hypervisor registry + per-request selection (AsyncLocalStorage).
 import type { HV } from "./types.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { LIBVIRT_URI, REMOTE_SSH, LIBVIRT_POOL, REMOTE } from "./config.js";
@@ -46,8 +46,8 @@ export function hvByName(name: string | null | undefined): HV | null {
   return HVS.find((h) => h.name === name) ?? null;
 }
 
-// Current hypervisor of the request (via AsyncLocalStorage: the helpers
-// virshCmd/sshRun/etc. stay unchanged at call sites).
+// Current request hypervisor (via AsyncLocalStorage: the virshCmd/sshRun/etc.
+// helpers stay unchanged at call sites).
 export const hvStore = new AsyncLocalStorage<HV>();
 export function curHV(): HV {
   return hvStore.getStore() ?? defaultHv();

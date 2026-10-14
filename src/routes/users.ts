@@ -1,4 +1,4 @@
-// users.ts - Routes /api/users (admin).
+// users.ts - /api/users routes (admin).
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb, vmDisp, vmIdOf } from "../store.js";
@@ -115,7 +115,7 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           if (!u) return bad("account not found", 404);
           if (req.method === "DELETE") {
             const q = new URL(req.url).searchParams;
-            // P2: hard delete (?hard=true, transfer required if VMs).
+            // P2: hard delete (?hard=true, transfer mandatory if VMs).
             if (q.get("hard") === "true") {
               if (me?.userId === u.id) return bad("cannot delete yourself", 400);
               if (u.role === "admin" && countAdmins() <= 1) return bad("last admin: promote another one first", 400);
@@ -173,8 +173,8 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           return bad("not found", 404);
         }
 
-        // P4: assignment as desired state (checkboxes in the UI): the list
-        // sent BECOMES the account's VMs (assigns new ones with optional
+        // P4: desired-state assignment (UI checkboxes): the sent list
+        // BECOMES the account's VMs (assigns new ones with optional
         // quota, removes unchecked ones). Omitted quota = kept.
         if (p.match(/^\/api\/users\/[0-9a-f]+\/vms$/) && req.method === "PUT") {
           if (role !== "admin") return bad("admin required", 403);
@@ -188,8 +188,8 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           for (const e of b.vms) {
             const raw = String(e?.vm ?? "");
             if (!NAME_RE.test(raw)) return bad(`invalid VM name: ${raw}`, 400);
-            // Display or uuid entry → uuid storage. Live VM but unknown to the
-            // panel (created outside the panel): auto-registration (uuid = display = name).
+            // Display or uuid input → uuid storage. Live VM unknown to the
+            // panel (created outside the panel): auto-register (uuid = display = name).
             let vm = vmIdOf(raw);
             if (udb() && resolveVmId(raw) === null) {
               const live = await run(virshCmd(["dominfo", raw]));
@@ -222,7 +222,7 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           return Response.json({ ok: true, vms: ownedVms(u.id).map((id) => vmDisp(id)) });
         }
 
-        // SSH keys of accounts (serial proxy `ssh -p 2222 <vm>@…`).
+        // Account SSH keys (serial proxy `ssh -p 2222 <vm>@…`).
 
   return null;
 }

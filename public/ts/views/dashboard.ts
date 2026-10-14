@@ -83,7 +83,7 @@ export async function vDashboard(): Promise<void> {
   }
 }
 
-/** Live subscriptions (moved up here for readability: WS push or HTTP fallback). */
+/** Live subscriptions (hoisted here for readability: WS push or HTTP fallback). */
 function startLiveSubs(): void {
   onLiveVms(() => paintDashStats());
   if (ROLE !== "user") onLiveHost((h) => paintHostData(h));
@@ -133,7 +133,7 @@ export async function paintHost(): Promise<void> {
   }
 }
 
-/** Pure rendering of host stats (initial fetch or live push). */
+/** Pure render of the host stats (initial fetch or live push). */
 export function paintHostData(j: HostStats): void {
   const box = document.getElementById("d-host");
   if (!box) return;
@@ -150,7 +150,7 @@ export function paintHostData(j: HostStats): void {
   }
     const totalMiB = Math.round((j.mem.total || 0) / 1024);
     const freeMiB = Math.round((j.mem.free || 0) / 1024);
-    // Like `free`: cache/buffers is reclaimable, not real usage.
+    // Like `free`: cache/buffers is reclaimable, not real consumption.
     const cacheMiB = Math.round(((j.mem.buffers || 0) + (j.mem.cached || 0)) / 1024);
     const usedMiB = Math.max(0, totalMiB - freeMiB - cacheMiB);
     const pct = totalMiB ? (usedMiB / totalMiB) * 100 : 0;
@@ -188,7 +188,7 @@ export function paintHostData(j: HostStats): void {
       " ↑" +
       fmtR(txK) +
       "</b></div>";
-    // All interfaces as is, sorted by throughput.
+    // All interfaces as-is, sorted by throughput.
     const ifs = [...((j.net && j.net.ifaces) || [])].sort((a, b) => b.rxRate + b.txRate - (a.rxRate + a.txRate));
     if (ifs.length) {
       html += '<div style="margin-top:8px;display:grid;gap:3px">';

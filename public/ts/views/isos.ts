@@ -15,7 +15,7 @@ export interface OfficialIso {
   site?: string;
 }
 
-/** Official catalogue (stable URLs when possible; -latest > pinned version). */
+/** Official catalog (stable URLs when possible; -latest beats pinned version). */
 export const OFFICIAL: OfficialIso[] = [
   { slug: "debian", name: "Debian 13", file: "debian-13.7.0-amd64-netinst.iso", url: "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso" },
   { slug: "ubuntu", name: "Ubuntu 24.04 LTS", file: "ubuntu-24.04.5-live-server-amd64.iso", url: "https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso" },
@@ -147,7 +147,7 @@ export function uploadIso(file: File): void {
     try {
       UPL_XHR.abort();
     } catch {
-      /* already finished */
+      /* already done */
     }
   }
   const prog = document.getElementById("up-prog");
@@ -210,7 +210,7 @@ export function uploadIso(file: File): void {
     try {
       xhr.abort();
     } catch {
-      /* already finished */
+      /* already done */
     }
   });
   xhr.send(file);
@@ -277,10 +277,10 @@ async function startFetch(i: number): Promise<void> {
 
 let dlPoll: number | null = null;
 
-/** Downloads finished OK not yet notified. The Set is persisted at the
- * module level: poll objects are re-created on each JSON response,
- * so a flag set on them does not survive the next poll ("Done" spam
- * every 2 s as long as the view is open). */
+/** Finished OK downloads not yet notified. The Set persists at
+ * module level: poll objects are recreated on each JSON response,
+ * so a flag set on them would not survive the next poll ("Done" spam
+ * every 2s while the view is open). */
 export function freshDownloads(list: IsoDownload[], notified: Set<string>): IsoDownload[] {
   for (const id of [...notified]) {
     if (!list.some((d) => d.id === id)) notified.delete(id);
@@ -298,7 +298,7 @@ async function pollDownloads(): Promise<void> {
     const j = (await api("/api/isos/downloads")) as { downloads: IsoDownload[] };
     list = j.downloads || [];
   } catch {
-    return; // endpoint missing (old backend): silent
+    return; // missing endpoint (old backend): silent
   }
   renderDownloads(list);
   const active = list.filter((d) => !d.done);
@@ -327,7 +327,7 @@ async function pollDownloads(): Promise<void> {
 function renderDownloads(list: IsoDownload[]): void {
   const box = document.getElementById("cat-list");
   if (!box) return;
-  // Per-card progress (slot dl-i); global fallback for downloads outside the catalogue.
+  // Per-card progress (dl-i slot); global fallback for off-catalog downloads.
   const byFile = new Map<string, number>();
   OFFICIAL.forEach((o, i) => {
     if (o.file) byFile.set(o.file, i);

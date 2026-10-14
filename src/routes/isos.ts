@@ -1,4 +1,4 @@
-// isos.ts - Routes /api/isos (+ cloud-images, uploads).
+// isos.ts - /api/isos routes (+ cloud-images, uploads).
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { curHV } from "../hv.js";
@@ -133,7 +133,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           const ex = hv.remote ? await sshRun(["test", "-e", finalP], hv) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
           if (ex.code === 0) {
             // File already on disk but possibly invisible to libvirt
-            // (downloaded before the auto refresh, manual copy): synchronous
+            // (downloaded before auto-refresh, manual copy): synchronous
             // rescan, and success if the volume is now visible.
             await refreshPool(poolName, hv);
             const re = await run(virshCmd(["vol-info", "--pool", poolName, img.vol], hv));
@@ -141,8 +141,8 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
             return bad(`image '${img.label}' already cached (pool '${poolName}')`, 409);
           }
           const id = randomBytes(8).toString("hex");
-          // Safeguard: check writability BEFORE downloading 300+ MB
-          // (otherwise download loop → Permission denied on write).
+          // Guard: check writability BEFORE downloading 300+ MB
+          // (otherwise download → Permission denied at write time loop).
           if (hv.remote) {
             const mk = await sshRun(["mkdir", "-p", poolDir], hv);
             if (mk.code !== 0) return bad(`pool directory '${poolDir}' cannot be created on the hypervisor: ${mk.err || ("exit " + mk.code)}`, 500);
@@ -164,7 +164,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           fetches.set(id, { id, name: img.vol, url: img.url, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
           audit("cloud-fetch", T + img.vol, img.url, req);
           void runFetch(id, img.url, finalP, hv).then(() => verifyCloudImage(id, img.id, finalP, hv)).then(() => {
-            // The file was just dropped outside libvirt's control: without a rescan,
+            // The file was just dropped outside libvirt control: without a rescan,
             // `vol-info` (GET /api/cloud-images, creation) would stay blind.
             if (fetches.get(id)?.ok) void refreshPool(poolName, hv);
           });
@@ -173,8 +173,8 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
 
         if (p === "/api/isos/upload" && req.method === "POST") {
           // Raw upload (octet-stream + X-Filename header): streamed without buffering,
-          // large ISOs never go through RAM. Behind a reverse proxy, limit
-          // is the proxy's body limit; direct (SSH tunnel) there is no limit.
+          // large ISOs never pass through RAM. Via reverse proxy, body
+          // limit is proxy-side; direct (SSH tunnel) has no limit.
           const rawName = req.headers.get("x-filename") ?? "";
           let fname: string;
           try { fname = sanitizeIsoName(rawName); } catch (e: any) { return bad(e.message, 400); }

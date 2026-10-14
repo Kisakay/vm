@@ -1,4 +1,4 @@
-// jobs.ts: Async jobs + downloads.
+// jobs.ts - Async jobs + downloads.
 import type { HV } from "./types.js";
 import { curHV } from "./hv.js";
 import { run, sshRun, sshBase, sq } from "./exec.js";
@@ -20,7 +20,7 @@ export function newJob(label: string): string {
   return id;
 }
 
-// ---------- remote ISO downloads (streamed, progress in memory) ----------
+// ---------- remote ISO downloads (streamed, in-memory progress) ----------
 export interface FetchJob { id: string; name: string; url: string; received: number; total: number; started: number; done: boolean; ok: boolean; error: string }
 export const fetches = new Map<string, FetchJob>();
 

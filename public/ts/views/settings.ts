@@ -283,7 +283,7 @@ function appearanceCard(): string {
     "</div></div>"
   );
 }
-/** "SMTP" card (admin): send test, kept out of the preferences to separate admin/user. */
+/** "SMTP" card (admin): send test, kept out of preferences to separate admin/user. */
 function smtpCard(): string {
   return (
     '<div class="card" style="margin-top:14px" id="set-card-smtp" data-tab="smtp"><div class="card-h"><h2 class="card-t">' +
@@ -302,7 +302,7 @@ function smtpCard(): string {
   );
 }
 
-/** Settings sub-navigation: tabs (only one section visible). */
+/** Settings sub-navigation: tabs (a single section visible). */
 function settingsNav(): string {
   const chips: Array<[string, string]> = [["prefs", t("set_title")], ["appearance", t("th_appearance")]];
   if (EMAIL) chips.push(["profile", t("prof_title")], ["security", t("sec_security")], ["ssh", t("acct_ssh")], ["sess", t("acct_sessions")]);
@@ -315,12 +315,12 @@ function settingsNav(): string {
   );
 }
 
-/** Mirrors the navigation position on the seg (left/top). */
+/** Reflects the navigation position on the seg (left/top). */
 function paintNavPos(): void {
   document.querySelectorAll("[data-navpos]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-navpos") === NAV_POS));
 }
 
-/** Mirrors the current accent/background on the swatch (dots + seg). */
+/** Reflects the current accent/background on the swatches (dots + seg). */
 function paintThemeUI(): void {
   const mode = theme();
   document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-mode") === mode));
@@ -342,7 +342,7 @@ function paintThemeUI(): void {
   }
 }
 
-/** Mirrors the color on the swatch + popover fields. */
+/** Reflects the color on the swatch + popover fields. */
 function paintWell(id: string, hex: string | null): void {
   const root = document.getElementById(id);
   if (!root) return;
@@ -477,7 +477,7 @@ function paintSetTab(): void {
   });
 }
 
-/** "24/7 test health" card (admin): last run of the vm-tests timer. */
+/** "24h test health" card (admin): last run of the vm-tests timer. */
 function testsCard(): string {
   return (
     '<div class="card" style="margin-top:14px" id="set-card-tests" data-tab="tests"><div class="card-h"><h2 class="card-t">' +
@@ -540,7 +540,7 @@ async function paintTests(): Promise<void> {
 }
   if (NEED_ADMIN) bindClaim();
 
-/** "Admin account required" card: the API key has no email; create the first admin account. */
+/** "Admin account required" card: the API key has no email - create the 1st admin account. */
 function claimCard(): string {
   return (
     '<div class="card card-danger" style="margin-top:14px"><div class="card-h"><h2 class="card-t">' +
@@ -701,7 +701,7 @@ function accountCard(): string {
 }
 
 function bindAccount(): void {
-  // Profile: pre-fills from /api/auth/verify.
+  // Profile: prefills from /api/auth/verify.
   api("/api/auth/verify")
     .then((v: unknown) => {
       const o = v as { first_name?: string; last_name?: string; avatar?: string; user_id?: string };
@@ -920,7 +920,7 @@ interface SessUI {
   label?: string;
 }
 
-/** Lucide icon depending on the session device (see parseClient). */
+/** Lucide icon for the session device (see parseClient). */
 function deviceIcon(device: string): string {
   if (device === "phone") return "smartphone";
   if (device === "tablet") return "tablet";

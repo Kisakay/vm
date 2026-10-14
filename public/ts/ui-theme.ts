@@ -30,7 +30,7 @@ export function initTheme(): void {
   setTheme(theme());
 }
 
-/* ----- Custom accent + background (persisted, applied on top of the theme) ----- */
+/* ----- Custom accent + background (persisted, layered over the theme) ----- */
 
 export interface AccentPreset {
   id: string;
@@ -49,7 +49,7 @@ export const ACCENTS: AccentPreset[] = [
 
 export interface BgPreset {
   id: string;
-  /** null = theme backgrounds. Otherwise a full set (backgrounds + texts) consistent on its own. */
+  /** null = theme backgrounds. Otherwise a complete self-consistent set (backgrounds + text). */
   vars: Record<string, string> | null;
 }
 
@@ -195,7 +195,7 @@ export function hsvToHex(h: number, s: number, v: number): string {
   else [r, g, b] = [c, 0, x];
   return rgbToHex(Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255));
 }
-/** Full set derived from a free background (consistent texts + hovers). Pure, tested. */
+/** Full set derived from a free background (consistent text + hovers). Pure, tested. */
 export function deriveBg(hex: string): Record<string, string> | null {
   if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
   const ink = inkFor(hex);
@@ -250,7 +250,7 @@ export function setBg(id: string): void {
   persistThemeVars();
 }
 
-/** Free background: derives the palette from a hex, persists. */
+/** Free background: derives the palette from a hex, persists it. */
 export function setBgCustom(hex: string): void {
   const vars = deriveBg(hex);
   if (!vars) return;

@@ -1,5 +1,5 @@
-// Non-regression: chartSVG must NEVER emit NaN, even with
-// garbage data (sqlite NULL, missing fields, desynchronized times).
+// Regression guard: chartSVG must NEVER emit NaN, even with
+// garbage data (NULL sqlite, missing fields, desynced times).
 import { chartSVG } from "./charts.js";
 
 let fails = 0;
@@ -26,7 +26,7 @@ check(
 check("empty series", chartSVG("e", [{ values: [], times: [], color: "#fff", label: "x" }], { windowSec: 60 }));
 check("single point", chartSVG("f", [{ values: [7], times: [9], color: "#fff", label: "x" }], { windowSec: 60 }));
 
-// Clean rewrite: import from charts.js (niceMax exported).
+// Clean refactor: import from charts.js (niceMax exported).
 import { niceMax } from "./charts.js";
 const eqN = (got: unknown, want: unknown, label: string) => {
   const a = JSON.stringify(got);

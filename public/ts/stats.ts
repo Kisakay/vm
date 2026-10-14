@@ -5,8 +5,8 @@ export type StatsHandler = (d: StatsSample) => void;
 export type Disconnect = () => void;
 
 /**
- * Live stats: real-time socket (ephemeral ticket) with HTTP fallback.
- * Since the browser cannot set a header on WS, auth goes through
+ * Live stats: realtime socket (ephemeral ticket) with HTTP fallback.
+ * Browsers cannot set headers over WS, so auth goes through
  * POST /stats-ticket (API key) then wss://…/ws/stats?name=&ticket=.
  */
 export function statsConnect(name: string, onData: StatsHandler): Disconnect {

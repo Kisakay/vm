@@ -9,7 +9,7 @@ import { go } from "../nav.js";
 import { act, askAct, setCfg, openConsole, askDel } from "../actions.js";
 import type { StatsSample, Snapshot, TimedVal, HistPoint, Job, BackupInfo, SchedEntry } from "../types.js";
 
-/** Binds the declarative data-go links of the given scope (without depending on the router). */
+/** Binds the scope's declarative data-go links (without depending on the router). */
 function bindLocalGo(root: ParentNode = document): void {
   root.querySelectorAll("[data-go]").forEach((el) => {
     el.addEventListener("click", () => go(el.getAttribute("data-go") || "#/dashboard"));
@@ -21,7 +21,7 @@ interface DetailState {
   stop: Disconnect | null;
   prev: { t: number; cpu: number } | null;
   prevNet: { t: number; rx: number; tx: number; rd: number; wr: number } | null;
-  /** After prefill: unknown counters, do not recompute on the 1st live. */
+  /** After prefill: counters unknown, skip recompute on the 1st live tick. */
   prevNetRaw: boolean;
   h: { cpu: TimedVal[]; mem: TimedVal[]; rx: TimedVal[]; tx: TimedVal[]; rd: TimedVal[]; wr: TimedVal[] };
   range: string;
@@ -52,7 +52,7 @@ function vmByName(n: string) {
 }
 
 /** "SSH access via serial proxy" card (SSH user = VM uuid, stable).
- * Hidden if the proxy is not publicly exposed (serialSsh null). */
+ * Hidden when the proxy is not publicly exposed (serialSsh null). */
 function sshCard(uuid: string): string {
   const ep = ENV_INFO.serialSsh;
   if (!ep) return "";
@@ -368,8 +368,8 @@ function paintDetail(): void {
   paintSchedDays();
   document.getElementById("d-xml")?.addEventListener("click", () => downloadXml(v.name));
   document.getElementById("d-ssh-copy")?.addEventListener("click", () => copySshCmd());
-  // SSH proxy = account key: without a registered key, connection is impossible.
-  // Warns (best-effort, silent for the API key).
+  // SSH proxy = account key: no registered key means no connection.
+  // Warn (best-effort, silent for the API key).
   api("/api/auth/ssh-keys")
     .then((j) => {
       const keys = ((j as { keys?: unknown[] }).keys || []).length;
@@ -401,7 +401,7 @@ export function paintDetailHead(): void {
   const tmp = document.createElement("div");
   tmp.innerHTML = vmHead(v.name);
   top.replaceWith(tmp.firstChild as HTMLElement);
-  // replacing the header invalidates its listeners → rebind them
+  // replacing the header invalidates its listeners → rewire them
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
   document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
@@ -535,8 +535,8 @@ async function delSnapshot(snap: string): Promise<void> {
 }
 
 function pushT(a: TimedVal[], t: number, v: number, winMs: number): void {
-  // Central safeguard: a single NaN/undefined (sqlite NULL, missing field)
-  // was enough to break the whole SVG rendering (cx="NaN"). The point is ignored.
+  // Central guard: a single NaN/undefined (sqlite NULL, missing field)
+  // was enough to break the whole SVG render (cx="NaN"). Skip the point.
   if (!Number.isFinite(t) || !Number.isFinite(v)) return;
   a.push({ t, v });
   const cut = t - winMs - 60000;
@@ -544,7 +544,7 @@ function pushT(a: TimedVal[], t: number, v: number, winMs: number): void {
   while (a.length > 600) a.shift();
 }
 
-/** Prefills from sqlite (persisted): graphs are full from the moment they open. */
+/** Prefills from sqlite (persisted): graphs are full right at open. */
 async function loadHistory(): Promise<void> {
   if (!DETAIL) return;
   const D = DETAIL;
@@ -580,7 +580,7 @@ async function loadHistory(): Promise<void> {
     paintCharts();
   } catch {
     setHint("· " + t("hist_off"));
-    /* no history: live fills it */
+    /* no history: live fills in */
   }
 }
 
@@ -881,7 +881,7 @@ function ingestSample(d: StatsSample): void {
     wr += b.wrBytes;
   });
   const lr = { rx: 0, tx: 0, rd: 0, wr: 0 };
-  // After a sqlite prefill (counters already in rates), no recompute.
+  // After a sqlite prefill (counters already rates), no recompute.
   if (D.prevNet && !D.prevNetRaw) {
     const dtn = (tm - D.prevNet.t) / 1000;
     if (dtn > 0) {

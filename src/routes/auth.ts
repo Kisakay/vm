@@ -1,4 +1,4 @@
-// auth.ts - Routes /api/auth/*.
+// auth.ts - /api/auth/* routes.
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb } from "../store.js";
@@ -23,7 +23,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
             hasTotp = !!u?.totp_secret;
             if (u) prof = { first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "" };
           }
-          // Admin without account: the API key has no email; the UI forces
+          // Accountless admin: the API key has no email - the UI forces
           // creation of an admin account (claim) before full access.
           const needAdminAccount = !me?.userId && needAdmin();
           return Response.json({ ok: true, role, user_id: me?.userId ?? null, email: me?.email ?? null, totp: hasTotp, needAdminAccount, ...prof });
@@ -45,9 +45,9 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           return Response.json({ ok: true, session: sess, role, needAdminAccount: needAdmin(), expiresIn: SESSION_TTL_MS / 1000 });
         }
 
-        // First admin account: reserved to the API key (session without account),
+        // First admin account: reserved for the API key (accountless session),
         // refused otherwise (a `user` cannot self-promote). Returns
-        // an admin session directly (email taken from the created account).
+        // an admin session directly (email from the created account).
         if (p === "/api/auth/claim-admin" && req.method === "POST") {
           if (role !== "admin") return bad("admin required", 403);
           if (me?.userId) return bad("reserved to the API key (no account)", 403);
@@ -88,7 +88,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           if (!udb()) return bad("accounts disabled", 503);
           const secret = newTotpSecret();
           // Pending ONLY: activates nothing at login until the code
-          // is validated (otherwise merely displaying the QR locks the account).
+          // is validated (otherwise merely displaying the QR would lock out).
           setUserTotpPending(me.userId, secret);
           audit("user-totp", me.email ?? me.userId, "secret generated (pending validation)", req);
           return Response.json({ ok: true, secret, url: totpAccountUrl(me.email ?? "", secret) });

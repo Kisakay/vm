@@ -22,7 +22,7 @@ export async function publicAccountRoute(p: string, req: Request): Promise<Respo
     if (u?.pass_hash) {
       hashOk = await Bun.password.verify(String(b.password ?? ""), u.pass_hash).catch(() => false);
     } else {
-      await Bun.password.hash("anti-enumeration-decoy").catch(() => null); // ~constant time
+      await Bun.password.hash("decoy-anti-enumeration").catch(() => null); // ~constant time
     }
     if (!u || !u.active || !hashOk) {
       noteFail(clientIp(req));
@@ -62,7 +62,7 @@ export async function publicAccountRoute(p: string, req: Request): Promise<Respo
   if (p === "/api/auth/reset-request") {
     const email = String(b.email ?? "").trim().toLowerCase();
     const u = isValidEmail(email) ? getUserByEmail(email) : null;
-    // Always OK (anti-enumeration): the mail is only sent if the account is active with a password.
+    // Always OK (anti-enumeration): mail is only sent for an active account with a password.
     if (u && u.active && u.pass_hash) {
       const raw = createToken(u.id, "reset", RESET_TTL_MS);
       void sendReset(u.email, raw);

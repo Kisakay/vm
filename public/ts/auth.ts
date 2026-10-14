@@ -13,7 +13,7 @@ function loginFail(msg: string): void {
   const er2 = document.getElementById("login-err");
   const l = document.getElementById("login");
   if (!er2 || !l) {
-    // Shell too old for this JS (mixed cache): clear message rather than a console crash.
+    // Shell too old for this JS (mixed cache): clear message instead of console crash.
     showFatal(
       "The interface files are mixed (old cache). Clear the browser cache (Ctrl+Shift+R) then reload.",
       "Interface files are mismatched (stale cache). Clear the browser cache (Ctrl+Shift+R), then reload."
@@ -58,7 +58,7 @@ export async function forgotPassword(e: Event): Promise<void> {
   }
 }
 
-/** Public password-setting page (invite / reset links). */
+/** Public password-setup page (invitation / reset links). */
 export function renderSetPassword(token: string): void {
   hideSplash();
   const login = document.getElementById("login");
@@ -175,14 +175,14 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
   e.preventDefault();
   const btn = document.getElementById("login-btn") as HTMLButtonElement | null;
   if (!btn || !document.getElementById("email")) {
-    // Shell too old for this JS (mixed cache): clear message rather than a console crash.
+    // Shell too old for this JS (mixed cache): clear message instead of console crash.
     showFatal(
       "The interface files are mixed (old cache). Clear the browser cache then reload.",
       "Interface files are mismatched (stale cache). Clear the browser cache, then reload."
     );
     return false;
   }
-  // Account login only (the API key is no longer entered in the UI).
+  // Account-only login (the API key is no longer entered in the UI).
   await doUserLogin(btn);
   return false;
 }
@@ -220,7 +220,7 @@ export function enterApp(): void {
   startLive();
   if (!location.hash) {
     location.hash = "#/dashboard";
-    return; // the hashchange triggers route()
+    return; // hashchange triggers route()
   }
   route();
 }

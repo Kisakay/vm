@@ -1,4 +1,4 @@
-// ratelimit.ts: Rate-limit, client resolution, setup tokens.
+// ratelimit.ts - Rate limiting, client resolution, setup tokens.
 import type { ClientInfo } from "../lib.js";
 import { parseClient } from "../lib.js";
 
@@ -9,7 +9,7 @@ export function clientIp(req: Request): string {
     || "unknown";
 }
 
-/** Client of a session (browser/OS/device/language): captured at login. */
+/** Session client (browser/OS/device/language): captured at login. */
 export function clientOf(req: Request): ClientInfo {
   return parseClient(req.headers.get("user-agent") ?? "", req.headers.get("accept-language") ?? "");
 }
@@ -22,7 +22,7 @@ export function noteFail(ip: string): void {
   fails.set(ip, s);
 }
 
-// Onboarding: dedicated rate-limit (5 tries/hour/IP) + step tokens (1 h).
+// Onboarding: dedicated rate limit (5 attempts/hour/IP) + step tokens (1 h).
 export const onboardFails = new Map<string, { n: number; resetAt: number }>();
 export function onboardLimited(ip: string): boolean {
   const now = Date.now();
@@ -47,4 +47,4 @@ export function validSetupToken(t: string): boolean {
   return true;
 }
 
-/** true if no admin account exists: the admin (API key) must create one. */
+/** true when no admin account exists: the admin (API key) must create one. */

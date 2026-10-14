@@ -1,4 +1,4 @@
-// vms.ts - Routes /api/vms (+ pending, define).
+// vms.ts - /api/vms routes (+ pending, define).
 import type { HV, RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { applyOwner, checkOwner, createPendingVm, ensureNoVncPasswd, parseDiskToG, parseMemToMiB, vmsPayload } from "../vms.js";
@@ -27,8 +27,8 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
         }
 
         // Global live channel (inventory + host stats): ephemeral ticket then
-        // wss://…/ws/live?ticket=Y. Replaces list polling (15 s) and
-        // host polling (5 s); automatic HTTP fallback on the client if the WS drops.
+        // wss://…/ws/live?ticket=Y. Replaces list (15s) and host (5s) polling;
+        // automatic HTTP fallback client-side if the WS drops.
         if (p === "/api/live-ticket" && req.method === "POST") {
           const ticket = randomBytes(24).toString("hex");
           liveTickets.set(ticket, { role, userId: me?.userId, hv: hv.name, expires: Date.now() + 60_000 });
@@ -41,15 +41,15 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           return doCreateVm(b, req, hv, T);
         }
 
-        // Creation body (shared: direct creation + finalization of a pending).
-        // ignorePendingId = finalization: the reservation in progress does not block.
+        // Creation body (shared: direct creation + pending finalization).
+        // ignorePendingId = finalization: the current reservation does not block.
         async function doCreateVm(b: any, req: Request, hv: HV, T: string, ignorePendingId?: string | null): Promise<Response> {
           const { name, iso, diskSize = "40G", memory = "4G", cpu = 2, method } = b;
           const isCloud = (method ?? "iso") === "cloud";
           if (method !== undefined && method !== "iso" && method !== "cloud") {
             return bad("invalid method (iso|cloud)", 400);
           }
-          // `name` = display (unique, charset unchanged); the libvirt name is a uuidv4.
+          // `name` = display (unique, unchanged charset); the libvirt name is a uuidv4.
           const display = String(name ?? "").trim();
           if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)");
           let description = "";
@@ -76,7 +76,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
               if (clash && clash.id !== ignorePendingId) return bad(`name '${display}' already reserved (pending setup)`, 409);
             }
           } catch {}
-          // Safety net: unmapped libvirt domain with the same name (created outside the panel).
+          // Safety net: unmapped same-name libvirt domain (created outside the panel).
           const clash = await run(virshCmd(["dominfo", display]));
           if (clash.code === 0) {
             try { if (udb()) setVmName(display, display); } catch {}
@@ -87,15 +87,15 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           // Storage pool: must exist AND be active on the hypervisor
           // (otherwise libvirt refuses with "failed to get pool", e.g. no
           // 'default' pool on the host). If the user imposed nothing and
-          // the default does not exist, take the first active pool and
-          // report it, rather than failing stupidly. Otherwise 400 + list.
+          // the default does not exist, take the first active pool while
+          // reporting it - rather than failing needlessly. Otherwise 400 + list.
           const poolReq = String(b.pool ?? "").trim();
           if (poolReq && !NAME_RE.test(poolReq)) return bad("invalid pool (a-z, 0-9, _ - .)", 400);
           const rp = await resolvePool(poolReq || undefined);
           if (!rp.ok) return bad(rp.error ?? "pool unavailable", 400);
           const poolName = rp.pool as string;
 
-          // P3: immediate assignment to the recipient account (the admin creates for users).
+          // P3: immediate assignment to the recipient account (admin creates for users).
           const own: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
           const ownErr = checkOwner(b, own);
           if (ownErr) return ownErr;
@@ -106,9 +106,9 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             const cloudErr = checkCloud(b, display, cloudOut);
             if (cloudErr) return cloudErr;
           }
-          // Console password: hashed server-side (explicit bcrypt,
-          // Bun hashes to argon2 by default, not verifiable by pam_unix),
-          // never in clear text in the seed or logs. SSH stays keys-only.
+          // Console password: hashed server-side (explicit bcrypt -
+          // Bun hashes with argon2 by default, not verifiable by pam_unix),
+          // never plaintext in the seed or logs. SSH stays keys-only.
           let cloudHash: string | null = null;
           if (isCloud) {
             const pw = (cloudOut.opts as CloudCreateOpts).password;
@@ -122,17 +122,16 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           }
 
           if (curHV().remote) {
-            // Remote mode: the volume is created via libvirt on the hypervisor's pool,
-            // then virt-install drives the creation remotely (--connect). The ISO must
+            // Remote mode: the volume is created via libvirt on the hypervisor pool,
+            // then virt-install drives creation remotely (--connect). The ISO must
             // already exist on the hypervisor (remote path).
             if (!curHV().ssh) return bad("curHV().ssh not configured (required in remote mode)", 500);
-            // Volume and libvirt domain in uuid; display registered (409 if taken in the meantime).
+            // Volume and libvirt domain in uuid; display registered (409 if taken meanwhile).
             const volName = `${vmId}.qcow2`;
             if (isCloud) {
               const img = CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro];
-              // The file may have arrived outside libvirt's control: rescan before
-              // concluding it is absent (auto-repairs downloads
-              // prior to the auto refresh).
+              // The file may have arrived outside libvirt control: rescan before
+              // concluding absence (self-heals downloads predating auto-refresh).
               await refreshPool(poolName, curHV());
               const bv = await run(virshCmd(["vol-info", "--pool", poolName, img.vol]));
               if (bv.code !== 0) {
@@ -363,7 +362,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
         if (p === "/api/vms/define" && req.method === "POST") {
           const b = (await req.json().catch(() => ({}))) as any;
           const rawXml = String(b.xml ?? "");
-          // Hardens passwordless VNC on import.
+          // Enforce passwordless VNC at import time.
           const clean = stripGraphicsPasswd(rawXml);
           const xml = clean.xml;
           if (!xml.includes("<domain") || xml.length > 1_000_000) return bad("invalid libvirt XML (max 1 MB)", 400);
@@ -384,7 +383,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           }
           audit("define", T + dname, "XML imported" + (clean.stripped ? " (VNC passwd removed)" : ""), req);
           notify("vm.define", { hv: hv.name, vm: dname });
-          // Identity: uuid = domain name, display = optional `name` (default = domain).
+          // Identity: uuid = domain name, display = optional `name` (defaults to domain).
           const dispD = String(b.name ?? "").trim() || dname;
           if (!NAME_RE.test(dispD)) {
             await run(virshCmd(["undefine", dname]));
@@ -407,13 +406,13 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           const rest = m[2] ?? "";
           if (!NAME_RE.test(input)) return bad("invalid VM name");
           // Identities: `name` = libvirt uuid (virsh, keys, quotas, tickets…),
-          // `dname` = display (audit, notifications, messages). Display or uuid entry.
+          // `dname` = display (audit, notifications, messages). Display or uuid input.
           const name = vmIdOf(input);
           const dname = vmDisp(name);
 
           // P3: a "user" session only touches its assigned VMs, and only:
           // power (start/shutdown/reboot/suspend/resume), console, stats, backups (quota).
-          // Forbidden: config, schedule, migration, snapshots, quota, deletion.
+          // Forbidden: config, scheduling, migration, snapshots, quota, deletion.
           if (role === "user") {
             if (!me?.userId || !udb()) return bad("user session required", 403);
             if (vmOwner(name) !== me.userId) return bad("VM not assigned to this account", 403);
@@ -506,7 +505,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
             const xml = await run(virshCmd(["dumpxml", name]));
             if (xml.code !== 0) return bad(xml.err || "dumpxml failed", 500);
-            // Hardens passwordless VNC (noVNC token instead) before issuing the token.
+            // Enforce passwordless VNC (noVNC token instead) before issuing the token.
             let g;
             try {
               ({ g } = await ensureNoVncPasswd(name, xml.out, req));
@@ -515,9 +514,9 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             }
             if (!g) return bad("no graphical console on this VM", 400);
             if (g.type !== "vnc" && g.type !== "spice") return bad(`console ${g.type} not supported`, 400);
-            // Self-contained port: -1/0 = no graphical server. When stopped this is
+            // Auto-allocated port: -1/0 = no graphics server. When stopped this is
             // normal (actionable message); when running it is the boot race
-            // (the port appears a few seconds after the state) → we retry.
+            // (the port appears seconds after the state) → retry.
             if (!(g.port > 0)) {
               const st = await run(virshCmd(["domstate", name]));
               const running = st.code === 0 && /^running/i.test(st.out.trim());
@@ -546,9 +545,9 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             const u = new URL(base);
             const port = u.port || (u.protocol === "https:" ? "443" : "80");
             const enc = u.protocol === "https:" ? "true" : "false";
-            // noVNC does NOT pass the page's query to the WS handshake: the token
+            // noVNC does NOT forward the page query to the WS handshake: the token
             // travels INSIDE the `path` param (standard URL resolution → /websockify?token=…).
-            // The custom SPICE console.html reads its own separate ?token=.
+            // Custom SPICE console.html reads its separate ?token= instead.
             const page = g.type === "vnc" ? "/console/vnc.html" : "/spice/console.html";
             const pathQ = g.type === "vnc" ? `websockify?token=${token}` : "websockify";
             const tokQ = g.type === "vnc" ? "" : `&token=${token}`;
@@ -578,7 +577,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             const now = Date.now();
             const span = range === "7d" ? 7 * 86400 * 1000 : range === "24h" ? 86400 * 1000 : range === "1h" ? 3600 * 1000 : 15 * 60 * 1000;
             // bun:sqlite .all() returns OBJECTS ({t, cpu, …}), not tuples:
-            // reading r[0] gave undefined everywhere → empty `{}` on the client.
+            // reading r[0] gave undefined everywhere → empty `{}` client-side.
             const rows = db.query("SELECT t,cpu,mem,rx,tx,rd,wr,vcpus FROM samples WHERE vm = ? AND hv = ? AND t >= ? ORDER BY t").all(name, hv.name, now - span) as Array<{ t: number; cpu: number; mem: number; rx: number; tx: number; rd: number; wr: number; vcpus: number }>;
             const all = rows.map((r) => ({ t: r.t, cpu: r.cpu, mem: r.mem, rx: r.rx, tx: r.tx, rd: r.rd, wr: r.wr, vcpus: r.vcpus }));
             const stride = Math.max(1, Math.ceil(all.length / 400));
@@ -714,7 +713,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             if (b.diskOnly !== false) args.push("--disk-only");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "snapshot creation failed", 500);
-            // Check that the snapshot really exists (a partial --atomic must never go unnoticed).
+            // Verify the snapshot really exists (a partial --atomic must never go unnoticed).
             const chk = await run(virshCmd(["snapshot-info", name, snap]));
             if (chk.code !== 0) return bad("snapshot created but unreadable: " + (chk.err || "verification failed"), 500);
             audit("snapshot", T + dname, snap, req);
@@ -746,9 +745,9 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             await run(virshCmd(["destroy", name]));
             const warnings: string[] = [];
             if (delStorage) {
-              // No --remove-all-storage: the local backend rejects these flags
-              // ("unsupported flags (0x2)"). The volume is deleted explicitly,
-              // on the VM's actual pool (not the default, otherwise "disk kept" wrongly).
+              // No --remove-all-storage: the local backend rejects its flags
+              // ("unsupported flags (0x2)"). Delete the volume explicitly,
+              // on the VM's real pool (not the default - otherwise "disk kept" by mistake).
               const vd = await run(virshCmd(["vol-delete", `${name}.qcow2`, "--pool", vmPool(name)]));
               if (vd.code !== 0 && !/no storage vol/i.test(vd.err)) {
                 warnings.push("disk: " + (vd.err || "vol-delete failed"));
@@ -757,11 +756,11 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             const args = virshCmd(["undefine", name, "--nvram"]);
             // NB: `--delete-snapshots` is an ambiguous prefix resolved to
             // `--delete-storage-volume-snapshots` (requires --remove-all-storage).
-            // `--snapshots-metadata` which deletes the metadata without the storage.
+            // `--snapshots-metadata` deletes metadata without the storage.
             if (delStorage) args.push("--snapshots-metadata");
             const r = await run(args);
             if (r.code !== 0) return bad(r.err || "undefine failed", 500);
-            // Possible cloud-init seed (deliberately kept at boot): best-effort.
+            // Possible cloud-init seed (intentionally kept at boot): best-effort.
             if (delStorage) {
               if (curHV().remote) {
                 const wd = await remoteWritableIsoDir().catch(() => null);
