@@ -1,0 +1,123 @@
+# Deployment
+
+## Manual run
+
+Requirements: **Bun** plus a prepared host (see [host-setup](host-setup.md)).
+
+```bash
+bun run genkey        # writes ./data/api.key (chmod 600), prints the vm_... key
+bun run server.ts     # listens on http://127.0.0.1:13501
+```
+
+Open `http://127.0.0.1:13501` and paste the key (kept in `sessionStorage`, never in the URL). `/health` exposes `{mode, host}`.
+
+Remote hypervisor:
+
+```bash
+export VM_API_KEY="$(cat ./data/api.key)"
+export LIBVIRT_URI="qemu+ssh://root@192.168.50.10/system"
+export REMOTE_SSH="root@192.168.50.10"
+export SSH_KEY_FILE="$HOME/.ssh/id_hv"
+export SSH_KNOWN_HOSTS_FILE="$HOME/.ssh/known_hosts_hv"
+bun run server.ts
+```
+
+Multi-hypervisor (single panel, several daemons, `?hv=<name>` per request):
+
+```bash
+export HYPERVISORS='[
+  {"name":"hv1","uri":"qemu+ssh://root@192.168.50.10/system","ssh":"root@192.168.50.10","pool":"default"},
+  {"name":"hv2","uri":"qemu+ssh://root@192.168.50.11/system","ssh":"root@192.168.50.11","pool":"ssd"}
+]'
+```
+
+Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `LIBVIRT_POOL`.
+
+<details>
+<summary>Full environment reference</summary>
+
+| Var | Default | Role |
+|---|---|---|
+| `PORT` / `HOST` | `13501` / `127.0.0.1` | listen address (localhost behind reverse proxy) |
+| `VM_API_KEY` / `VM_API_KEY_FILE` | - / `./data/api.key` | `vm_`+64 hex key (256 bits). Refuses to boot without it |
+| `LIBVIRT_URI` | empty = local | e.g. `qemu+ssh://root@192.168.50.10/system` |
+| `REMOTE_SSH` | empty | `user@host` for remote ISO listing |
+| `LIBVIRT_POOL` | `default` | storage pool |
+| `HYPERVISORS` | empty | JSON `[{name,uri,ssh,pool}]` (multi-node, `?hv=`) |
+| `SSH_KEY_FILE` / `SSH_KNOWN_HOSTS_FILE` | empty | injected into the URI (`?keyfile=`, `?known_hosts=`) + `ssh -i/-o` |
+| `LIBVIRT_KNOWN_HOSTS_VERIFY` | `normal` | `normal` (safe) or `ignore` (TOFU, logged warning) |
+| `REMOTE_ISO_DIRS` / `IMAGE_DIR` / `ISO_DIR` | `/var/lib/libvirt/isos,…` / `/var/lib/libvirt/images` | ISO folders (remote vs local) |
+| `VNC_LISTEN` | `127.0.0.1` local, `0.0.0.0` remote | graphics listen of created VMs |
+| `NOVNC_DIR` / `CONSOLE_URL_BASE` / `APP_URL` | empty | noVNC statics, public URL base, mail links |
+| `BACKUP_DIR` / `BACKUP_KEEP` | `/var/lib/libvirt/backups` / `3` | qcow2 backups + rotation |
+| `POOL_ALERT_PCT` | `90` | thin-provisioning threshold (banner) |
+| `STATS_DB_FILE` / `STATS_INTERVAL_MS` / `STATS_RETENTION_DAYS` | empty / `10000` / `7` | SQLite metrics history |
+| `USERS_DB_FILE` | `./data/users.db` | email+password accounts |
+| `AUDIT_FILE` / `SCHEDULE_FILE` / `AVATAR_DIR` | empty / `./data/schedules.json` | JSONL audit, scheduler, avatars |
+| `API_KEYS_FILE` / `TOTP_FILE` | empty | extra `role:key` entries, admin TOTP secret |
+| `WEBHOOK_URL` / `MIGRATE_DEST` | empty | best-effort POST per action, live migration target |
+| `FETCH_ALLOW_HOSTS` | Debian/Ubuntu/Rocky/Alma/Fedora/Arch… | anti-SSRF allowlist for ISO fetch |
+| `SERIAL_SSH_PORT` / `SERIAL_SSH_HOST` / `SERIAL_SSH_HOST_KEY_FILE` / `SERIAL_SSH_PUBLIC` | `0` (off) | SSH → serial proxy (`ssh <vm-uuid>@host`) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` / `SMTP_TLS` | empty | invite/reset relay (`ssl` 465 / `starttls` 587 / `off` 25) |
+
+</details>
+
+## NixOS module
+
+Module: **`nixos/module.nix`** → `services.vm-manager` (fully declarative, runs from the store, 600 secrets outside the store generated on activation).
+
+```nix
+# flake.nix: inputs.kisavm.url = "github:…/kisavm";
+{ config, inputs, ... }:
+{
+  imports = [ inputs.kisavm.nixosModules.default ];
+
+  services.vm-manager = {
+    enable = true;
+    package = inputs.kisavm;
+    appUrl = "https://vm.example.com";
+    manageLibvirtd = false;   # true when panel + hypervisor share one machine
+
+    hypervisors = [
+      { name = "hv1"; uri = "qemu+ssh://root@192.168.50.10/system"; ssh = "root@192.168.50.10"; pool = "default"; }
+    ];
+
+    smtp = {
+      host = "mail.example.com"; port = 587;
+      user = "vm-manager"; passwordFile = "/run/secrets/smtp-pass";
+      from = "vm-manager <noreply@example.com>"; tls = "starttls";
+    };
+    serialSsh = { port = 2222; publicEndpoint = "vm-ssh.example.com:2222"; };
+    extraEnv.POOL_ALERT_PCT = "90";
+  };
+
+  services.nginx.virtualHosts."vm.example.com" = {
+    forceSSL = true; enableACME = true;
+    locations."/".proxyPass = "http://127.0.0.1:13501";
+  };
+}
+```
+
+First secrets (generated on activation when missing):
+
+```bash
+nix flake update kisavm
+sudo nixos-rebuild switch --flake .#host
+sudo cat /var/lib/vm-manager/api.key            # key for the frontend
+sudo cat /var/lib/vm-manager/ssh/id_hv.pub      # add to every hypervisor's authorized_keys
+```
+
+<details>
+<summary>Module options</summary>
+
+`package`, `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
+
+</details>
+
+## Security notes
+
+- Key = `vm_` + 64 hex chars from `crypto.randomBytes(32)` (256 bits). The server refuses to boot without one.
+- Constant-time comparison on SHA-256 hash, uniform `401`, 10 failures/min/IP → 5 min ban (`429`).
+- Key never logged, never in URL: `Authorization: Bearer …` header only (+ `X-TOTP` when TOTP is on). `600` key files, gitignored, never in the Nix store.
+- Roles: `reader` = GET only; `user` scoped to owned VMs (backend choke-point).
+- Rotation: `bun run genkey --force`, then `systemctl restart vm-manager`.
