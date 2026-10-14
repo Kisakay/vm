@@ -40,6 +40,11 @@ export interface MailContent {
   html: string;
 }
 
+/** Clean base URL for links (never any whitespace → never %20). */
+function baseUrl(appUrl: string): string {
+  return appUrl.trim().replace(/\/$/, "");
+}
+
 /** Shared HTML shell (100% inline styles, mail-client compatible). */
 function mailShell(subject: string, body: string): string {
   return (
@@ -103,7 +108,7 @@ export function emailChangeMail(newEmail: string, code: string): MailContent {
 }
 
 export function inviteMail(appUrl: string, email: string, token: string): MailContent {
-  const link = `${appUrl.replace(/\/$/, "")}/#/set-password?token=${token}`;
+  const link = `${baseUrl(appUrl)}/#/set-password?token=${token}`;
   return {
     subject: "Your VM Manager access",
     text:
@@ -124,7 +129,7 @@ export function inviteMail(appUrl: string, email: string, token: string): MailCo
 }
 
 export function resetMail(appUrl: string, email: string, token: string): MailContent {
-  const link = `${appUrl.replace(/\/$/, "")}/#/set-password?token=${token}`;
+  const link = `${baseUrl(appUrl)}/#/set-password?token=${token}`;
   return {
     subject: "Reset your VM Manager password",
     text:
@@ -146,7 +151,7 @@ export function resetMail(appUrl: string, email: string, token: string): MailCon
 
 /** An admin reserves a VM for you: you install the software (pending install). */
 export function pendingMail(appUrl: string, email: string, display: string, specs: string, pendingId: string): MailContent {
-  const link = `${appUrl.replace(/\/$/, "")}/#/setup/${pendingId}`;
+  const link = `${baseUrl(appUrl)}/#/setup/${pendingId}`;
   return {
     subject: `Set up your VM '${display}' (VM Manager)`,
     text:
@@ -172,7 +177,7 @@ export function pendingMail(appUrl: string, email: string, display: string, spec
 
 /** One or more existing VMs were just assigned to an account. */
 export function assignedMail(appUrl: string, email: string, displays: string[]): MailContent {
-  const link = `${appUrl.replace(/\/$/, "")}/#/machines`;
+  const link = `${baseUrl(appUrl)}/#/machines`;
   const list = displays.map((d) => `- ${d}`).join("\n");
   const plural = displays.length > 1;
   const head = plural ? "The following machines have just been assigned to you" : "The following machine has just been assigned to you";

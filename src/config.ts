@@ -22,7 +22,7 @@ export const REMOTE = LIBVIRT_URI !== "";
 export const LIBVIRT_KNOWN_HOSTS_VERIFY = process.env.LIBVIRT_KNOWN_HOSTS_VERIFY ?? "normal";
 // noVNC console: static files + built-in WebSocket→VNC bridge (no external websockify).
 export const NOVNC_DIR = process.env.NOVNC_DIR ?? ""; // e.g. ${pkgs.novnc}/share/webapps/novnc (empty = console disabled)
-export const CONSOLE_URL_BASE = process.env.CONSOLE_URL_BASE ?? ""; // e.g. https://vm.example.com (default: http://HOST:PORT)
+export const CONSOLE_URL_BASE = (process.env.CONSOLE_URL_BASE ?? "").trim(); // e.g. https://vm.example.com (default: http://HOST:PORT)
 export const VNC_LISTEN = process.env.VNC_LISTEN ?? (REMOTE ? "0.0.0.0" : "127.0.0.1");
 export const CONSOLE_TOKEN_TTL_MS = 90_000;
 // Roles: historic admin key + optional `role:key` file (reader = GET only).
@@ -63,7 +63,7 @@ export const SERIAL_SSH_HOST_KEY_FILE = process.env.SERIAL_SSH_HOST_KEY_FILE ?? 
 export const SERIAL_SSH_PUBLIC = (process.env.SERIAL_SSH_PUBLIC ?? "").trim()
   .replace(/^hg-proxy\.soren\.com/i, "vm-ssh.soren.com");
 // Public app URL (invitation/reset links in mails).
-export const APP_URL = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).replace(/\/$/, "");
+export const APP_URL = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).trim().replace(/\/$/, "");
 // Outgoing SMTP (invitation + password reset). Empty = mails disabled (admin copies the URL).
 export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 export const RESET_TTL_MS = 3600 * 1000;

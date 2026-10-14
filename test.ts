@@ -161,6 +161,9 @@ eq(ama1.subject.includes("win10") && ama1.text.includes("- win10"), true, "singl
 eq(ama1.html.includes("win10") && ama1.html.includes("<li") && ama1.html.includes("View my machines"), true, "single-VM assignment mail (HTML + list)");
 const xss = inviteMail("https://vm.example.com", "a<b>&\"c@x.com", "T0");
 eq(!xss.html.includes("<b>&\"c") && xss.html.includes("a&lt;b&gt;&amp;&quot;c@x.com"), true, "HTML mail escaped (injection)");
+const ws = resetMail("https://vm.example.com/ \n", "u@x.com", "TOKWS");
+eq(ws.text.includes("%20") === false && ws.text.includes("https://vm.example.com/#/set-password?token=TOKWS"), true, "reset mail (base URL with spaces → clean link)");
+eq(ws.html.includes("%20") === false && ws.html.includes("https://vm.example.com/#/set-password?token=TOKWS"), true, "reset HTML mail (no %20 in the button)");
 
 eq(parseGraphics("<graphics type='vnc' port='5901' listen='0.0.0.0'/>")?.passwd, false, "vnc without passwd");
 eq(parseGraphics('<graphics type="vnc" port="5901" passwd="secret"/>')?.passwd, true, "vnc with passwd (quotes)");
