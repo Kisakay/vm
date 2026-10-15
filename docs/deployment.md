@@ -127,6 +127,11 @@ sudo chown -R kisavm:kisavm /var/lib/kisavm
 sudo nixos-rebuild switch --flake .#host
 ```
 
+> Avatar `EROFS mkdir /var/lib/kisavm` after the rename = stale unit: the
+> running service still has `ReadWritePaths=/var/lib/vm-manager`. Rebuild +
+> `systemctl restart kisavm` so the sandbox follows the new paths (or set
+> `AVATAR_DIR` explicitly to a writable directory).
+
 TOTP codes keep working (same secrets); only the authenticator-app label changes on next enrollment.
 
 </details>

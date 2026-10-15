@@ -129,7 +129,11 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
             }
             setUserAvatar(u.id, `${u.id}.${ext}`);
           } catch (e: any) {
-            return bad("write failed: " + (e?.message ?? e), 500);
+            const msg = e?.message ?? String(e);
+            if (e?.code === "EROFS" || e?.code === "EACCES" || e?.code === "EPERM") {
+              return bad(`avatar storage not writable (${AVATAR_DIR}): check directory ownership and systemd ReadWritePaths (stale unit after rename?)`, 500);
+            }
+            return bad("write failed: " + msg, 500);
           }
           audit("user-avatar", u.email, ext, req);
           return Response.json({ ok: true, avatar: `${u.id}.${ext}` });

@@ -147,6 +147,7 @@ in
     systemd.tmpfiles.rules = [
       "d ${cfg.dataDir} 0700 ${cfg.user} ${cfg.user} -"
       "d ${cfg.dataDir}/ssh 0700 ${cfg.user} ${cfg.user} -"
+      "d ${cfg.dataDir}/avatars 0700 ${cfg.user} ${cfg.user} -"
       "d /var/lib/libvirt/isos 0755 root root -"
       "d /var/lib/libvirt/backups 0755 root root -"
     ];
