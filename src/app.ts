@@ -32,7 +32,12 @@ import { handleIsoRoutes } from "./routes/isos.js";
 import { handleNetworkRoutes } from "./routes/networks.js";
 import { handleHostRoutes } from "./routes/host.js";
 import type { RouteCtx } from "./types.js";
+import { openAPIDocument } from "./openapi.js";
 export async function handleApi(req: Request, url: URL, p: string): Promise<Response> {
+      // Public API schema (metadata only, no secrets) powering GET /docs.
+      if (p === "/api/openapi.json" && req.method === "GET") {
+        return Response.json(openAPIDocument(), { headers: { "Cache-Control": "public, max-age=60" } });
+      }
       // Accounts: login/invitation/reset without prior auth (IP anti-bruteforce kept).
       if (
         req.method === "POST" &&
@@ -157,6 +162,13 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
     }
     if (p === "/health") {
       return Response.json({ ok: true, version: APP_VERSION, mode: defaultHv().remote ? "remote" : "local", hypervisors: HVS.length, console: NOVNC_DIR !== "", totpRequired: TOTP_ON, serialSsh: SERIAL_SSH_PORT > 0 && SERIAL_SSH_PUBLIC ? SERIAL_SSH_PUBLIC : null });
+    }
+
+    // Interactive API docs (self-contained page, zero external assets).
+    if (p === "/docs" || p === "/docs/") {
+      const f = Bun.file(import.meta.dir + "/../public/docs.html");
+      if (!(await f.exists())) return bad("not found", 404);
+      return new Response(f, { headers: { "Content-Type": "text/html; charset=utf-8", ...NO_STORE } });
     }
 
     // noVNC static files (vnc.html + core/vendor/app) - public, no secrets.

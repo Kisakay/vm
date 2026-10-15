@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KisaVM API docs</title>
+<style>
+:root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--tx:#e2e8f0;--mut:#94a3b8;--acc:#38bdf8;--ok:#34d399;--bad:#f87171}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 -apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;background:#0b1220;border-bottom:1px solid var(--line);padding:12px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;z-index:5}
+header h1{font-size:16px;margin:0}header h1 span{color:var(--mut);font-weight:400;font-size:12px;margin-left:8px}
+header input{background:var(--panel);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font-size:13px;min-width:0}
+#tok{flex:1;max-width:420px}#q{width:200px}
+main{display:grid;grid-template-columns:220px 1fr;max-width:1200px;margin:0 auto}
+nav{border-right:1px solid var(--line);padding:16px;position:sticky;top:57px;align-self:start;max-height:calc(100vh - 57px);overflow:auto}
+nav a{display:block;color:var(--mut);text-decoration:none;padding:4px 8px;border-radius:6px;font-size:13px}
+nav a:hover{background:var(--panel);color:var(--tx)}
+#list{padding:16px 24px 80px;min-width:0}
+.op{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;background:var(--panel)}
+.op>button.all{all:unset;display:flex;gap:10px;align-items:center;width:100%;padding:10px 14px;cursor:pointer;box-sizing:border-box}
+.m{font:700 11px monospace;padding:3px 8px;border-radius:6px;min-width:62px;text-align:center}
+.get{background:#134e4a;color:#5eead4}.post{background:#1e3a8a;color:#93c5fd}.put{background:#713f12;color:#fcd34d}.delete{background:#7f1d1d;color:#fca5a5}
+.path{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
+.sum{color:var(--mut);font-size:12px;margin-left:auto;text-align:right}
+.role{font-size:10px;border:1px solid var(--line);border-radius:20px;padding:1px 8px;color:var(--mut)}
+.detail{display:none;border-top:1px solid var(--line);padding:12px 14px}
+.op.open .detail{display:block}
+.detail label{font-size:12px;color:var(--mut);display:block;margin:8px 0 4px}
+.detail input,.detail textarea{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:8px;font:12px ui-monospace,monospace}
+.detail textarea{min-height:90px;resize:vertical}
+.row{display:flex;gap:8px;margin-top:10px}
+.btn{background:var(--acc);color:#06202e;border:0;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+pre{background:#020617;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;max-height:400px;font-size:12px;white-space:pre-wrap}
+.st-ok{color:var(--ok)}.st-bad{color:var(--bad)}
+h2.tag{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:26px 0 10px}
+#err{padding:40px;color:var(--bad)}
+@media(max-width:800px){main{grid-template-columns:1fr}nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>KisaVM API <span id="ver"></span></h1>
+<input id="tok" type="password" placeholder="Bearer token (API key or session)" autocomplete="off">
+<input id="totp" placeholder="X-TOTP (if enforced)" style="width:150px" autocomplete="off">
+<input id="q" placeholder="Filter paths…">
+</header>
+<main><nav id="nav"></nav><div id="list"><p style="color:var(--mut)">Loading spec…</p></div></main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),tok=$("#tok"),totp=$("#totp"),q=$("#q");
+tok.value=sessionStorage.getItem("kisa-docs-tok")||"";
+tok.oninput=()=>sessionStorage.setItem("kisa-docs-tok",tok.value);
+let spec=null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function load(){
+  try{spec=await(await fetch("api/openapi.json")).json();}
+  catch(e){$("#list").innerHTML='<div id="err">Cannot load api/openapi.json: '+esc(e.message)+"</div>";return;}
+  $("#ver").textContent="v"+spec.info.version;
+  render("");
+}
+function ops(){
+  const out=[];
+  for(const[path,methods]of Object.entries(spec.paths))
+    for(const[m,op]of Object.entries(methods))out.push({path,m,op});
+  return out;
+}
+function render(f){
+  f=f.toLowerCase();
+  const nav=$("#nav");nav.innerHTML="";
+  const list=$("#list");list.innerHTML="";
+  const tags=[...new Set(ops().map(o=>o.op.tags[0]))];
+  for(const t of tags){
+    const items=ops().filter(o=>o.op.tags[0]===t&&(!f||o.path.toLowerCase().includes(f)||(o.op.summary||"").toLowerCase().includes(f)));
+    if(!items.length)continue;
+    nav.insertAdjacentHTML("beforeend",`<a href="#t-${esc(t)}">${esc(t)} (${items.length})</a>`);
+    list.insertAdjacentHTML("beforeend",`<h2 class="tag" id="t-${esc(t)}">${esc(t)}</h2>`);
+    for(const{path,m,op}of items){
+      const id="op"+Math.random().toString(36).slice(2);
+      const roles=(op["x-roles"]||[]).map(r=>`<span class="role">${esc(r)}</span>`).join(" ");
+      const params=(op.parameters||[]).map(p=>`<div><label>${esc(p.in)} · ${esc(p.name)}${p.required?" (required)":""}</label><input data-p="${esc(p.name)}" data-in="${esc(p.in)}" placeholder="${esc(p.description||"")}"></div>`).join("");
+      const body=op.requestBody?`<label>JSON body - ${esc(op.requestBody.content["application/json"].schema.description||"")}</label><textarea data-body placeholder="{}"></textarea>`:"";
+      list.insertAdjacentHTML("beforeend",
+      `<div class="op" id="${id}"><button class="all"><span class="m ${m}">${m.toUpperCase()}</span><span class="path">${esc(path)}</span><span class="sum">${esc(op.summary||"")}</span></button>
+       <div class="detail"><div>${roles}</div>${params}${body}
+       <div class="row"><button class="btn" data-send>Send</button><button class="btn ghost" data-curl>Copy as curl</button><span data-st></span></div>
+       <pre data-res style="display:none"></pre></div></div>`);
+      const el=document.getElementById(id);
+      el.querySelector(".all").onclick=()=>el.classList.toggle("open");
+      el.querySelector("[data-send]").onclick=()=>send(el,path,m,false);
+      el.querySelector("[data-curl]").onclick=()=>send(el,path,m,true);
+    }
+  }
+}
+function build(el,path,m){
+  let url=path;
+  const query=[];
+  el.querySelectorAll("[data-p]").forEach(i=>{
+    if(i.dataset.in==="path")url=url.replace("{"+i.dataset.p+"}",encodeURIComponent(i.value||"{"+i.dataset.p+"}"));
+    else if(i.value)query.push(encodeURIComponent(i.dataset.p)+"="+encodeURIComponent(i.value));
+  });
+  if(query.length)url+="?"+query.join("&");
+  const ta=el.querySelector("[data-body]");
+  let b = null;
+  if(ta&&ta.value.trim()){try{b=JSON.parse(ta.value);}catch(e){return{err:"Invalid JSON body: "+e.message};}}
+  const h={"Content-Type":"application/json"};
+  if(tok.value)h.Authorization="Bearer "+tok.value;
+  if(totp.value)h["X-TOTP"]=totp.value;
+  return{url,init:{method:m.toUpperCase(),headers:h,body:b===null?undefined:JSON.stringify(b)}};
+}
+async function send(el,path,m,curlOnly){
+  const st=el.querySelector("[data-st]"),res=el.querySelector("[data-res]");
+  const r=build(el,path,m);
+  if(r.err){st.innerHTML=`<span class="st-bad">${esc(r.err)}</span>`;return;}
+  if(curlOnly){
+    let c=`curl -X ${r.init.method} '${location.origin}${r.url}'`;
+    for(const[k,v]of Object.entries(r.init.headers))c+=` -H '${k}: ${v}'`;
+    if(r.init.body)c+=` -d '${r.init.body}'`;
+    await navigator.clipboard.writeText(c).catch(()=>{});
+    st.innerHTML='<span class="st-ok">curl copied</span>';return;
+  }
+  st.textContent="…";res.style.display="none";
+  try{
+    const t0=performance.now();
+    const rr=await fetch(r.url,r.init);
+    const txt=await rr.text();
+    let pretty=txt;try{pretty=JSON.stringify(JSON.parse(txt),null,2);}catch{}
+    st.innerHTML=`<span class="${rr.ok?"st-ok":"st-bad"}">${rr.status} ${Math.round(performance.now()-t0)}ms</span>`;
+    res.style.display="block";res.textContent=pretty;
+  }catch(e){st.innerHTML=`<span class="st-bad">${esc(e.message)}</span>`;}
+}
+q.oninput=()=>render(q.value);
+load();
+</script>
+</body>
+</html>

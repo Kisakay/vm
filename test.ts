@@ -1,6 +1,7 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
 import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
 import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "./smtp";
+import { openAPIDocument } from "./src/openapi";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {
@@ -294,6 +295,16 @@ eq(isExpired("2026-10-13", "2026-10-12"), false, "future = active");
 eq(isExpired("2026-10-12", "2026-10-12"), true, "day D = expired");
 eq(isExpired("2026-10-11", "2026-10-12"), true, "past = expired");
 eq(/^\d{4}-\d{2}-\d{2}$/.test(todayStr()), true, "todayStr format");
+
+// OpenAPI spec: shape + spot-checks (served at /api/openapi.json, rendered at /docs).
+const SPEC = openAPIDocument() as { openapi: string; info: { title: string }; paths: Record<string, Record<string, unknown>> };
+eq(SPEC.openapi, "3.1.0", "openapi version");
+eq(SPEC.info.title, "KisaVM API", "openapi title");
+const opCount = Object.values(SPEC.paths).reduce((n, m) => n + Object.keys(m).length, 0);
+eq(opCount >= 70, true, `openapi op count >= 70 (${opCount})`);
+for (const [p, m] of [["/api/vms", "post"], ["/api/vms/{name}/quota", "put"], ["/api/cloud-images/fetch", "post"], ["/api/auth/user-login", "post"], ["/api/hypervisors/{id}/trust", "post"], ["/api/vms/{name}/backups/{f}/restore", "post"]]) {
+  eq(typeof (SPEC.paths[p] as any)?.[m], "object", `openapi ${m.toUpperCase()} ${p}`);
+}
 
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("all tests pass");

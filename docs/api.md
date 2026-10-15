@@ -1,5 +1,8 @@
 # API & CLI
 
+> Interactive reference: open **`/docs`** in the panel (try-it-out console included),
+> raw schema at **`GET /api/openapi.json`** (OpenAPI 3.1).
+
 `Authorization: Bearer <key>` header required (`X-TOTP` when TOTP is active). `?hv=<name>` on bound routes (400 if unknown). Except: `/api/auth/*`, `/api/hypervisors`, `/api/audit`, `/api/jobs/*`, `/api/users*` (global).
 
 <details>
