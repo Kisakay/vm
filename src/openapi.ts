@@ -86,6 +86,12 @@ const OPS: Op[] = [
   { m: "get", path: "/api/vms/{name}/xml", tag: "VMs", summary: "Raw dumpxml", roles: ["admin", "reader", "user"], hv: true },
   { m: "post", path: "/api/vms/{name}/migrate", tag: "VMs", summary: "Live migration → tracked job", roles: ["admin"], hv: true, body: "{dest?}" },
   { m: "put", path: "/api/vms/{name}/quota", tag: "VMs", summary: "Backup quota (0-100)", roles: ["admin"], hv: true, body: "{max}" },
+  { m: "put", path: "/api/vms/{name}/rename", tag: "VMs", summary: "Rename display name (unique)", roles: ["admin"], hv: true, body: "{display}" },
+  { m: "put", path: "/api/vms/{name}/meta", tag: "VMs", summary: "Edit description", roles: ["admin"], hv: true, body: "{description}" },
+  { m: "put", path: "/api/vms/{name}/owner", tag: "VMs", summary: "Reassign owner (null = unassign)", roles: ["admin"], hv: true, body: "{owner}" },
+  { m: "get", path: "/api/vms/{name}/disks", tag: "VMs", summary: "File disks with virtual/used sizes", roles: ["admin"], hv: true },
+  { m: "post", path: "/api/vms/{name}/disks/resize", tag: "VMs", summary: "Grow disk (shutoff VM, grow-only)", roles: ["admin"], hv: true, body: "{target?, size}" },
+  { m: "post", path: "/api/vms/{name}/reinstall", tag: "VMs", summary: "Destroy + reserve identical pending setup (owner reconfigures)", roles: ["admin", "user"], hv: true },
   { m: "delete", path: "/api/vms/{name}", tag: "VMs", summary: "Destroy + undefine (+disk unless ?deleteStorage=false)", roles: ["admin"], hv: true },
   // ---- Backups (user: owned VMs) ----
   { m: "get", path: "/api/vms/{name}/backups", tag: "Backups", summary: "List qcow2 backups", roles: ["admin", "reader", "user"], hv: true },

@@ -148,7 +148,7 @@ async function paintAdv(name: string): Promise<void> {
           chartSVG(gid, [
             { values: h.rx, color: "#6ee7b7", label: "rx" },
             { values: h.tx, color: "#7dd3fc", label: "tx" },
-          ], { fmt: advFmtR, windowSec: 360, nowLabel: t("chart_now") }) +
+          ], { fmt: advFmtR, windowSec: 360, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }) +
           "</div></div>";
       });
       html += "</div>";

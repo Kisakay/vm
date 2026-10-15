@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseQemuImgInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
 import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "./smtp";
 import { openAPIDocument } from "./src/openapi";
 
@@ -75,6 +75,9 @@ eq(parseDommemstat("total  :  15229132 KiB\nfree   :   8234567 KiB\n"), { total:
 eq(parsePoolInfo("Name:           default\nState:          running\nCapacity:       500 GiB\nAllocation:     100 GiB\nAvailable:      400 GiB\n"),
   { capacity: 536870912000, allocation: 107374182400, available: 429496729600 }, "pool-info");
 eq(parsePoolInfo(""), null, "empty pool-info");
+eq(parseQemuImgInfo("image: /v/d.qcow2\nfile format: qcow2\nvirtual size: 40 GiB (42949672960 bytes)\ndisk size: 2.10 GiB\ncluster_size: 65536\n"), { virtualBytes: 42949672960, diskBytes: Math.round(2.1 * 1024 ** 3) }, "qemu-img info");
+eq(parseQemuImgInfo("virtual size: 512 MiB (536870912 bytes)\ndisk size: 193 KiB\n"), { virtualBytes: 536870912, diskBytes: 193 * 1024 }, "qemu-img info mib/kib");
+eq(parseQemuImgInfo("garbage"), null, "empty qemu-img info");
 
 const NETDEV = "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n  eth0: 104857600    80000    0    0    0     0          0         0  52428800    60000    0    0    0     0       0          0\n    lo: 1000 10 0 0 0 0 0 0 1000 10 0 0 0 0 0 0\n";
 eq(parseProcNetDev(NETDEV),

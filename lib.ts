@@ -85,6 +85,18 @@ export function parsePoolInfo(out: string): PoolUsage | null {
   return { capacity: b(kv.capacity), allocation: b(kv.allocation ?? "0 B"), available: b(kv.available ?? "0 B") };
 }
 
+export interface QemuImgInfo { virtualBytes: number; diskBytes: number }
+// parse `qemu-img info` ("virtual size: 40 GiB (42949672960 bytes)" + "disk size: 2.1 GiB").
+export function parseQemuImgInfo(out: string): QemuImgInfo | null {
+  const vm = out.match(/virtual size:\s*[\d.]+\s*[A-Za-z]+\s*\((\d+)\s*bytes\)/);
+  if (!vm) return null;
+  const dm = out.match(/disk size:\s*([\d.]+)\s*([A-Za-z]+)/);
+  return {
+    virtualBytes: Number(vm[1]),
+    diskBytes: dm ? sizeToBytes(Number(dm[1]), dm[2]) : 0,
+  };
+}
+
 export interface IfaceCounters { name: string; rx: number; tx: number }
 // parse `virsh pool-list --all` (header + rules ignored).
 export interface PoolEntry { name: string; state: string; autostart: string }

@@ -6,7 +6,7 @@ import { t, fmtB, memU, dowShort } from "../i18n/index.js";
 import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
 import { go } from "../nav.js";
-import { act, askAct, setCfg, openConsole, askDel } from "../actions.js";
+import { act, askAct, setCfg, openConsole, askDel, confirmDlg } from "../actions.js";
 import type { StatsSample, Snapshot, TimedVal, HistPoint, Job, BackupInfo, SchedEntry } from "../types.js";
 
 /** Binds the scope's declarative data-go links (without depending on the router). */
@@ -131,6 +131,9 @@ function vmHead(name: string): string {
     '</button><button class="btn btn-outline btn-sm needs-owner" data-serial>' +
     ic("terminal") +
     t("serial_open") +
+    '</button><button class="btn btn-outline btn-sm needs-owner" data-reinstall>' +
+    ic("refresh-cw") +
+    t("reinstall") +
     "</button></div></div>" +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px" id="d-actions"></div>'
   );
@@ -218,6 +221,46 @@ function paintDetail(): void {
     ' <b id="d-wr-v">–</b></span></div></div>' +
     "</div></div></div>" +
     '<div class="d-grid"><div class="d-col">' +
+    '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
+    ic("settings") +
+    t("manage_title") +
+    '</h2><p class="card-d">' +
+    t("manage_hint") +
+    "</p></div>" +
+    '<div class="card-c">' +
+    '<div class="cfg-field"><span>' +
+    t("manage_name") +
+    '</span><div style="display:flex;gap:8px"><input id="m-name" class="inp mono" value="' +
+    esc(v.name) +
+    '" style="flex:1;min-width:0"><button class="btn btn-outline btn-sm" id="m-name-go">' +
+    t("manage_apply") +
+    "</button></div></div>" +
+    '<div class="cfg-field"><span>' +
+    t("manage_desc") +
+    '</span><div style="display:flex;gap:8px"><input id="m-desc" class="inp" value="' +
+    esc(v.description || "") +
+    '" style="flex:1;min-width:0"><button class="btn btn-outline btn-sm" id="m-desc-go">' +
+    t("manage_apply") +
+    "</button></div></div>" +
+    '<div class="cfg-field"><span>' +
+    t("manage_owner") +
+    '</span><div style="display:flex;gap:8px"><input id="m-owner" class="inp mono" placeholder="' +
+    t("manage_owner_ph") +
+    '" value="' +
+    esc(v.owner || "") +
+    '" style="flex:1;min-width:0"><button class="btn btn-outline btn-sm" id="m-owner-go">' +
+    t("manage_apply") +
+    "</button></div></div>" +
+    '<div class="cfg-field"><span>' +
+    t("manage_disks") +
+    '</span><div id="disk-list" style="display:grid;gap:8px">' +
+    skelRows(1, 36) +
+    "</div></div>" +
+    '<div class="dangerzone"><button class="btn btn-destructive btn-sm" id="m-reinstall">' +
+    ic("refresh-cw") +
+    t("reinstall_force") +
+    "</button></div>" +
+    "</div></div>" +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("camera") +
     t("d_snaps") +
@@ -349,8 +392,21 @@ function paintDetail(): void {
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
   document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
+  document.querySelector("[data-reinstall]")?.addEventListener("click", () => {
+    void reinstallVm(v.name);
+  });
   document.getElementById("d-apply")?.addEventListener("click", () => {
     setCfg(v.name, Number(input("d-cpu").value), input("d-mem").value);
+  });
+  document.getElementById("m-name-go")?.addEventListener("click", () => {
+    void managePut(v.name, "rename", { display: input("m-name").value.trim() });
+  });
+  document.getElementById("m-desc-go")?.addEventListener("click", () => {
+    void managePut(v.name, "meta", { description: input("m-desc").value });
+  });
+  document.getElementById("m-owner-go")?.addEventListener("click", () => {
+    const raw = input("m-owner").value.trim();
+    void managePut(v.name, "owner", { owner: raw === "" ? null : raw });
   });
   document.getElementById("d-autostart")?.addEventListener("click", () => {
     act(v.name, v.autostart ? "noautostart" : "autostart");
@@ -391,6 +447,7 @@ function paintDetail(): void {
   refreshSnapshots();
   refreshBackups();
   refreshSched();
+  refreshDisks();
 }
 
 export function paintDetailHead(): void {
@@ -405,6 +462,9 @@ export function paintDetailHead(): void {
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
   document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
+  document.querySelector("[data-reinstall]")?.addEventListener("click", () => {
+    void reinstallVm(v.name);
+  });
   paintDetailActions(v.name);
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
@@ -422,6 +482,7 @@ function paintDetailActions(name: string): void {
   const box = document.getElementById("d-actions");
   if (!v || !box) return;
   const running = /running/i.test(v.state);
+  const paused = /paus/i.test(v.state);
   box.innerHTML = running
     ? '<button class="btn btn-outline btn-sm needs-owner" data-a="shutdown">' +
       ic("power") +
@@ -429,11 +490,19 @@ function paintDetailActions(name: string): void {
       '</button><button class="btn btn-outline btn-sm needs-owner" data-a="reboot">' +
       ic("rotate-ccw") +
       t("reboot") +
+      '</button><button class="btn btn-outline btn-sm needs-owner" data-a="suspend">' +
+      ic("moon") +
+      t("suspend") +
       '</button><button class="btn btn-destructive btn-sm needs-admin" data-a="destroy">' +
       ic("ban") +
       t("force") +
       "</button>"
-    : '<button class="btn btn-default btn-sm needs-owner" data-a="start">' + ic("play") + t("start") + "</button>";
+    : paused
+      ? '<button class="btn btn-default btn-sm needs-owner" data-a="resume">' +
+        ic("play") +
+        t("resume") +
+        "</button>"
+      : '<button class="btn btn-default btn-sm needs-owner" data-a="start">' + ic("play") + t("start") + "</button>";
   box.querySelectorAll("[data-a]").forEach((b) => {
     b.addEventListener("click", () => askAct(name, b.getAttribute("data-a") || ""));
   });
@@ -907,6 +976,115 @@ function lastVal(a: TimedVal[]): number {
   return a.length ? a[a.length - 1].v : 0;
 }
 
+/** Admin manage card: rename / description / owner (PUT + refresh). */
+async function managePut(name: string, path: "rename" | "meta" | "owner", body: unknown): Promise<void> {
+  try {
+    await api("/api/vms/" + encodeURIComponent(name) + "/" + path, { method: "PUT", body: JSON.stringify(body) });
+    toast(t("manage_title"));
+    logA("manage " + name + " → " + path);
+    await fetchVMs();
+    paintDetail();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    toast(t("manage_title"), msg, false);
+    logA("manage " + name + " : " + msg, false);
+  }
+}
+
+interface DiskRow {
+  target: string;
+  source: string;
+  virtualBytes: number;
+  diskBytes: number;
+}
+
+async function refreshDisks(): Promise<void> {
+  const D = DETAIL;
+  const box = document.getElementById("disk-list");
+  if (!D || !box) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(D.name) + "/disks")) as { disks?: DiskRow[] };
+    const rows = j.disks || [];
+    box.innerHTML = rows.length
+      ? rows
+          .map(
+            (d) =>
+              '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="mono" style="min-width:34px">' +
+              esc(d.target) +
+              '</span><span style="color:var(--mut);font-size:12.5px">' +
+              esc(fmtB(d.virtualBytes)) +
+              '</span><input class="inp mono" style="flex:1;min-width:90px" placeholder="' +
+              t("disk_new_size") +
+              '" data-disktarget="' +
+              esc(d.target) +
+              '"><button class="btn btn-outline btn-sm" data-grow="' +
+              esc(d.target) +
+              '">' +
+              t("disk_grow") +
+              "</button></div>"
+          )
+          .join("")
+      : '<span style="color:var(--faint);font-size:12.5px">–</span>';
+    box.querySelectorAll("[data-grow]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const tgt = b.getAttribute("data-grow") || "";
+        const inp = box.querySelector('input[data-disktarget="' + tgt + '"]') as HTMLInputElement | null;
+        void growDisk(D.name, tgt, (inp?.value || "").trim());
+      });
+    });
+  } catch {
+    box.innerHTML = '<span style="color:var(--faint);font-size:12.5px">–</span>';
+  }
+}
+
+async function growDisk(name: string, target: string, size: string): Promise<void> {
+  if (!size) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/disks/resize", {
+      method: "POST",
+      body: JSON.stringify({ target, size }),
+    })) as { message?: string };
+    toast(j.message || "OK");
+    logA("disk-resize " + name + ":" + target + " → " + size);
+    void refreshDisks();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    toast(t("disk_grow"), msg, false);
+    logA("disk-resize " + name + " : " + msg, false);
+  }
+}
+
+/** Reinstall: confirm, destroy + reserve identical pending setup, open it. */
+async function reinstallVm(name: string): Promise<void> {
+  const v = vmByName(name);
+  const ok = await confirmDlg({
+    icon: "refresh-cw",
+    title: t("cf_reinstall_t"),
+    name: v ? v.name : name,
+    desc: t("cf_reinstall_d"),
+    confirm: t("reinstall"),
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/reinstall", { method: "POST" })) as {
+      message?: string;
+      pending?: string;
+    };
+    toast(j.message || "OK");
+    logA("reinstall " + name);
+    if (j.pending) go("#/setup/" + encodeURIComponent(j.pending));
+    else {
+      await fetchVMs();
+      go("#/machines");
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    toast(t("reinstall"), msg, false);
+    logA("reinstall " + name + " : " + msg, false);
+  }
+}
+
 function paintCharts(): void {
   const D = DETAIL;
   if (!D || !document.getElementById("d-cpu-v")) return;
@@ -926,15 +1104,18 @@ function paintCharts(): void {
     cpuG.innerHTML = chartSVG("cpu", [S(D.h.cpu, "#6ee7b7", "CPU")], {
       max: 100,
       fmt: (v) => v.toFixed(0) + " %",
-      windowSec: D.winSec, nowLabel: t("chart_now"),
-      lines: [{ v: 80, color: "#fcd34d", label: "80 %" }],
+      windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty"),
+      lines: [
+        { v: 80, color: "#fcd34d", label: "80 %" },
+        { v: 100, color: "#64748b", label: "max" },
+      ],
     });
   if (memV) memV.innerHTML = Math.round(lastVal(D.h.mem)) + " <small>/ " + D.memMax + " " + memU().m + "</small>";
   if (memG)
     memG.innerHTML = chartSVG(
       "mem",
       [S(D.h.mem, "#7dd3fc", "RAM")],
-      { max: D.memMax, fmt: (v) => Math.round(v) + " M", windowSec: D.winSec, nowLabel: t("chart_now"), lines: [{ v: D.memMax, color: "#7dd3fc", label: "max" }] }
+      { max: D.memMax, fmt: (v) => Math.round(v) + " M", windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty"), lines: [{ v: D.memMax, color: "#64748b", label: "max " + D.memMax + " " + memU().m }] }
     );
   const rxK = lastVal(D.h.rx);
   const txK = lastVal(D.h.tx);
@@ -943,7 +1124,7 @@ function paintCharts(): void {
     netG.innerHTML = chartSVG(
       "net",
       [S(D.h.rx, "#6ee7b7", "rx"), S(D.h.tx, "#7dd3fc", "tx")],
-      { fmt: (v) => fmtRate(v, true), windowSec: D.winSec, nowLabel: t("chart_now") }
+      { fmt: (v) => fmtRate(v, true), windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }
     );
   setTxt("#d-rx-v", fmtRate(rxK, true));
   setTxt("#d-tx-v", fmtRate(txK, true));
@@ -954,7 +1135,7 @@ function paintCharts(): void {
     diskG.innerHTML = chartSVG(
       "disk",
       [S(D.h.rd, "#6ee7b7", t("d_read")), S(D.h.wr, "#7dd3fc", t("d_write"))],
-      { fmt: (v) => fmtRate(v, false), windowSec: D.winSec, nowLabel: t("chart_now") }
+      { fmt: (v) => fmtRate(v, false), windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }
     );
   setTxt("#d-rd-v", fmtRate(rdK, false));
   setTxt("#d-wr-v", fmtRate(wrK, false));

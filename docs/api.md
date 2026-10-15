@@ -38,6 +38,12 @@
 | POST | `/api/vms/:name/backups/:f/restore` | restore (stopped VM) |
 | DELETE | `/api/vms/:name/backups/:f` | delete |
 | PUT | `/api/vms/:name/quota` | backup quota (admin) |
+| PUT | `/api/vms/:name/rename` | rename display name (admin) |
+| PUT | `/api/vms/:name/meta` | edit description (admin) |
+| PUT | `/api/vms/:name/owner` | reassign owner, null = unassign (admin) |
+| GET | `/api/vms/:name/disks` | file disks + sizes (admin) |
+| POST | `/api/vms/:name/disks/resize` | grow disk, shutoff VM only (admin) |
+| POST | `/api/vms/:name/reinstall` | destroy + reserve identical setup for owner (admin/user-owner) |
 | GET/PUT | `/api/vms/:name/schedule` | HH:MM + days scheduling |
 | POST | `/api/vms/:name/migrate` | `{dest?}` → live job |
 | GET | `/api/vms/:name/xml` | raw dumpxml |

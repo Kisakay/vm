@@ -26,6 +26,8 @@ export interface ChartOpts {
   windowSec?: number;
   /** Label of the right edge of the time axis (default "now"). */
   nowLabel?: string;
+  /** Centered label when the series is empty (default "no data"). */
+  emptyLabel?: string;
 }
 
 function smoothPath(pts: Array<[number, number]>): string {
@@ -75,12 +77,12 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
     }
     return { ...s, values, times };
   });
-  const W = 380;
-  const H = 152;
-  const L = 44;
-  const R = 10;
-  const T = 10;
-  const B = 20;
+  const W = 400;
+  const H = 170;
+  const L = 46;
+  const R = 12;
+  const T = 12;
+  const B = 22;
   const HN = (o.window || HIST_N) - 1;
   // Axis max: data + thresholds (an off-scale threshold stays always visible),
   // rounded to a nice step for readable ticks.
@@ -126,20 +128,26 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
   clean.forEach((s, k) => {
     out +=
       '<linearGradient id="gg-' + id + "-" + k + '" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="' + s.color + '" stop-opacity="0.45"/>' +
-      '<stop offset="1" stop-color="' + s.color + '" stop-opacity="0.03"/></linearGradient>';
+      '<stop offset="0" stop-color="' + s.color + '" stop-opacity="0.32"/>' +
+      '<stop offset="1" stop-color="' + s.color + '" stop-opacity="0.02"/></linearGradient>';
   });
   out += "</defs>";
   [1, 0.66, 0.33, 0].forEach((f) => {
     const y = (T + ih * f).toFixed(1);
-    out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" style="stroke:var(--grid)" stroke-width="1"/>';
-    out += '<text x="' + (L - 6) + '" y="' + (+y + 3.5).toFixed(1) + '" text-anchor="end" font-size="10" style="fill:var(--faint)">' + esc(fmt(max * (1 - f))) + "</text>";
+    out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" style="stroke:var(--grid)" stroke-width="1" opacity="0.55"/>';
+    out += '<text x="' + (L - 7) + '" y="' + (+y + 3.5).toFixed(1) + '" text-anchor="end" font-size="10" style="fill:var(--faint)">' + esc(fmt(max * (1 - f))) + "</text>";
   });
   (o.lines || []).forEach((ln) => {
     if (!Number.isFinite(ln.v) || ln.v <= 0 || ln.v > max) return;
     const y = Y(ln.v).toFixed(1);
-    out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="' + ln.color + '" stroke-width="1" stroke-dasharray="4 3" opacity="0.8"/>';
-    out += '<text x="' + (W - R - 3) + '" y="' + (+y - 4).toFixed(1) + '" text-anchor="end" font-size="9" fill="' + ln.color + '">' + esc(ln.label) + "</text>";
+    out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="' + ln.color + '" stroke-width="1.25" stroke-dasharray="5 4" opacity="0.85"/>';
+    // Pill label so the threshold reads over the curve.
+    const label = ln.label || "";
+    const pw = label.length * 5.6 + 13;
+    const px = W - R - pw;
+    const py = Math.max(T + 1, +y - 9);
+    out += '<rect x="' + px.toFixed(1) + '" y="' + py.toFixed(1) + '" width="' + pw.toFixed(1) + '" height="15" rx="7.5" style="fill:var(--bg)" stroke="' + ln.color + '" stroke-width="1" opacity="0.95"/>';
+    out += '<text x="' + (W - R - 6.5) + '" y="' + (py + 11).toFixed(1) + '" text-anchor="end" font-size="9" font-weight="600" fill="' + ln.color + '">' + esc(label) + "</text>";
   });
   const n = n0;
   if (n >= 2) {
@@ -152,6 +160,7 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
       // Single point: draw it (no line).
       const px = X(0, s);
       const py = Y(s.values[0]);
+      out += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="7" fill="' + s.color + '" opacity="0.22" stroke="none"/>';
       out += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="3.5" fill="' + s.color + '" stroke="var(--bg)" stroke-width="1.5"><title>' + esc(s.label + ": " + fmt(s.values[0])) + "</title></circle>";
       return;
     }
@@ -161,10 +170,12 @@ export function chartSVG(id: string, series: Series[], o: ChartOpts = {}): strin
     const last = pts[pts.length - 1];
     out += '<path d="' + d + "L" + last[0].toFixed(1) + " " + (T + ih) + " L" + pts[0][0].toFixed(1) + " " + (T + ih) + ' Z" fill="url(#gg-' + id + "-" + k + ')" stroke="none"/>';
     out += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+    out += '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="7" fill="' + s.color + '" opacity="0.22" stroke="none"/>';
     out += '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="3.5" fill="' + s.color + '" stroke="var(--bg)" stroke-width="1.5"><title>' + esc(s.label + ": " + fmt(s.values[s.values.length - 1])) + "</title></circle>";
   });
   if (n < 1) {
     out += '<circle cx="' + ((W + L - R) / 2) + '" cy="' + (T + ih / 2 - 8) + '" r="9" fill="none" style="stroke:var(--faint)" stroke-width="1.5" stroke-dasharray="3 3"/>';
+    out += '<text x="' + ((W + L - R) / 2) + '" y="' + (T + ih / 2 + 14) + '" text-anchor="middle" font-size="10" style="fill:var(--faint)">' + esc(o.emptyLabel ?? "no data") + "</text>";
   }
   return out + "</svg>";
 }

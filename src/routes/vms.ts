@@ -4,13 +4,14 @@ import { bad } from "../respond.js";
 import { applyOwner, checkOwner, createPendingVm, ensureNoVncPasswd, parseDiskToG, parseMemToMiB, vmsPayload } from "../vms.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { consoleTokens, liveTickets, serialTickets, statTickets } from "../ws.js";
-import { ACTIONS, BACKUP_DIR, CONSOLE_TOKEN_TTL_MS, CONSOLE_URL_BASE, HOST, IMAGE_DIR, ISO_DIR, MIGRATE_DEST, NAME_RE, NOVNC_DIR, PORT, VNC_LISTEN } from "../config.js";
-import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudNetworkConfig, buildCloudUserData, checkVmDescription, extractXmlName, parseDommemstat, parseDomstats, parseExpiryDate, parseGraphics, parseSnapshotList, stripGraphicsPasswd } from "../../lib.js";
+import { ACTIONS, APP_URL, BACKUP_DIR, CONSOLE_TOKEN_TTL_MS, CONSOLE_URL_BASE, HOST, IMAGE_DIR, ISO_DIR, MIGRATE_DEST, NAME_RE, NOVNC_DIR, PORT, VNC_LISTEN } from "../config.js";
+import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudNetworkConfig, buildCloudUserData, checkVmDescription, extractXmlName, parseDomblklist, parseDommemstat, parseDomstats, parseExpiryDate, parseGraphics, parsePoolInfo, parseQemuImgInfo, parseSnapshotList, stripGraphicsPasswd } from "../../lib.js";
 import { udb, vmDisp, vmIdOf } from "../store.js";
-import { deletePending, deleteVmName, getPending, getPendingByDisplay, getUserById, listPending, resolveVmId, setVmMeta, setVmName, setVmPool, setVmQuota, unassignVm, vmOwner, vmPool, vmQuota } from "../../users.js";
+import { createPending, deletePending, deleteVmName, getPending, getPendingByDisplay, getUserById, getVmMeta, listPending, resolveVmId, setVmMeta, setVmName, setVmPool, setVmQuota, unassignVm, vmOwner, vmPool, vmQuota } from "../../users.js";
 import { effectiveUri, remoteHost, remoteWritableIsoDir, run, sshRun, virshCmd } from "../exec.js";
 import { listBackups, refreshPool, resolvePool, runBackup, runRestore, volHasBacking } from "../storage.js";
 import { CloudCreateOpts, buildAndUploadSeed, checkCloud } from "../cloud.js";
+import { pendingMail, sendMail, smtpConfigFromEnv } from "../../smtp.js";
 import { curHV } from "../hv.js";
 import { audit, notify } from "../audit.js";
 import { existsSync, unlinkSync, writeFileSync } from "node:fs";
@@ -22,7 +23,39 @@ import { jobs, newJob } from "../jobs.js";
 export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
   const { req, url, p, role, me, isUserSession, hv, T } = ctx;
 
-        if (p === "/api/vms" && req.method === "GET") {
+interface FileDisk {
+  target: string;
+  source: string;
+  vol?: string;
+  pool?: string;
+  virtualBytes: number;
+  diskBytes: number;
+}
+
+/** File-backed disks of a VM with live sizes (remote: vol-info, local: qemu-img info). */
+async function inspectFileDisks(name: string): Promise<{ disks?: FileDisk[]; error?: string }> {
+  const blk = await run(virshCmd(["domblklist", name, "--details"]));
+  if (blk.code !== 0) return { error: blk.err || "domblklist failed" };
+  const poolName = vmPool(name);
+  const disks: FileDisk[] = [];
+  for (const d of parseDomblklist(blk.out).filter((x) => x.type === "file" && x.device === "disk")) {
+    if (curHV().remote) {
+      const vol = d.source.split("/").pop() ?? d.source;
+      const vi = await run(virshCmd(["vol-info", "--pool", poolName, vol]));
+      if (vi.code !== 0) return { error: vi.err || `vol-info failed for ${vol}` };
+      const u = parsePoolInfo(vi.out);
+      if (!u) return { error: `vol-info unreadable for ${vol}` };
+      disks.push({ target: d.target, source: d.source, vol, pool: poolName, virtualBytes: u.capacity, diskBytes: u.allocation });
+    } else {
+      const qi = await run(["qemu-img", "info", d.source]);
+      if (qi.code !== 0) return { error: qi.err || `qemu-img info failed for ${d.source}` };
+      const qiInfo = parseQemuImgInfo(qi.out);
+      if (!qiInfo) return { error: `qemu-img info unreadable for ${d.source}` };
+      disks.push({ target: d.target, source: d.source, virtualBytes: qiInfo.virtualBytes, diskBytes: qiInfo.diskBytes });
+    }
+  }
+  return { disks };
+}        if (p === "/api/vms" && req.method === "GET") {
           return Response.json({ ok: true, ...(await vmsPayload(role, me?.userId)) });
         }
 
@@ -412,7 +445,8 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
 
           // P3: a "user" session only touches its assigned VMs, and only:
           // power (start/shutdown/reboot/suspend/resume), console, stats, backups (quota).
-          // Forbidden: config, scheduling, migration, snapshots, quota, deletion.
+          // Forbidden: config, scheduling, migration, snapshots, quota, deletion,
+          // rename, meta, owner.
           if (role === "user") {
             if (!me?.userId || !udb()) return bad("user session required", 403);
             if (vmOwner(name) !== me.userId) return bad("VM not assigned to this account", 403);
@@ -421,6 +455,11 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
               rest === "/schedule" ||
               rest === "/migrate" ||
               rest === "/quota" ||
+              rest === "/rename" ||
+              rest === "/meta" ||
+              rest === "/owner" ||
+              rest === "/disks" ||
+              rest.startsWith("/disks/") ||
               rest === "/snapshots" ||
               rest.startsWith("/snapshots/") ||
               (rest === "" && req.method === "DELETE")
@@ -438,6 +477,198 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             setVmQuota(name, maxQ);
             audit("quota", T + dname, `max backups=${maxQ}`, req);
             return Response.json({ ok: true, quota: maxQ });
+          }
+
+          if (rest === "/rename" && req.method === "PUT") {
+            if (role !== "admin") return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const b = (await req.json().catch(() => ({}))) as any;
+            const display = String(b.display ?? b.name ?? "").trim();
+            if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)", 400);
+            const clash = resolveVmId(display);
+            if (clash && clash !== name) return bad(`name '${display}' already used`, 409);
+            try {
+              if (getPendingByDisplay(display)) return bad(`name '${display}' reserved (pending setup)`, 409);
+            } catch {}
+            const live = await run(virshCmd(["dominfo", display]));
+            if (live.code === 0 && display !== name && display !== dname) {
+              try { setVmName(display, display); } catch {}
+              return bad(`name '${display}' already used`, 409);
+            }
+            try {
+              setVmName(name, display);
+            } catch {
+              return bad(`name '${display}' already used`, 409);
+            }
+            audit("rename", T + dname, `-> ${display}`, req);
+            notify("vm.rename", { hv: hv.name, vm: display, from: dname });
+            return Response.json({ ok: true, id: name, display });
+          }
+
+          if (rest === "/meta" && req.method === "PUT") {
+            if (role !== "admin") return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const b = (await req.json().catch(() => ({}))) as any;
+            let description: string;
+            try {
+              description = checkVmDescription(String(b.description ?? ""));
+            } catch (e: any) {
+              return bad(e?.message ?? "invalid meta", 400);
+            }
+            setVmMeta(name, { description });
+            audit("meta", T + dname, description || "(empty)", req);
+            return Response.json({ ok: true, description });
+          }
+
+          if (rest === "/owner" && req.method === "PUT") {
+            if (role !== "admin") return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const b = (await req.json().catch(() => ({}))) as any;
+            if (b.owner === null || b.owner === undefined || String(b.owner).trim() === "") {
+              unassignVm(name);
+              audit("assign", T + dname, "unassigned", req);
+              return Response.json({ ok: true, owner: null });
+            }
+            const own: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
+            const ownErr = checkOwner(b, own);
+            if (ownErr) return ownErr;
+            if (!own.user) return bad("recipient account not found", 400);
+            applyOwner(name, own, "reassigned", req);
+            return Response.json({ ok: true, owner: own.user.email });
+          }
+
+          if ((rest === "/disks" && req.method === "GET") || (rest === "/disks/resize" && req.method === "POST")) {
+            if (role !== "admin") return bad("admin required", 403);
+            const gib = (b: number): string => (b / 1024 ** 3).toFixed(b >= 10 * 1024 ** 3 ? 0 : 1) + " GiB";
+            const inspected = await inspectFileDisks(name);
+            if (inspected.error || !inspected.disks) return bad(inspected.error ?? "disk inspection failed", 500);
+            const disks = inspected.disks;
+            if (rest === "/disks") return Response.json({ ok: true, disks });
+            const b = (await req.json().catch(() => ({}))) as any;
+            const disk = disks.find((x) => x.target === String(b.target ?? "")) ?? disks[0];
+            if (!disk) return bad("no file disk found", 400);
+            let size: string;
+            try {
+              size = parseDiskToG(String(b.size ?? ""));
+            } catch (e: any) {
+              return bad(e?.message ?? "invalid size", 400);
+            }
+            const sm = /^([\d.]+)([GMK])$/.exec(size);
+            const mult = sm?.[2] === "G" ? 1024 ** 3 : sm?.[2] === "M" ? 1024 ** 2 : 1024;
+            const newBytes = Math.round(parseFloat(sm?.[1] ?? "0") * mult);
+            if (!(newBytes > disk.virtualBytes)) {
+              return bad(`new size must exceed current virtual size (${gib(disk.virtualBytes)}) - shrinking is unsupported`, 400);
+            }
+            const st = await run(virshCmd(["domstate", name]));
+            if (st.code === 0 && /running|paused/i.test(st.out)) {
+              return bad("shut down the VM first (offline grow only)", 400);
+            }
+            if (curHV().remote) {
+              const r = await run(virshCmd(["vol-resize", "--pool", disk.pool as string, disk.vol as string, size]));
+              if (r.code !== 0) return bad(r.err || "vol-resize failed (snapshots may block it - delete them first)", 500);
+              await refreshPool(disk.pool as string, curHV());
+            } else {
+              const r = await run(["qemu-img", "resize", disk.source, size]);
+              if (r.code !== 0) return bad(r.err || "qemu-img resize failed", 500);
+            }
+            audit("disk-resize", T + dname, `${disk.target}: ${gib(disk.virtualBytes)} -> ${gib(newBytes)}`, req);
+            notify("vm.disk-resize", { hv: hv.name, vm: dname, target: disk.target, from: disk.virtualBytes, to: newBytes });
+            return Response.json({
+              ok: true,
+              target: disk.target,
+              oldBytes: disk.virtualBytes,
+              newBytes,
+              message: `disk ${disk.target} grown ${gib(disk.virtualBytes)} → ${gib(newBytes)} - grow partitions/filesystems inside the guest yourself`,
+            });
+          }
+
+          // Reinstall: destroy the VM and reserve an identical pending setup
+          // (same display/specs/pool/owner) for the owner to reconfigure.
+          // Admin may reinstall any VM; a user session may only reinstall its
+          // own (ownership enforced above) and the hardware always comes from
+          // the live VM - the request body carries nothing.
+          if (rest === "/reinstall" && req.method === "POST") {
+            if (role !== "admin" && !isUserSession) return bad("admin required", 403);
+            if (!udb()) return bad("accounts disabled", 503);
+            const info = await run(virshCmd(["dominfo", name]));
+            if (info.code !== 0) return bad("unknown VM", 404);
+            const dinfo: Record<string, string> = {};
+            for (const line of info.out.split("\n")) {
+              const m = line.match(/^\s*([^:]+):\s*(.*?)\s*$/);
+              if (m) dinfo[m[1]] = m[2];
+            }
+            const vcpus = Number(dinfo["CPU(s)"] ?? 0) || 1;
+            const memMiB = Math.round((Number((dinfo["Max memory"] ?? "").split(" ")[0] ?? 0) || 0) / 1024) || 512;
+            const inspected = await inspectFileDisks(name);
+            if (inspected.error || !inspected.disks) return bad(inspected.error ?? "disk inspection failed", 500);
+            const primary = inspected.disks[0];
+            if (!primary) return bad("no file disk found", 400);
+            const diskGB = Math.max(1, Math.round(primary.virtualBytes / 1024 ** 3));
+            const ownerId = vmOwner(name) ?? "";
+            const quota = vmQuota(name);
+            const meta = (() => {
+              try {
+                return getVmMeta(name);
+              } catch {
+                return { description: "", expiresAt: null as string | null };
+              }
+            })();
+            if (getPendingByDisplay(dname)) return bad(`name '${dname}' already reserved (pending setup)`, 409);
+            await run(virshCmd(["destroy", name]));
+            if (curHV().remote) {
+              if (primary.vol) await run(virshCmd(["vol-delete", primary.vol, "--pool", primary.pool as string]));
+              const wd = await remoteWritableIsoDir().catch(() => null);
+              if (wd && wd.ok && wd.dir) await sshRun(["rm", "-f", wd.dir + `/${name}-seed.iso`], curHV());
+            } else {
+              await run(["rm", "-f", primary.source]);
+              await run(["rm", "-f", ISO_DIR + `/${name}-seed.iso`]);
+            }
+            const un = await run(virshCmd(["undefine", name, "--nvram", "--snapshots-metadata"]));
+            if (un.code !== 0) return bad(un.err || "undefine failed", 500);
+            unassignVm(name);
+            try {
+              deleteVmName(name);
+            } catch {}
+            if (resolveVmId(dname) !== null) return bad(`name '${dname}' already used`, 409);
+            const pid = randomUUID();
+            const poolName = primary.pool ?? vmPool(name);
+            try {
+              createPending({
+                id: pid,
+                display: dname,
+                description: meta.description ?? "",
+                expiresAt: meta.expiresAt ?? null,
+                owner: ownerId,
+                cpu: vcpus,
+                mem: memMiB,
+                disk: diskGB,
+                pool: poolName,
+                quota,
+              });
+            } catch {
+              return bad(`name '${dname}' already reserved (pending setup)`, 409);
+            }
+            const ownerUser = ownerId ? getUserById(ownerId) : null;
+            if (ownerUser) {
+              const cfgMail = smtpConfigFromEnv();
+              const specs = `${vcpus}c/${memMiB}M/${diskGB}G`;
+              if (cfgMail) {
+                try {
+                  const m = pendingMail(APP_URL, ownerUser.email, dname, specs, pid);
+                  await sendMail(cfgMail, ownerUser.email, m.subject, m.text, m.html);
+                } catch (e: any) {
+                  audit("reinstall", T + dname, "setup mail failed: " + (e?.message ?? e), req);
+                }
+              }
+            }
+            audit("reinstall", T + dname, `destroyed, pending setup reserved (${vcpus}c/${memMiB}M/${diskGB}G)`, req);
+            notify("vm.reinstall", { hv: hv.name, vm: dname, pending: pid });
+            return Response.json({
+              ok: true,
+              pending: pid,
+              setupUrl: `${APP_URL}/#/setup/${pid}`,
+              message: `VM '${dname}' destroyed - reinstall pending, configure the software`,
+            });
           }
 
           if (rest === "/action" && req.method === "POST") {
