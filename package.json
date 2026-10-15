@@ -1,5 +1,5 @@
 {
-  "name": "vm",
+  "name": "kisavm",
   "version": "1.4.12",
   "description": "libvirt VM manager, Bun backend + modular TypeScript frontend, 100% local",
   "type": "module",

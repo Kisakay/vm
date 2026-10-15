@@ -51,7 +51,7 @@ export const FETCH_ALLOW = (process.env.FETCH_ALLOW_HOSTS ?? "cdimage.debian.org
 export const USERS_DB = process.env.USERS_DB_FILE ?? "./data/users.db";
 // SSH → serial proxy: built-in fake sshd (ssh2). 0/empty = disabled.
 //   SERIAL_SSH_PORT=2222 SERIAL_SSH_HOST=127.0.0.1
-//   SERIAL_SSH_HOST_KEY_FILE=/var/lib/vm-manager/ssh/serial_host_ed25519
+//   SERIAL_SSH_HOST_KEY_FILE=/var/lib/kisavm/ssh/serial_host_ed25519
 //   SERIAL_SSH_PUBLIC=vm-ssh.soren.com:2222 (empty = no SSH help in panel)
 // Auth = public key of an active panel account assigned to the VM (SSH user = VM uuid).
 export const SERIAL_SSH_PORT = Number(process.env.SERIAL_SSH_PORT ?? 0);

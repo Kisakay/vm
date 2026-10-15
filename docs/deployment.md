@@ -64,7 +64,7 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 
 ## NixOS module
 
-Module: **`nixos/module.nix`** → `services.vm-manager` (fully declarative, runs from the store, 600 secrets outside the store generated on activation).
+Module: **`nixos/module.nix`** → `services.kisavm` (fully declarative, runs from the store, 600 secrets outside the store generated on activation).
 
 ```nix
 # flake.nix: inputs.kisavm.url = "github:…/kisavm";
@@ -72,7 +72,7 @@ Module: **`nixos/module.nix`** → `services.vm-manager` (fully declarative, run
 {
   imports = [ inputs.kisavm.nixosModules.default ];
 
-  services.vm-manager = {
+  services.kisavm = {
     enable = true;
     package = inputs.kisavm;
     appUrl = "https://vm.example.com";
@@ -84,8 +84,8 @@ Module: **`nixos/module.nix`** → `services.vm-manager` (fully declarative, run
 
     smtp = {
       host = "mail.example.com"; port = 587;
-      user = "vm-manager"; passwordFile = "/run/secrets/smtp-pass";
-      from = "vm-manager <noreply@example.com>"; tls = "starttls";
+      user = "kisavm"; passwordFile = "/run/secrets/smtp-pass";
+      from = "KisaVM <noreply@example.com>"; tls = "starttls";
     };
     serialSsh = { port = 2222; publicEndpoint = "vm-ssh.example.com:2222"; };
     extraEnv.POOL_ALERT_PCT = "90";
@@ -103,8 +103,8 @@ First secrets (generated on activation when missing):
 ```bash
 nix flake update kisavm
 sudo nixos-rebuild switch --flake .#host
-sudo cat /var/lib/vm-manager/api.key            # key for the frontend
-sudo cat /var/lib/vm-manager/ssh/id_hv.pub      # add to every hypervisor's authorized_keys
+sudo cat /var/lib/kisavm/api.key            # key for the frontend
+sudo cat /var/lib/kisavm/ssh/id_hv.pub      # add to every hypervisor's authorized_keys
 ```
 
 <details>
@@ -114,10 +114,27 @@ sudo cat /var/lib/vm-manager/ssh/id_hv.pub      # add to every hypervisor's auth
 
 </details>
 
+<details>
+<summary>Migrating from VM Manager (pre-rename installs)</summary>
+
+The option, service, user, and state dir were renamed (`services.vm-manager` → `services.kisavm`, `vm-manager.service` → `kisavm.service`, `/var/lib/vm-manager` → `/var/lib/kisavm`):
+
+```bash
+sudo systemctl stop vm-manager
+sudo mv /var/lib/vm-manager /var/lib/kisavm
+sudo chown -R kisavm:kisavm /var/lib/kisavm
+# rename services.vm-manager → services.kisavm in your NixOS config
+sudo nixos-rebuild switch --flake .#host
+```
+
+TOTP codes keep working (same secrets); only the authenticator-app label changes on next enrollment.
+
+</details>
+
 ## Security notes
 
 - Key = `vm_` + 64 hex chars from `crypto.randomBytes(32)` (256 bits). The server refuses to boot without one.
 - Constant-time comparison on SHA-256 hash, uniform `401`, 10 failures/min/IP → 5 min ban (`429`).
 - Key never logged, never in URL: `Authorization: Bearer …` header only (+ `X-TOTP` when TOTP is on). `600` key files, gitignored, never in the Nix store.
 - Roles: `reader` = GET only; `user` scoped to owned VMs (backend choke-point).
-- Rotation: `bun run genkey --force`, then `systemctl restart vm-manager`.
+- Rotation: `bun run genkey --force`, then `systemctl restart kisavm`.

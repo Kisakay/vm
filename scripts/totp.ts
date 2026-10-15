@@ -9,7 +9,7 @@ import { newTotpSecret } from "../lib.ts";
 const args = new Set(process.argv.slice(2));
 const file = process.env.TOTP_FILE ?? "./data/totp.key";
 const secret = newTotpSecret();
-const url = `otpauth://totp/vm-manager?secret=${secret}&issuer=vm-manager&digits=6&period=30`;
+const url = `otpauth://totp/kisavm?secret=${secret}&issuer=kisavm&digits=6&period=30`;
 
 if (args.has("--print")) {
   console.log("secret: " + secret);

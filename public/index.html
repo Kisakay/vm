@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VM Manager</title>
+<title>KisaVM</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2309090b'/%3E%3Crect x='5' y='5' width='14' height='5' rx='1.5' fill='%23fafafa'/%3E%3Crect x='5' y='14' width='14' height='5' rx='1.5' fill='%235b8cff'/%3E%3C/svg%3E">
 <meta name="app-version" content="dev">
 <script>try{(function(){var d=document.documentElement;var t=null;try{t=localStorage.getItem("vm_theme")}catch(e){}if(t==="light"||t==="dark")d.setAttribute("data-theme",t);var v=null;try{v=localStorage.getItem("vm_theme_vars")}catch(e){}if(v){var o=JSON.parse(v);for(var k in o){if(/^--[a-z0-9-]+$/.test(k)&&typeof o[k]==="string"&&o[k].length<32)d.style.setProperty(k,o[k])}}var n=null;try{n=localStorage.getItem("vm_navpos")}catch(e){}if(n==="top")d.classList.add("nav-top")})()}catch(e){}</script>
@@ -203,7 +203,7 @@
 
 <div id="splash" class="splash" role="status" aria-live="polite">
   <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
-  <h1>VM Manager</h1>
+  <h1>KisaVM</h1>
   <div class="splash-bar" aria-hidden="true"><i></i></div>
   <p data-t="splash_loading"></p>
 </div>
@@ -211,7 +211,7 @@
 <div id="login">
   <div class="card login-card">
     <div class="logo"><svg class="ic"><use href="#i-server"/></svg></div>
-    <h2>VM Manager</h2>
+    <h2>KisaVM</h2>
     <p id="login-sub"></p>
     <form id="login-form" autocomplete="off">
       <div id="login-user-fields">
@@ -242,7 +242,7 @@
 
 <div id="app"><div class="layout">
   <aside>
-    <div class="brandrow"><div class="logo"><svg class="ic"><use href="#i-server"/></svg></div><span class="brand">VM Manager</span></div>
+    <div class="brandrow"><div class="logo"><svg class="ic"><use href="#i-server"/></svg></div><span class="brand">KisaVM</span></div>
     <div class="navlbl" id="nav-manage"></div>
     <a class="navitem" href="#/dashboard" data-nav="dashboard"><svg class="ic"><use href="#i-layout-dashboard"/></svg><span data-t="nav_dashboard"></span></a>
     <a class="navitem" href="#/machines" data-nav="machines"><svg class="ic"><use href="#i-monitor"/></svg><span data-t="nav_machines"></span></a>

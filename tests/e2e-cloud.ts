@@ -40,8 +40,8 @@ await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("startup timeout")), 15000);
   let out = "";
   const done = () => { clearTimeout(to); resolve(); };
-  srv.stderr.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("vm-manager on")) done(); });
-  srv.stdout.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("vm-manager on")) done(); });
+  srv.stderr.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
+  srv.stdout.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
   srv.on("exit", (c) => reject(new Error("server exit=" + c)));
 });
 ok(true, "server started (local + fakebin-cloud)");
@@ -277,8 +277,8 @@ await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("remote startup timeout")), 15000);
   let out = "";
   const done = () => { clearTimeout(to); resolve(); };
-  srv2.stderr.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("vm-manager on")) done(); });
-  srv2.stdout.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("vm-manager on")) done(); });
+  srv2.stderr.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
+  srv2.stdout.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
   srv2.on("exit", (c) => reject(new Error("remote server exit=" + c)));
 });
 ok(true, "remote server started");

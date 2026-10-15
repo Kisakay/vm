@@ -7,11 +7,11 @@ import { smtpConfigFromEnv, sendMail } from "../smtp.ts";
 
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 const PROD = (process.env.PROD ?? "http://127.0.0.1:13501").replace(/\/+$/, "");
-const STATUS_FILE = process.env.STATUS_FILE ?? "/var/lib/vm-manager/test-status.json";
+const STATUS_FILE = process.env.STATUS_FILE ?? "/var/lib/kisavm/test-status.json";
 const BUN_BIN = process.env.BUN_BIN ?? process.execPath;
 const TSC_BIN = process.env.TSC_BIN ?? "tsc";
 const MAIL_TO = process.env.TESTS_MAIL_TO ?? "";
-const AUDIT_FILE = process.env.AUDIT_FILE ?? "/var/lib/vm-manager/audit.log";
+const AUDIT_FILE = process.env.AUDIT_FILE ?? "/var/lib/kisavm/audit.log";
 const SUITE_TIMEOUT_MS = Number(process.env.SUITE_TIMEOUT_MS ?? 300_000);
 
 interface SuiteResult {
@@ -107,7 +107,7 @@ async function main(): Promise<number> {
     const cfg = smtpConfigFromEnv();
     if (cfg) {
       try {
-        await sendMail(cfg, MAIL_TO, `[vm-manager] h24 tests failed (${failed.length})`, `Failed on ${status.t} on ${status.host}:\n\n${detail}\n`);
+        await sendMail(cfg, MAIL_TO, `[kisavm] h24 tests failed (${failed.length})`, `Failed on ${status.t} on ${status.host}:\n\n${detail}\n`);
         console.log("alert mail sent to " + MAIL_TO);
       } catch (e: any) {
         console.error("mail impossible: " + (e?.message ?? e));

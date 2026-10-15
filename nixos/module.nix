@@ -1,12 +1,12 @@
 { lib, pkgs, config, ... }:
 let
-  cfg = config.services.vm-manager;
+  cfg = config.services.kisavm;
   json = pkgs.formats.json { };
   hypervisorsJson = json.generate "hypervisors.json" cfg.hypervisors;
 in
 {
-  options.services.vm-manager = {
-    enable = lib.mkEnableOption "KisaVM - QEMU/KVM dashboard (formerly vm-manager)";
+  options.services.kisavm = {
+    enable = lib.mkEnableOption "KisaVM - QEMU/KVM dashboard";
 
     package = lib.mkOption {
       type = lib.types.path;
@@ -15,13 +15,13 @@ in
 
     user = lib.mkOption {
       type = lib.types.str;
-      default = "vm-manager";
+      default = "kisavm";
       description = "System user for the service.";
     };
 
     dataDir = lib.mkOption {
       type = lib.types.path;
-      default = "/var/lib/vm-manager";
+      default = "/var/lib/kisavm";
       description = "State directory: api.key, ssh/, *.db, schedules.json, backup metadata.";
     };
 
@@ -95,7 +95,7 @@ in
           port = lib.mkOption { type = lib.types.port; default = 587; };
           user = lib.mkOption { type = lib.types.str; default = ""; };
           passwordFile = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; description = "File containing SMTP_PASS (outside the store)."; };
-          from = lib.mkOption { type = lib.types.str; default = ""; example = "vm-manager <noreply@example.com>"; };
+          from = lib.mkOption { type = lib.types.str; default = ""; example = "KisaVM <noreply@example.com>"; };
           tls = lib.mkOption { type = lib.types.enum [ "ssl" "starttls" "off" ]; default = "starttls"; };
         };
       });
@@ -121,7 +121,7 @@ in
     assertions = [
       {
         assertion = cfg.hypervisors == [ ] || builtins.all (h: h.uri != "") cfg.hypervisors;
-        message = "services.vm-manager.hypervisors: every entry must define uri.";
+        message = "services.kisavm.hypervisors: every entry must define uri.";
       }
     ];
 
@@ -152,7 +152,7 @@ in
     ];
 
     # Secrets outside the store: 256-bit API key + SSH keypair towards the hypervisor(s).
-    system.activationScripts.vm-manager-secrets = {
+    system.activationScripts.kisavm-secrets = {
       text = ''
         set -eu
         DIR="${cfg.dataDir}"
@@ -167,13 +167,13 @@ in
           }
           chmod 600 "$DIR/api.key"
           chown ${cfg.user}:${cfg.user} "$DIR/api.key"
-          echo "[vm-manager] API key generated: sudo cat $DIR/api.key" >&2
+          echo "[kisavm] API key generated: sudo cat $DIR/api.key" >&2
         fi
         if [ ! -f "$DIR/ssh/id_hv" ]; then
-          ${pkgs.openssh}/bin/ssh-keygen -t ed25519 -N "" -f "$DIR/ssh/id_hv" -C "vm-manager@$(hostname)"
+          ${pkgs.openssh}/bin/ssh-keygen -t ed25519 -N "" -f "$DIR/ssh/id_hv" -C "kisavm@$(hostname)"
           chmod 600 "$DIR/ssh/id_hv"
           chown ${cfg.user}:${cfg.user} "$DIR/ssh/id_hv" "$DIR/ssh/id_hv.pub"
-          echo "[vm-manager] SSH keypair generated: sudo cat $DIR/ssh/id_hv.pub (add it to the hypervisor authorized_keys)" >&2
+          echo "[kisavm] SSH keypair generated: sudo cat $DIR/ssh/id_hv.pub (add it to the hypervisor authorized_keys)" >&2
         fi
         # known_hosts: keyscan every remote host (TOFU on activation, verified afterwards).
         ${lib.concatMapStringsSep "\n" (h:
@@ -203,7 +203,7 @@ in
 
     networking.firewall.allowedTCPPorts = lib.mkIf (cfg.serialSsh != null && cfg.openFirewallForSerialSsh) [ cfg.serialSsh.port ];
 
-    systemd.services.vm-manager = {
+    systemd.services.kisavm = {
       description = "KisaVM - QEMU/KVM VM dashboard";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ] ++ lib.optionals cfg.manageLibvirtd [ "libvirtd.service" ];
@@ -237,7 +237,7 @@ in
           SMTP_HOST = cfg.smtp.host;
           SMTP_PORT = toString cfg.smtp.port;
           SMTP_USER = cfg.smtp.user;
-          SMTP_FROM = if cfg.smtp.from != "" then cfg.smtp.from else "vm-manager <noreply@${cfg.smtp.host}>";
+          SMTP_FROM = if cfg.smtp.from != "" then cfg.smtp.from else "KisaVM <noreply@${cfg.smtp.host}>";
           SMTP_TLS = cfg.smtp.tls;
         }
         // cfg.extraEnv;

@@ -67,7 +67,7 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
           if (v.uri) {
             try {
               mkdirSync(sshDir(), { recursive: true });
-              const kg = await run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", sshDir() + "/hv-" + row.id, "-C", "vm-manager-" + v.name]);
+              const kg = await run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", sshDir() + "/hv-" + row.id, "-C", "kisavm-" + v.name]);
               if (kg.code !== 0) {
                 deleteHypervisor(row.id);
                 return bad("key generation failed: " + (kg.err || ""), 500);

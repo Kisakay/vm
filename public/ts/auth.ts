@@ -216,7 +216,7 @@ export function enterApp(): void {
   }
   login.style.display = "none";
   app.style.display = "block";
-  document.title = "VM Manager";
+  document.title = "KisaVM";
   startLive();
   if (!location.hash) {
     location.hash = "#/dashboard";

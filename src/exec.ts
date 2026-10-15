@@ -35,7 +35,7 @@ export async function run(cmd: string[]): Promise<{ code: number; out: string; e
   }
 }
 export function sshDir(): string {
-  return dirname(SSH_KEY_FILE || "/var/lib/vm-manager/ssh/id_hv");
+  return dirname(SSH_KEY_FILE || "/var/lib/kisavm/ssh/id_hv");
 }
 /** Node SSH private key: historic `id_hv` for legacy, `hv-<id>` otherwise. */
 export function hvKeyFile(hv: HV): string {

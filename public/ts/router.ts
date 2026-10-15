@@ -36,7 +36,7 @@ const TITLES: Record<Exclude<RouteName, "vm" | "serial" | "setup" | "onboarding"
 
 function setTitle(text: string): void {
   $("#view-title").textContent = text;
-  document.title = text + " · VM Manager";
+  document.title = text + " · KisaVM";
 }
 
 /** Re-renders the current view. On an already open VM detail page:

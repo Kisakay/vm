@@ -226,7 +226,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           const cfg = smtpConfigFromEnv();
           if (!cfg) return bad("SMTP not configured (SMTP_HOST empty)", 400);
           try {
-            await sendMail(cfg, to, "vm-manager SMTP test", `Hello,\n\nThis is a test mail sent from the VM Manager panel.\nIf you can read it, invitation and reset will work.\n`);
+            await sendMail(cfg, to, "KisaVM SMTP test", `Hello,\n\nThis is a test mail sent from the KisaVM panel.\nIf you can read it, invitation and reset will work.\n`);
             audit("smtp-test", to, "ok", req);
             return Response.json({ ok: true });
           } catch (e: any) {

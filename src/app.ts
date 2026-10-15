@@ -328,7 +328,7 @@ export async function boot(): Promise<void> {
     if (TOTP_FILE && !TOTP_ON) console.error("[auth] TOTP_FILE configured but secret missing/too short; TOTP disabled");
     if (TOTP_ON) console.error("[auth] TOTP required in addition to the API key");
     if (extraKeys.length) console.error(`[auth] ${extraKeys.length} additional key(s) loaded (${extraKeys.filter((k) => k.role === "reader").length} read-only)`);
-    console.log(`vm-manager on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
+    console.log(`KisaVM on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
 
     // VM identity backfill (vm_names table): existing domains without a row
     // (created before uuids, or outside the panel) are registered as-is

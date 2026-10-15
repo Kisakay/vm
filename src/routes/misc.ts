@@ -22,7 +22,7 @@ export async function handleMiscRoutes(ctx: RouteCtx): Promise<Response | null> 
         // Round-the-clock test health (vm-tests timer): last run + per-suite detail.
         if (p === "/api/tests/status" && req.method === "GET") {
           if (role !== "admin") return bad("admin required", 403);
-          const f = process.env.TEST_STATUS_FILE ?? "/var/lib/vm-manager/test-status.json";
+          const f = process.env.TEST_STATUS_FILE ?? "/var/lib/kisavm/test-status.json";
           if (!existsSync(f)) return Response.json({ ok: true, status: null });
           try {
             return Response.json({ ok: true, status: JSON.parse(readFileSync(f, "utf8")) });

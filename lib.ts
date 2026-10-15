@@ -359,7 +359,7 @@ export function passwordPolicy(pw: string): string | null {
 
 /** Per-account TOTP enrollment URL (manual entry in the authenticator app). */
 export function totpAccountUrl(email: string, secret: string): string {
-  return `otpauth://totp/vm-manager:${encodeURIComponent(email)}?secret=${secret}&issuer=vm-manager&digits=6&period=30`;
+  return `otpauth://totp/kisavm:${encodeURIComponent(email)}?secret=${secret}&issuer=kisavm&digits=6&period=30`;
 }
 
 // ---------- SSH public keys (serial proxy, tested in test.ts) ----------

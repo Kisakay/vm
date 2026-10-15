@@ -1,5 +1,5 @@
 // SSH proxy → serial console (`virsh console --force <uuid>`).
-// Fake SSH server (`ssh2` lib) embedded in the vm-manager process:
+// Fake SSH server (`ssh2` lib) embedded in the kisavm process:
 // the SSH username is the VM uuidv4 (stable, never renamed - not the
 // display name), auth is by public key of an active panel account assigned to
 // this VM. 1 session = 1 console (--force steals the console, like the panel

@@ -157,7 +157,7 @@ export const en: Dict = {
   search_btn: "Search…",
   sel_n: "selected",
   set_about: "About",
-  set_about_d: "vm-manager - Bun backend + vanilla frontend, 100% local (no CDN, no telemetry). Lucide icons (ISC), SPICE client (LGPL/MIT, see /spice/).",
+  set_about_d: "KisaVM - Bun backend + vanilla frontend, 100% local (no CDN, no telemetry). Lucide icons (ISC), SPICE client (LGPL/MIT, see /spice/).",
   set_change: "Change",
   set_chkey: "Change API key",
   set_chkey_d: "Forget this tab's key and go back to login.",

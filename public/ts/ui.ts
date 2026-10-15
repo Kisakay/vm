@@ -138,7 +138,7 @@ export function kv(k: string, v: string): string {
 export function showFatal(fr: string, en: string): void {
   const lang = document.documentElement.lang === "en" ? "en" : "fr";
   const msg = lang === "fr" ? fr : en;
-  document.title = "VM Manager - error";
+  document.title = "KisaVM - error";
   document.body.innerHTML =
     '<div style="min-height:100vh;display:grid;place-items:center;padding:20px;background:#09090b;color:#fafafa;' +
     'font:14px/1.6 system-ui,sans-serif"><div style="max-width:460px;text-align:center;' +

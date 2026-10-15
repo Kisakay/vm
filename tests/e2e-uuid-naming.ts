@@ -98,7 +98,7 @@ ok(users.users?.find((u: any) => u.id === userId)?.vms?.includes("web-prod") ===
 
 // 5. SSH proxy with the uuid: uuid banner, console OK. Display refused.
 function ssh2ClientPath(): string {
-  const cands = [VM_SRC + "/node_modules/ssh2/lib/client.js", "/var/lib/vm-manager/app/node_modules/ssh2/lib/client.js"];
+  const cands = [VM_SRC + "/node_modules/ssh2/lib/client.js", "/var/lib/kisavm/app/node_modules/ssh2/lib/client.js"];
   for (const c of cands) if (existsSync(c)) return c;
   return cands[0];
 }

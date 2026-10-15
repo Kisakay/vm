@@ -139,7 +139,7 @@ eq(passwordPolicy("nouppercase123"), "lowercase + uppercase required", "password
 eq(passwordPolicy("SansChiffresIciAA"), "at least one digit required", "password without digit");
 eq(passwordPolicy("GoodPassword123"), null, "valid password");
 
-eq(totpAccountUrl("u@x.com", "ABCDEF").startsWith("otpauth://totp/vm-manager:u%40x.com?secret=ABCDEF"), true, "totp account url");
+eq(totpAccountUrl("u@x.com", "ABCDEF").startsWith("otpauth://totp/kisavm:u%40x.com?secret=ABCDEF"), true, "totp account url");
 
 const inv = inviteMail("https://vm.example.com", "u@x.com", "TOK123");
 eq(inv.subject.length > 0 && inv.text.includes("TOK123") && inv.text.includes("u@x.com"), true, "mail invitation");

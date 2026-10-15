@@ -74,7 +74,7 @@ ok(ready, "server started with SSH proxy");
 // ssh2 client from the vm repo (installed dep).
 // ssh2 client: repo node_modules, otherwise prod mirror (/var/lib/…).
 function ssh2ClientPath(): string {
-  const cands = [VM_SRC + "/node_modules/ssh2/lib/client.js", "/var/lib/vm-manager/app/node_modules/ssh2/lib/client.js"];
+  const cands = [VM_SRC + "/node_modules/ssh2/lib/client.js", "/var/lib/kisavm/app/node_modules/ssh2/lib/client.js"];
   for (const c of cands) if (existsSync(c)) return c;
   return cands[0];
 }

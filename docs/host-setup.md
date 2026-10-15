@@ -16,7 +16,7 @@ sudo apt install -y qemu-kvm libvirt-daemon-system libvirt-clients virtinst \
   qemu-utils dnsmasq ebtables
 sudo systemctl enable --now libvirtd
 sudo adduser "$USER" libvirt libvirt-qemu   # re-login afterwards
-sudo adduser vm-manager libvirt kvm          # if the panel runs on the host
+sudo adduser kisavm libvirt kvm          # if the panel runs on the host
 ```
 
 Storage pools and directories (the panel uses `default`, `/var/lib/libvirt/isos`, `/var/lib/libvirt/backups`):
