@@ -1,8 +1,9 @@
 // h24 aggregator: unit + typecheck + i18n + front (vs prod) + smoke + e2e.
 // Usage: VM_SRC=… PROD=http://127.0.0.1:13501 STATUS_FILE=… TESTS_MAIL_TO=… bun tests/run-all.ts
 // Output: JSON in STATUS_FILE, mail on failure, exit 1 on failure.
-import { appendFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { appendFileSync, existsSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { hostname, tmpdir } from "node:os";
 import { smtpConfigFromEnv, sendMail } from "../smtp.ts";
 
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
@@ -25,9 +26,13 @@ async function runSuite(name: string, cmd: string[], env: Record<string, string 
   const t0 = Date.now();
   let out = "";
   try {
+    // Hermetic suites: prod SMTP must never leak into children (an e2e server
+    // with SMTP set would really send mails and hide invite/reset codes).
+    const childEnv: Record<string, string | undefined> = { ...process.env, ...env };
+    for (const k of ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_TLS"]) delete childEnv[k];
     const proc = Bun.spawn(cmd, {
       cwd,
-      env: { ...process.env, ...env },
+      env: childEnv,
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",
@@ -70,10 +75,32 @@ function prodPort(): string {
 }
 
 const results: SuiteResult[] = [];
+/** Typecheck needs node_modules/bun-types, absent from store checkouts
+ *  (flake input): materialize a writable copy + frozen install, else tsc
+ *  fails with TS2688. Dev checkouts (node_modules present) run in place. */
+async function typecheckSuite(envBase: Record<string, string | undefined>): Promise<SuiteResult> {
+  if (existsSync(VM_SRC + "/node_modules/bun-types/package.json")) {
+    return runSuite("typecheck", [TSC_BIN, "--noEmit", "-p", VM_SRC + "/tsconfig.json"], envBase, VM_SRC);
+  }
+  const t0 = Date.now();
+  const fail = (tail: string): SuiteResult => ({ name: "typecheck", ok: false, ms: Date.now() - t0, tail });
+  const dir = tmpdir() + "/vm-tscheck-" + process.pid;
+  try {
+    execSync(`rm -rf ${dir} && mkdir -p ${dir} && cp -a ${VM_SRC}/. ${dir}/ && rm -rf ${dir}/node_modules ${dir}/.git ${dir}/data`);
+    const inst = Bun.spawnSync([BUN_BIN, "install", "--frozen-lockfile", "--no-progress"], { cwd: dir, env: process.env });
+    if (inst.exitCode !== 0) return fail("bun install --frozen-lockfile failed in " + dir);
+    const r = await runSuite("typecheck", [TSC_BIN, "--noEmit", "-p", dir + "/tsconfig.json"], envBase, dir);
+    try { execSync(`rm -rf ${dir}`); } catch {}
+    return r;
+  } catch (e: any) {
+    try { execSync(`rm -rf ${dir}`); } catch {}
+    return fail("typecheck setup: " + String(e?.message ?? e));
+  }
+}
 async function main(): Promise<number> {
   const envBase = { VM_SRC };
   results.push(await runSuite("unit", [BUN_BIN, "run", "test.ts"], envBase, VM_SRC));
-  results.push(await runSuite("typecheck", [TSC_BIN, "--noEmit", "-p", VM_SRC + "/tsconfig.json"], envBase, VM_SRC));
+  results.push(await typecheckSuite(envBase));
   results.push(await runSuite("i18n", [BUN_BIN, "tests/check-i18n2.ts"], envBase, VM_SRC));
   results.push(await runSuite("front", [BUN_BIN, "tests/check-front.ts"], { ...envBase, PORT: prodPort() }, VM_SRC));
   results.push(await smokeOnboarding());
