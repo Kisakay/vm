@@ -103,16 +103,16 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
                 audit("hv-trust", row.name, "local (nothing to verify)", req);
                 return Response.json({ ok: true });
               }
-              if (!want || !want.startsWith("SHA256:")) return bad("SHA256:… fingerprint required (see test)", 400);
+              if (!want || !want.startsWith("SHA256:")) return bad("SHA256 fingerprint required (see test)", 400);
               const t = await probeHv(hv.uri, hv.ssh, hvKeyFile(hv));
               if (!t.fingerprint) return bad("keyscan failed: " + (t.error || "host unreachable"), 502);
-              if (t.fingerprint !== want) return bad(`fingerprint mismatch (expected ${want}, got ${t.fingerprint}); refused`, 400);
+              if (t.fingerprint !== want) return bad(`fingerprint mismatch (expected ${want}, got ${t.fingerprint}) - refused`, 400);
               const host = hvHostOf(hv);
               try {
                 mkdirSync(sshDir(), { recursive: true });
                 const ks = await run(["ssh-keyscan", "-t", "ed25519", host]);
                 const lines = (ks.out || "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-                if (ks.code !== 0 || !lines.length) return bad("keyscan impossible", 502);
+                if (ks.code !== 0 || !lines.length) return bad("keyscan failed", 502);
                 let known = "";
                 try { known = SSH_KNOWN_HOSTS_FILE && existsSync(SSH_KNOWN_HOSTS_FILE) ? readFileSync(SSH_KNOWN_HOSTS_FILE, "utf8") : ""; } catch {}
                 const add = lines.filter((l) => !known.includes(l.split(" ").slice(1).join(" ") || l));
@@ -120,7 +120,7 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
                   appendFileSync(SSH_KNOWN_HOSTS_FILE, add.join("\n") + "\n");
                 }
               } catch (e: any) {
-                return bad("writing known_hosts failed: " + (e?.message ?? e), 500);
+                return bad("cannot write known_hosts: " + (e?.message ?? e), 500);
               }
               setHypervisorActive(row.id, true);
               reloadHVs();
@@ -164,7 +164,7 @@ export async function handleHypervisorRoutes(ctx: RouteCtx): Promise<Response | 
               // Refuse if domains exist on it (no silent cascade).
               const l = await run(hv.remote ? ["virsh", "-c", effectiveUri(hv), "list", "--all", "--name"] : ["virsh", "list", "--all", "--name"]);
               const domains = l.code === 0 ? l.out.split("\n").map((s) => s.trim()).filter(Boolean) : [];
-              if (domains.length) return bad(`${domains.length} domain(s) on this node (${domains.slice(0, 5).join(", ")}); empty it first`, 400);
+              if (domains.length) return bad(`${domains.length} domain(s) on this node (${domains.slice(0, 5).join(", ")}) - empty it first`, 400);
               const kf = hvKeyFile(hv);
               if (kf && kf !== SSH_KEY_FILE) {
                 try { unlinkSync(kf); } catch {}

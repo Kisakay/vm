@@ -1,7 +1,7 @@
-// Generates a TOTP secret (chmod 600) + otpauth:// URL to enroll in your app.
+// Generate a TOTP secret (chmod 600) + otpauth:// URL to enroll in your app.
 // Usage: TOTP_FILE=./data/totp.key bun run scripts/totp.ts [--print]
-//   --print: only displays (secret + URL), writes nothing
-//   --force: overwrites the existing file
+//   --print: show only (secret + URL), write nothing
+//   --force: overwrite the existing file
 import { existsSync, writeFileSync, chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { newTotpSecret } from "../lib.ts";

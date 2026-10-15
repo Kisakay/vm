@@ -61,7 +61,7 @@ export function sessSetRaw(tok: string, rec: { role: Role; userId?: string; emai
       client: JSON.stringify(rec.client ?? {}), label: rec.label ?? "",
     });
   } catch (e: any) {
-    console.error("[sessions] cannot persist: " + (e?.message ?? e));
+    console.error("[sessions] persistence failed: " + (e?.message ?? e));
   }
 }
 
@@ -107,7 +107,7 @@ export function hydrateSessions(): void {
     }
     if (n) console.error(`[sessions] ${n} session(s) restored from sqlite`);
   } catch (e: any) {
-    console.error("[sessions] cannot hydrate: " + (e?.message ?? e));
+    console.error("[sessions] hydration failed: " + (e?.message ?? e));
   }
 }
 

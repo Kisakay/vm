@@ -39,7 +39,7 @@ export async function publicAccountRoute(p: string, req: Request): Promise<Respo
     const sess = randomBytes(24).toString("hex");
     const dbRole = u.role === "admin" ? "admin" : "user";
     sessSetRaw(sess, { role: dbRole, userId: u.id, email: u.email, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req), client: clientOf(req) });
-    audit("user-login", u.email, "session 12h", req);
+    audit("user-login", u.email, "12h session", req);
     return Response.json({ ok: true, session: sess, role: dbRole, user_id: u.id, email: u.email, first_name: u.first_name ?? "", last_name: u.last_name ?? "", avatar: u.avatar ?? "", expiresIn: SESSION_TTL_MS / 1000 });
   }
 

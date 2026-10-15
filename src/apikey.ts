@@ -14,7 +14,7 @@ export function loadApiKey(): string {
   }
   console.error(
     "ERROR: no API key configured.\n" +
-    "  Generate one:  bun run genkey\n" +
+    "  Generate one: bun run genkey\n" +
     "  Then export VM_API_KEY or VM_API_KEY_FILE and restart.",
   );
   process.exit(1);
@@ -23,7 +23,7 @@ export const API_KEY: string = loadApiKey();
 export const API_KEY_SOURCE = (process.env.VM_API_KEY ?? "").trim() ? "env" : "file";
 console.error(`[auth] API key loaded (${API_KEY_SOURCE}, ${API_KEY.length} chars)`);
 if (API_KEY.length < 32) {
-  console.error("ERROR: VM_API_KEY too short (min 32 characters).");
+  console.error("ERROR: VM_API_KEY too short (min 32 chars).");
   process.exit(1);
 }
 export const API_KEY_HASH = createHash("sha256").update(API_KEY).digest();

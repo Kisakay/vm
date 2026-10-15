@@ -26,7 +26,7 @@ export function metricsDb(): Database | null {
     // silently swallow every INSERT (eaten by the recordMetrics catch).
     const cols = mdb.query("PRAGMA table_info(samples)").all() as Array<{ name: string }>;
     for (const c of ["t", "vm", "cpu", "mem", "rx", "tx", "rd", "wr", "vcpus", "hv"]) {
-      if (!cols.some((x) => x.name === c)) throw new Error(`incomplete schema (column ${c} missing)`);
+      if (!cols.some((x) => x.name === c)) throw new Error(`incomplete schema (missing column ${c})`);
     }
     return mdb;
   } catch (e: any) {
@@ -70,7 +70,7 @@ export async function recordMetrics(hv: HV = curHV()): Promise<void> {
         } catch (e: any) {
           if (!insertWarned) {
             insertWarned = true;
-            console.error("[stats] INSERT impossible: " + (e?.message ?? e));
+            console.error("[stats] INSERT failed: " + (e?.message ?? e));
           }
         }
       } catch {
@@ -79,7 +79,7 @@ export async function recordMetrics(hv: HV = curHV()): Promise<void> {
     }
     db.run("DELETE FROM samples WHERE t < ?", [now - STATS_RETENTION_DAYS * 86400 * 1000]);
   } catch (e: any) {
-    console.error("[stats] save failed: " + (e?.message ?? e));
+    console.error("[stats] record failed: " + (e?.message ?? e));
   }
 }
 

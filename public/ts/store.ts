@@ -17,6 +17,8 @@ export let SELECT: Record<string, boolean> = {};
 export let MACH_Q = "";
 export let MACH_VIEW: "grid" | "table" = "grid";
 export let MACH_SORT: { key: string; dir: 1 | -1 } = { key: "name", dir: 1 };
+/** Admin owner scope: all VMs, mine (owner === my email), or others. */
+export let MACH_OWNER: "all" | "mine" | "others" = "all";
 /** Known hypervisors + current selection (persisted in localStorage). */
 export let HVS: Hypervisor[] = [];
 export let HV = "";
@@ -97,6 +99,15 @@ export function setMachSort(key: string): void {
   else MACH_SORT = { key, dir: 1 };
 }
 
+export function setMachOwner(v: "all" | "mine" | "others"): void {
+  MACH_OWNER = v;
+  try {
+    localStorage.setItem("vm_owner", v);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function clearSelection(): void {
   SELECT = {};
 }
@@ -105,6 +116,8 @@ export function loadPersistedView(): void {
   try {
     const v = localStorage.getItem("vm_view");
     if (v === "grid" || v === "table") MACH_VIEW = v;
+    const o = localStorage.getItem("vm_owner");
+    if (o === "all" || o === "mine" || o === "others") MACH_OWNER = o;
   } catch {
     /* storage unavailable */
   }

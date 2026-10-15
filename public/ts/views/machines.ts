@@ -1,5 +1,5 @@
 import { ic, esc, mib, osIcon } from "../utils.js";
-import { VM_CACHE, PENDING_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, setMachQuery, setMachView, setMachSort } from "../store.js";
+import { VM_CACHE, PENDING_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, MACH_OWNER, ROLE, EMAIL, setMachQuery, setMachView, setMachSort, setMachOwner } from "../store.js";
 import { fetchVMs, api } from "../api.js";
 import { view, toast, expiryBadge, emptyInner } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
@@ -22,6 +22,13 @@ export async function vMachines(): Promise<void> {
       '</button><button id="v-table" title="table">' +
       ic("list") +
       "</button></div>" +
+      '<div class="seg needs-admin" id="owner-seg"><button id="o-all">' +
+      t("f_own_all") +
+      '</button><button id="o-mine">' +
+      t("f_own_mine") +
+      '</button><button id="o-others">' +
+      t("f_own_others") +
+      "</button></div>" +
       '<span style="flex:1"></span><button class="btn btn-default btn-sm needs-admin" data-go="#/create">' +
       ic("plus") +
       t("create") +
@@ -39,6 +46,18 @@ export async function vMachines(): Promise<void> {
   });
   document.getElementById("v-table")?.addEventListener("click", () => {
     setMachView("table");
+    paintMachines();
+  });
+  document.getElementById("o-all")?.addEventListener("click", () => {
+    setMachOwner("all");
+    paintMachines();
+  });
+  document.getElementById("o-mine")?.addEventListener("click", () => {
+    setMachOwner("mine");
+    paintMachines();
+  });
+  document.getElementById("o-others")?.addEventListener("click", () => {
+    setMachOwner("others");
     paintMachines();
   });
   paintViewSeg();
@@ -65,7 +84,17 @@ export function paintMachines(): void {
   if (MACH_VIEW === "table") paintTable();
   else paintCards();
   paintViewSeg();
+  paintOwnerSeg();
   paintBulk();
+}
+
+/** Admin owner scope segmented control (hidden for other roles via .needs-admin). */
+function paintOwnerSeg(): void {
+  const all = document.getElementById("o-all");
+  if (!all) return;
+  all.classList.toggle("on", MACH_OWNER === "all");
+  document.getElementById("o-mine")?.classList.toggle("on", MACH_OWNER === "mine");
+  document.getElementById("o-others")?.classList.toggle("on", MACH_OWNER === "others");
 }
 
 /** RAM: real usage (balloon) on a running VM, allocation otherwise.
@@ -92,10 +121,20 @@ function sortVal(v: VM, k: string): string | number {  if (k === "cpu") return v
   return v.name.toLowerCase();
 }
 
+/** Admin owner scope: only applies when the backend sends owner info (admin role).
+ *  "mine" = assigned to my account email, "others" = everything else (incl. unassigned). */
+function inOwnerScope(v: VM): boolean {
+  if (ROLE !== "admin" || MACH_OWNER === "all") return true;
+  const me = (EMAIL || "").toLowerCase();
+  if (!me) return true;
+  const mine = (v.owner || "").toLowerCase() === me;
+  return MACH_OWNER === "mine" ? mine : !mine;
+}
+
 export function filteredVMs(): VM[] {
   const q = (MACH_Q || "").toLowerCase();
   const vms = VM_CACHE.filter(
-    (v) => v.name.toLowerCase().indexOf(q) !== -1 || (v.description || "").toLowerCase().indexOf(q) !== -1
+    (v) => (v.name.toLowerCase().indexOf(q) !== -1 || (v.description || "").toLowerCase().indexOf(q) !== -1) && inOwnerScope(v)
   );
   const k = MACH_SORT.key;
   const d = MACH_SORT.dir;

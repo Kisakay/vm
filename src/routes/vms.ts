@@ -58,7 +58,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             description = checkVmDescription(b.description ?? "");
             expiresAt = parseExpiryDate(b.expiresAt ?? "");
           } catch (e: any) {
-            return bad(e?.message ?? "invalid meta", 400);
+            return bad(e?.message ?? "invalid metadata", 400);
           }
           if (!isCloud) {
             if (!iso || String(iso).includes(";") || String(iso).includes("|") || String(iso).includes("$")) return bad("invalid ISO path");
@@ -135,7 +135,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
               await refreshPool(poolName, curHV());
               const bv = await run(virshCmd(["vol-info", "--pool", poolName, img.vol]));
               if (bv.code !== 0) {
-                return bad(`base image '${img.label}' missing from pool '${poolName}': POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);
+                return bad(`base image '${img.label}' missing from pool '${poolName}' - POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);
               }
               const mkvol = await run(virshCmd(["vol-create-as", poolName, volName, disk, "--format", "qcow2", "--backing-vol", img.vol, "--backing-vol-format", "qcow2"]));
               if (mkvol.code !== 0) return bad(`vol-create-as (${poolName}): ${mkvol.err}`, 500);
@@ -218,7 +218,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             const img = CLOUD_IMAGES[(cloudOut.opts as CloudCreateOpts).distro];
             const basePath = ISO_DIR + "/" + img.vol;
             if (!existsSync(basePath)) {
-              return bad(`base image '${img.label}' missing (${basePath}), POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);
+              return bad(`base image '${img.label}' missing (${basePath}) - POST /api/cloud-images/fetch {"distro":"${img.id}"} first`, 400);
             }
             const mkimg = await run(["qemu-img", "create", "-b", basePath, "-F", "qcow2", "-f", "qcow2", diskPath]);
             if (mkimg.code !== 0) return bad(`qemu-img: ${mkimg.err}`, 500);
@@ -342,7 +342,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
               const j = (await resp.clone().json().catch(() => null)) as { ok?: boolean } | null;
               if (resp.status >= 200 && resp.status < 300 && j?.ok) {
                 deletePending(pid);
-                audit("pending", T + pd.display, "setup completed", req);
+                audit("pending", T + pd.display, "setup done", req);
                 notify("vm.pending-done", { hv: hv.name, vm: pd.display });
               }
               return resp;
@@ -367,7 +367,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           const xml = clean.xml;
           if (!xml.includes("<domain") || xml.length > 1_000_000) return bad("invalid libvirt XML (max 1 MB)", 400);
           const dname = extractXmlName(xml);
-          if (!dname || !NAME_RE.test(dname)) return bad("invalid domain name in the XML", 400);
+          if (!dname || !NAME_RE.test(dname)) return bad("invalid domain name in XML", 400);
           const ownD: { user: { id: string; email: string } | null; quota: number | null } = { user: null, quota: null };
           const ownDErr = checkOwner(b, ownD);
           if (ownDErr) return ownDErr;
@@ -396,7 +396,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             return bad(`name '${dispD}' already in use`, 409);
           }
           applyOwner(dname, ownD, "defined", req);
-          return Response.json({ ok: true, id: dname, message: `VM '${dispD}' defined from the XML` });
+          return Response.json({ ok: true, id: dname, message: `VM '${dispD}' defined from XML` });
         }
 
 
@@ -502,7 +502,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           }
 
           if (rest === "/console" && req.method === "POST") {
-            if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
+            if (!NOVNC_DIR) return bad("console disabled (empty NOVNC_DIR)", 404);
             const xml = await run(virshCmd(["dumpxml", name]));
             if (xml.code !== 0) return bad(xml.err || "dumpxml failed", 500);
             // Enforce passwordless VNC (noVNC token instead) before issuing the token.
@@ -528,13 +528,13 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
                 const gf = parseGraphics(fresh.out);
                 if (gf && gf.port > 0) { g = gf; break; }
               }
-              if (!(g.port > 0)) return bad("graphical console not ready yet; retry in a few seconds", 400);
+              if (!(g.port > 0)) return bad("graphical console not ready yet - retry in a few seconds", 400);
             }
             let host = g.listen;
             if (!host || host === "0.0.0.0" || host === "::" || host === "[::]") {
               host = curHV().remote ? (remoteHost() ?? "") : "127.0.0.1";
             }
-            if (!host) return bad("console host undetermined", 500);
+            if (!host) return bad("undetermined console host", 500);
             const token = randomBytes(16).toString("hex");
             const cb = (await req.json().catch(() => ({}))) as any;
             // Read-only link: long TTL + noVNC view_only (VNC only).
@@ -573,7 +573,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
           if (rest === "/history" && req.method === "GET") {
             const range = url.searchParams.get("range") ?? "live";
             const db = metricsDb();
-            if (!db) return bad("history disabled (STATS_DB_FILE empty)", 404);
+            if (!db) return bad("history disabled (empty STATS_DB_FILE)", 404);
             const now = Date.now();
             const span = range === "7d" ? 7 * 86400 * 1000 : range === "24h" ? 86400 * 1000 : range === "1h" ? 3600 * 1000 : 15 * 60 * 1000;
             // bun:sqlite .all() returns OBJECTS ({t, cpu, …}), not tuples:
@@ -609,7 +609,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             if (!all[hv.name]) all[hv.name] = {};
             all[hv.name][name] = clean;
             try { writeSchedules(all); } catch (err: any) { return bad("write failed: " + (err?.message ?? err), 500); }
-            audit("schedule", T + dname, `${clean.length} entry(ies)`, req);
+            audit("schedule", T + dname, `${clean.length} schedule(s)`, req);
             notify("vm.schedule", { hv: hv.name, vm: dname, count: clean.length });
             return Response.json({ ok: true, schedules: clean });
           }
@@ -626,7 +626,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             if (!dest || dest.length > 256 || /\s/.test(dest)) return bad("invalid destination (see MIGRATE_DEST)", 400);
             // Cloud-init overlays: no live migration (backing store local to the hv).
             if (await volHasBacking(vmPool(name), `${name}.qcow2`, hv)) {
-              return bad("migration refused: cloud-init overlay disk (full copy required: qemu-img convert, see CLOUD-INIT.md §4)", 400);
+              return bad("migration refused: cloud-init overlay disk (full copy required - qemu-img convert, see CLOUD-INIT.md §4)", 400);
             }
             const id = newJob(`migration ${dname} → ${dest}`);
             audit("migrate", T + dname, dest, req);
@@ -662,7 +662,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
               const existing = await listBackups(name);
               if (!existing.ok) return bad(existing.error ?? "failed", 500);
               if ((existing.rows ?? []).length >= q) {
-                return bad(`backup quota reached (${(existing.rows ?? []).length}/${q}); ask the admin`, 403);
+                return bad(`backup quota reached (${(existing.rows ?? []).length}/${q}) - ask an admin`, 403);
               }
             }
             const id = newJob(`backup ${dname}`);
@@ -688,7 +688,7 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
               if (!sub && req.method === "DELETE") {
                 const target = BACKUP_DIR + "/" + file;
                 const r = curHV().remote ? await sshRun(["rm", "-f", target]) : await run(["rm", "-f", target]);
-                if (r.code !== 0) return bad(r.err || "deletion failed", 500);
+                if (r.code !== 0) return bad(r.err || "delete failed", 500);
                 audit("backup-delete", T + dname, file, req);
                 notify("vm.backup", { hv: hv.name, vm: dname, file, deleted: true });
                 return Response.json({ ok: true, message: `backup '${file}' deleted` });
@@ -712,10 +712,10 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             if (desc) args.push("--description", desc);
             if (b.diskOnly !== false) args.push("--disk-only");
             const r = await run(args);
-            if (r.code !== 0) return bad(r.err || "snapshot creation failed", 500);
+            if (r.code !== 0) return bad(r.err || "cannot create snapshot", 500);
             // Verify the snapshot really exists (a partial --atomic must never go unnoticed).
             const chk = await run(virshCmd(["snapshot-info", name, snap]));
-            if (chk.code !== 0) return bad("snapshot created but unreadable: " + (chk.err || "verification failed"), 500);
+            if (chk.code !== 0) return bad("snapshot created but unreadable: " + (chk.err || "cannot verify"), 500);
             audit("snapshot", T + dname, snap, req);
             notify("vm.snapshot", { hv: hv.name, vm: dname, snapshot: snap });
             return Response.json({ ok: true, message: `snapshot '${snap}' created` });
@@ -727,14 +727,14 @@ export async function handleVmRoutes(ctx: RouteCtx): Promise<Response | null> {
             if (!snap || !NAME_RE.test(snap)) return bad("invalid snapshot name", 400);
             if (parts[1] === "revert" && req.method === "POST") {
               const r = await run(virshCmd(["snapshot-revert", name, snap]));
-              if (r.code !== 0) return bad(r.err || "restore failed", 500);
+              if (r.code !== 0) return bad(r.err || "cannot restore", 500);
               audit("revert", T + dname, snap, req);
               notify("vm.reverted", { hv: hv.name, vm: dname, snapshot: snap });
               return Response.json({ ok: true, message: `VM restored to '${snap}'` });
             }
             if (!parts[1] && req.method === "DELETE") {
               const r = await run(virshCmd(["snapshot-delete", name, snap]));
-              if (r.code !== 0) return bad(r.err || "deletion failed", 500);
+              if (r.code !== 0) return bad(r.err || "delete failed", 500);
               audit("snapshot-delete", T + dname, snap, req);
               return Response.json({ ok: true, message: `snapshot '${snap}' deleted` });
             }

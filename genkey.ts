@@ -15,7 +15,7 @@ if (args.has("--print")) {
   process.exit(0);
 }
 if (existsSync(file) && !args.has("--force")) {
-  console.error(`refusing: ${file} already exists (use --force to regenerate, --print to display without writing)`);
+  console.error(`refused: ${file} already exists (use --force to regenerate, --print to show without writing)`);
   process.exit(1);
 }
 mkdirSync(dirname(file), { recursive: true });
@@ -23,4 +23,4 @@ writeFileSync(file, key + "\n", { mode: 0o600 });
 chmodSync(file, 0o600);
 console.log(`key written to ${file} (chmod 600)`);
 console.log(`key: ${key}`);
-console.log("Keep it safe: it will not be shown again.");
+console.log("Keep it safe - it will not be shown again.");

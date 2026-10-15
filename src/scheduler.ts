@@ -79,7 +79,7 @@ setInterval(() => {
           if (schedDone.get(key) === today) continue;
           schedDone.set(key, today);
           deletePending(pd.id);
-          audit("expiry", pd.display, "pending cancelled (date exceeded)");
+          audit("expiry", pd.display, "pending cancelled (expired)");
           notify("vm.expired", { vm: pd.display, pending: true });
         }
         for (const m of listVmMeta()) {
@@ -94,7 +94,7 @@ setInterval(() => {
           }
           const r = await run(virshCmd(["shutdown", m.vm]));
           if (r.code === 0) schedDone.set(key, today);
-          audit("expiry", vmDisp(m.vm), r.code === 0 ? "powered off (date exceeded)" : "shutdown failed: " + (r.err || ""));
+          audit("expiry", vmDisp(m.vm), r.code === 0 ? "powered off (expired)" : "shutdown failed: " + (r.err || ""));
           notify("vm.expired", { vm: vmDisp(m.vm), ok: r.code === 0 });
         }
       }

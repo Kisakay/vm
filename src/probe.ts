@@ -34,7 +34,7 @@ export async function probeHv(uri: string, ssh: string, keyFile: string): Promis
   if (!uri) {
     const v = await run(["virsh", "list", "--name"]);
     virshOk = v.code === 0;
-    if (!virshOk) error = "no local libvirt (normal without daemon): enter a qemu+ssh://user@host/system URI";
+    if (!virshOk) error = "no local libvirt (normal without daemon): set a qemu+ssh://user@host/system URI";
   } else {
     const params: string[] = [];
     if (keyFile && existsSync(keyFile)) params.push(`keyfile=${keyFile}`);

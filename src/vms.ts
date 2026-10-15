@@ -35,14 +35,14 @@ export async function ensureNoVncPasswd(name: string, xml: string, req?: Request
   const running = st.code === 0 && /^running/i.test(st.out.trim());
   if (running && cur.type === "vnc") {
     const hmp = await run(virshCmd(["qemu-monitor-command", name, "--hmp", 'change vnc password ""']));
-    if (hmp.code !== 0) throw new Error("password removed from the XML, but restart the VM (live clear impossible: " + (hmp.err || "monitor unavailable") + ")");
+    if (hmp.code !== 0) throw new Error("password removed from XML, but restart the VM (live clear failed: " + (hmp.err || "monitor unavailable") + ")");
   }
   audit("vnc-nopasswd", dname, `passwd removed (XML${running ? " + live" : ""})`, req);
   notify("vm.vnc-nopasswd", { vm: dname, live: running });
   const fresh = await run(virshCmd(["dumpxml", name]));
   if (fresh.code !== 0) throw new Error(fresh.err || "dumpxml failed");
   const g = parseGraphics(fresh.out);
-  if (!g) throw new Error("no graphical console left after cleanup");
+  if (!g) throw new Error("no graphics console left after cleanup");
   return { xml: fresh.out, g };
 }
 
@@ -81,7 +81,7 @@ export function applyOwner(
   // The recipient is notified by mail (best-effort, never blocking).
   const email = out.user.email;
   void sendAssigned(email, [vmDisp(vm)]).then((mailed) => {
-    audit("assign", vm, `assignment mail ${mailed ? "sent" : "not sent (SMTP down)"} → ${email}`, req);
+    audit("assign", vm, `assignment mail ${mailed ? "sent" : "not sent (SMTP down)"} -> ${email}`, req);
   });
 }
 
@@ -93,7 +93,7 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
   const display = String(b?.name ?? "").trim();
   if (!display || !NAME_RE.test(display)) return bad("invalid name (a-z, 0-9, _ - .)");
   try {
-    if (resolveVmId(display) !== null) return bad(`name '${display}' already in use`, 409);
+    if (resolveVmId(display) !== null) return bad(`name '${display}' already used`, 409);
   } catch {}
   try {
     if (pendingDisplayExists(display)) return bad(`name '${display}' already reserved (pending setup)`, 409);
@@ -103,7 +103,7 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
     try {
       setVmName(display, display);
     } catch {}
-    return bad(`name '${display}' already in use`, 409);
+    return bad(`name '${display}' already used`, 409);
   }
   const memMiB = parseMemToMiB(String(b?.memory ?? "4G"));
   const diskStr = parseDiskToG(String(b?.diskSize ?? "40G"));
@@ -131,7 +131,7 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
     description = checkVmDescription(b.description ?? "");
     expiresAt = parseExpiryDate(b.expiresAt ?? "");
   } catch (e: any) {
-    return bad(e?.message ?? "invalid meta", 400);
+    return bad(e?.message ?? "invalid metadata", 400);
   }
   const id = randomUUID();
   try {
@@ -161,10 +161,10 @@ export async function createPendingVm(b: any, req: Request, hv: HV, T: string): 
       await sendMail(cfg, own.user.email, m.subject, m.text, m.html);
       mailed = true;
     } catch (e: any) {
-      audit("pending", T + display, "mail de setup impossible: " + (e?.message ?? e), req);
+      audit("pending", T + display, "setup mail failed: " + (e?.message ?? e), req);
     }
   }
-  return Response.json({ ok: true, pending: true, id, mailed, setupUrl: `${APP_URL}/#/setup/${id}`, message: `VM '${display}' awaiting setup (${own.user.email} will configure the software${mailed ? "" : "; mail not sent, send them the link"})` });
+  return Response.json({ ok: true, pending: true, id, mailed, setupUrl: `${APP_URL}/#/setup/${id}`, message: `VM '${display}' pending setup (${own.user.email} will configure the software${mailed ? "" : " - mail not sent, forward the link"})` });
 }
 
 export async function vmState(name: string, _hv: HV = curHV()): Promise<string> {

@@ -35,7 +35,7 @@ export async function onboardingRoute(p: string, req: Request): Promise<Response
   const d = udb();
   if (!d) return bad("accounts disabled", 503);
   const ip = clientIp(req);
-  if (onboardLimited(ip)) return bad("too many attempts, try again in an hour", 429);
+  if (onboardLimited(ip)) return bad("too many attempts, retry in an hour", 429);
   const b = (await req.json().catch(() => ({}))) as any;
 
   if (p === "/api/onboarding/admin") {
@@ -49,7 +49,7 @@ export async function onboardingRoute(p: string, req: Request): Promise<Response
     if (validateProfileName(first) || validateProfileName(last)) {
       onboardNoteFail(ip);
       audit("onboard-admin-fail", email || "?", "invalid first/last name", req);
-      return bad("invalid first/last name (1-64 characters)", 400);
+      return bad("invalid first/last name (1-64 chars)", 400);
     }
     if (!isValidEmail(email)) {
       onboardNoteFail(ip);
@@ -59,7 +59,7 @@ export async function onboardingRoute(p: string, req: Request): Promise<Response
     const pol = passwordPolicy(String(b.password ?? ""));
     if (pol) {
       onboardNoteFail(ip);
-      audit("onboard-admin-fail", email, "password refused: " + pol, req);
+      audit("onboard-admin-fail", email, "password rejected: " + pol, req);
       return bad(pol, 400);
     }
     if (getUserByEmail(email)) {
@@ -139,7 +139,7 @@ export async function onboardingRoute(p: string, req: Request): Promise<Response
     }
     setupTokens.delete(setup);
     setMeta("onboarded", "1");
-    audit("onboard", "onboarding", "completed", req);
+    audit("onboard", "onboarding", "done", req);
     return Response.json({ ok: true });
   }
 

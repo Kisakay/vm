@@ -173,7 +173,7 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
 
     // noVNC static files (vnc.html + core/vendor/app) - public, no secrets.
     if (p === "/console/" || p.startsWith("/console/")) {
-      if (!NOVNC_DIR) return bad("console disabled (NOVNC_DIR empty)", 404);
+      if (!NOVNC_DIR) return bad("console disabled (empty NOVNC_DIR)", 404);
       const rel = decodeURIComponent(p.slice("/console/".length));
       if (!rel || rel.includes("..") || rel.startsWith("/") || rel.includes("\\")) return bad("invalid path", 400);
       // noVNC >= 1.5 requests these files if present, warns otherwise:
@@ -337,8 +337,8 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
 // ---------- startup ----------
 export async function boot(): Promise<void> {
   try {
-    if (TOTP_FILE && !TOTP_ON) console.error("[auth] TOTP_FILE configured but secret missing/too short; TOTP disabled");
-    if (TOTP_ON) console.error("[auth] TOTP required in addition to the API key");
+    if (TOTP_FILE && !TOTP_ON) console.error("[auth] TOTP_FILE set but secret missing/too short - TOTP disabled");
+    if (TOTP_ON) console.error("[auth] TOTP required in addition to API key");
     if (extraKeys.length) console.error(`[auth] ${extraKeys.length} additional key(s) loaded (${extraKeys.filter((k) => k.role === "reader").length} read-only)`);
     console.log(`KisaVM on http://${HOST}:${server.port} (${REMOTE ? "remote: " + remoteHost() : "local daemon"})`);
 
@@ -377,14 +377,14 @@ export async function boot(): Promise<void> {
       console.error("[avatar] directory unavailable: " + (e?.message ?? e));
     }
     if (REMOTE && LIBVIRT_KNOWN_HOSTS_VERIFY === "ignore") {
-      console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: the hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
+      console.error("[warn] LIBVIRT_KNOWN_HOSTS_VERIFY=ignore: hypervisor host key is NOT verified (MITM possible). Prefer known_hosts + verify=normal.");
     }
 
     // SSH → serial proxy (built-in fake sshd, SSH user = VM uuid, panel account pubkeys).
     // Disabled by default (SERIAL_SSH_PORT=0). Enabled via NixOS with serialSsh.enable.
     if (SERIAL_SSH_PORT > 0) {
       if (!SERIAL_SSH_HOST_KEY_FILE || !existsSync(SERIAL_SSH_HOST_KEY_FILE)) {
-        console.error(`[ssh-serial] SERIAL_SSH_PORT=${SERIAL_SSH_PORT} but host key missing (${SERIAL_SSH_HOST_KEY_FILE || "not configured"}); SSH proxy disabled`);
+        console.error(`[ssh-serial] SERIAL_SSH_PORT=${SERIAL_SSH_PORT} but host key missing (${SERIAL_SSH_HOST_KEY_FILE || "not configured"}) - SSH proxy disabled`);
       } else {
         const { startSshSerialProxy } = await import("../ssh-serial.js");
         startSshSerialProxy({

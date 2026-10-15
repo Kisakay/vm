@@ -53,33 +53,33 @@ export function startSshSerialProxy(opts: SshSerialOpts): Server {
 
     client.on("authentication", (ctx: any) => {
       if (banned(ip)) {
-        opts.audit("ssh-login", ctx.username ?? "?", "refused (IP ban)", ip);
+        opts.audit("ssh-login", ctx.username ?? "?", "rejected (IP ban)", ip);
         return ctx.reject();
       }
       // Pubkey only: everything else is rejected (no password).
       if (ctx.method !== "publickey" || !ctx.key?.data) {
         noteFail(ip);
-        opts.audit("ssh-login", ctx.username ?? "?", `refused (method ${ctx.method}, pubkey required)`, ip);
+        opts.audit("ssh-login", ctx.username ?? "?", `rejected (method ${ctx.method}, pubkey required)`, ip);
         return ctx.reject(["publickey"]);
       }
       // Username = VM uuidv4 (not the display name: renamable, ambiguous).
       const vm = String(ctx.username ?? "");
       if (!UUID_RE.test(vm)) {
         noteFail(ip);
-        opts.audit("ssh-login", vm || "?", "refused (VM UUID required, not the display name)", ip);
+        opts.audit("ssh-login", vm || "?", "rejected (VM UUID required, not display name)", ip);
         return ctx.reject();
       }
       const b64: string = ctx.key.data.toString("base64");
       const owner = opts.lookupKeyOwner(b64);
       if (!owner) {
         noteFail(ip);
-        opts.audit("ssh-login", vm, "refused (unknown key or disabled account)", ip);
+        opts.audit("ssh-login", vm, "rejected (unknown key or disabled account)", ip);
         return ctx.reject();
       }
       const vmOwner = opts.ownerOfVm(vm);
       if (vmOwner !== owner.id) {
         noteFail(ip);
-        opts.audit("ssh-login", vm, `refused (${owner.email} not assigned)`, ip);
+        opts.audit("ssh-login", vm, `rejected (${owner.email} not assigned)`, ip);
         return ctx.reject();
       }
       noteOk(ip);
@@ -108,21 +108,21 @@ export function startSshSerialProxy(opts: SshSerialOpts): Server {
         session.on("exec", (_accept: any, rejectExec: any) => {
           try {
             if (typeof rejectExec === "function") rejectExec();
-            else streamFail(session, "exec refused (serial shell only)\r\n");
+            else streamFail(session, "exec denied (serial shell only)\r\n");
           } catch {}
-          opts.audit("ssh-session", authedVm, `exec refused (${authedUser?.email})`, ip);
+          opts.audit("ssh-session", authedVm, `exec denied (${authedUser?.email})`, ip);
         });
         session.on("sftp", (_accept: any, rejectSftp: any) => {
           try {
             if (typeof rejectSftp === "function") rejectSftp();
           } catch {}
-          opts.audit("ssh-session", authedVm, `sftp refused (${authedUser?.email})`, ip);
+          opts.audit("ssh-session", authedVm, `sftp denied (${authedUser?.email})`, ip);
         });
         (session as any).on("subsystem", (_accept: any, rejectSub: any) => {
           try {
             if (typeof rejectSub === "function") rejectSub();
           } catch {}
-          opts.audit("ssh-session", authedVm, `subsystem refused (${authedUser?.email})`, ip);
+          opts.audit("ssh-session", authedVm, `subsystem denied (${authedUser?.email})`, ip);
         });
       });
     });
@@ -156,7 +156,7 @@ async function runSerialBridge(
   try {
     proc = Bun.spawn(opts.virshArgs(vm), { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   } catch (e: any) {
-    try { stream.write("\r\n[unable to launch virsh console: " + (e?.message ?? e) + "]\r\n"); } catch {}
+    try { stream.write("\r\n[cannot start virsh console: " + (e?.message ?? e) + "]\r\n"); } catch {}
     try { stream.exit(1); } catch {}
     try { stream.close(); } catch {}
     opts.audit("ssh-session", vm, `spawn failed (${user.email}): ${e?.message ?? e}`, ip);
@@ -167,8 +167,8 @@ async function runSerialBridge(
 
   try {
     stream.write(
-      `VM-serial-proxy ${vm}: serial console, not a real SSH shell\r\n` +
-      `(--force: you take the console, the other session is disconnected. Ctrl+] to detach.)\r\n`
+      `VM-serial-proxy ${vm} - serial console, not a real SSH shell\r\n` +
+      `(--force: you take over the console, the other session is disconnected. Ctrl+] to detach.)\r\n`
     );
     if (opts.banner) stream.write(opts.banner + "\r\n");
   } catch {}
@@ -203,7 +203,7 @@ async function runSerialBridge(
   if (errText.trim()) {
     try { stream.write("\r\n[virsh console: " + errText.trim().split("\n").slice(0, 3).join(" | ") + "]\r\n"); } catch {}
   } else if (code !== 0) {
-    try { stream.write("\r\n[console closed (exit " + code + "); Ctrl+] to detach]\r\n"); } catch {}
+    try { stream.write("\r\n[console closed (exit " + code + ") - Ctrl+] to detach]\r\n"); } catch {}
   }
   opts.audit("ssh-session", vm, `console closed exit=${code} (${user.email})`, ip);
   try { stream.exit(typeof code === "number" ? code : 0); } catch {}

@@ -27,11 +27,11 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           const b = (await req.json().catch(() => ({}))) as any;
           const email = String(b.email ?? "").trim().toLowerCase();
           if (!isValidEmail(email)) return bad("invalid email", 400);
-          if (getUserByEmail(email)) return bad("account exists", 409);
+          if (getUserByEmail(email)) return bad("account already exists", 409);
           const first = String(b.first_name ?? "");
           const last = String(b.last_name ?? "");
           if ((first || last) && (validateProfileName(first) || validateProfileName(last))) {
-            return bad("invalid first/last name (1-64 characters)", 400);
+            return bad("invalid first/last name (1-64 chars)", 400);
           }
           const newRole = String(b.role ?? "user");
           if (newRole !== "user" && newRole !== "admin") return bad("invalid role (user|admin)", 400);
@@ -39,7 +39,7 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           try {
             u = createUser(email, newRole);
           } catch {
-            return bad("account exists", 409);
+            return bad("account already exists", 409);
           }
           if (first || last) setUserProfile(u.id, first, last);
           const raw = createToken(u.id, "invite", INVITE_TTL_MS);
@@ -60,7 +60,7 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           if (b.first_name !== undefined || b.last_name !== undefined) {
             const first = String(b.first_name ?? u.first_name ?? "");
             const last = String(b.last_name ?? u.last_name ?? "");
-            if (validateProfileName(first) || validateProfileName(last)) return bad("invalid first/last name (1-64 characters)", 400);
+            if (validateProfileName(first) || validateProfileName(last)) return bad("invalid first/last name (1-64 chars)", 400);
             setUserProfile(u.id, first, last);
             changed.push("profile");
           }
@@ -122,11 +122,11 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
               const owned = ownedVms(u.id);
               const transfer = String(q.get("transfer") ?? "");
               if (owned.length && !transfer) {
-                return bad(`account assigned to ${owned.length} VM(s): specify ?transfer=<userId>`, 400);
+                return bad(`account owns ${owned.length} VM(s): specify ?transfer=<userId>`, 400);
               }
               if (transfer) {
                 const tgt = getUserById(transfer);
-                if (!tgt || !tgt.active) return bad("transfer recipient not found or disabled", 400);
+                if (!tgt || !tgt.active) return bad("transfer target not found or disabled", 400);
                 if (tgt.id === u.id) return bad("cannot transfer to yourself", 400);
                 for (const vm of owned) assignVm(vm, tgt.id);
                 if (owned.length) {
@@ -162,12 +162,12 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
             if (!u.active) return bad("account disabled", 400);
             const raw = createToken(u.id, "invite", INVITE_TTL_MS);
             void sendInvite(u.email, raw);
-            audit("user-invite", u.email, "invitation resent", req);
+            audit("user-invite", u.email, "invite resent", req);
             return Response.json({ ok: true, inviteUrl: `${APP_URL}/#/set-password?token=${raw}` });
           }
           if (m && m[2] === "/enable" && req.method === "POST") {
             setUserActive(u.id, true);
-            audit("user-enable", u.email, "account re-enabled", req);
+            audit("user-enable", u.email, "account reactivated", req);
             return Response.json({ ok: true });
           }
           return bad("not found", 404);
@@ -183,7 +183,7 @@ export async function handleUserRoutes(ctx: RouteCtx): Promise<Response | null> 
           const u = getUserById(uid);
           if (!u) return bad("account not found", 404);
           const b = (await req.json().catch(() => ({}))) as any;
-          if (!Array.isArray(b.vms)) return bad("vms: array expected [{vm, quota?}]", 400);
+          if (!Array.isArray(b.vms)) return bad("vms: expected array [{vm, quota?}]", 400);
           const want = new Map<string, number | null>();
           for (const e of b.vms) {
             const raw = String(e?.vm ?? "");

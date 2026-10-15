@@ -37,7 +37,7 @@ export function checkCloud(
   }
   const hostname = String(cl.hostname ?? fallbackHostname.trim().toLowerCase()).trim();
   if (!CLOUD_HOSTNAME_RE.test(hostname)) {
-    return bad("invalid hostname (lowercase, digits, hyphens, 1-63, no hyphen at the ends)", 400);
+    return bad("invalid hostname (lowercase, digits, dashes, 1-63, no leading/trailing dash)", 400);
   }
   const username = String(cl.username ?? "").trim();
   if (!CLOUD_USER_RE.test(username) || CLOUD_RESERVED_USERS.includes(username)) {
@@ -49,8 +49,8 @@ export function checkCloud(
   // keys-only in all cases (ssh_pwauth: false): with neither key nor password,
   // no login is possible.
   const password = String(cl.password ?? "");
-  if (password.length > 72) return bad("password: 72 characters maximum (bcrypt limit)", 400);
-  if ((!rawKeys.length && !password) || rawKeys.length > 10) return bad("access required: 1 to 10 SSH keys and/or a password (serial console)", 400);
+  if (password.length > 72) return bad("password: 72 chars max (bcrypt limit)", 400);
+  if ((!rawKeys.length && !password) || rawKeys.length > 10) return bad("access required: 1-10 SSH keys and/or a password (serial console)", 400);
   const sshKeys: string[] = [];
   for (const k of rawKeys) {
     try {
@@ -90,7 +90,7 @@ export async function verifyCloudImage(id: string, imgId: string, path: string, 
     }
     audit("cloud-fetch", img.vol, "checksum " + img.sumsAlgo + " ok", undefined);
   } catch (e: any) {
-    audit("cloud-fetch", img.vol, "verification impossible (best-effort): " + (e?.message ?? e), undefined);
+    audit("cloud-fetch", img.vol, "verification unavailable (best-effort): " + (e?.message ?? e), undefined);
   }
 }
 
@@ -99,7 +99,7 @@ export async function verifyCloudImage(id: string, imgId: string, path: string, 
 export async function putFileRemote(hv: HV, remotePath: string, data: Uint8Array): Promise<{ ok: boolean; error?: string }> {
   const partP = remotePath + ".part";
   const mk = await sshRun(["mkdir", "-p", dirname(remotePath)], hv);
-  if (mk.code !== 0) return { ok: false, error: "remote directory creation: " + (mk.err || ("exit " + mk.code)) };
+  if (mk.code !== 0) return { ok: false, error: "remote directory creation failed: " + (mk.err || ("exit " + mk.code)) };
   const proc = Bun.spawn([...sshBase(hv), hv.ssh, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
   const stdin = (proc as any).stdin;
   if (!stdin) return { ok: false, error: "ssh stdin unavailable" };
@@ -112,12 +112,12 @@ export async function putFileRemote(hv: HV, remotePath: string, data: Uint8Array
   const [err, code] = await Promise.all([(new Response((proc as any).stderr).text()), (proc as any).exited]);
   if (code !== 0) {
     await sshRun(["rm", "-f", partP], hv);
-    return { ok: false, error: "remote write: " + (err || ("exit " + code)) };
+    return { ok: false, error: "remote write failed: " + (err || ("exit " + code)) };
   }
   const mv = await sshRun(["mv", partP, remotePath], hv);
   if (mv.code !== 0) {
     await sshRun(["rm", "-f", partP], hv);
-    return { ok: false, error: "remote finalization: " + mv.err };
+    return { ok: false, error: "remote finalize failed: " + mv.err };
   }
   return { ok: true };
 }
@@ -138,7 +138,7 @@ export async function buildAndUploadSeed(hv: HV, vmId: string, userData: string,
     if (hv.remote) {
       if (!hv.ssh) return { ok: false, error: "REMOTE_SSH not configured (required in remote mode)" };
       const wd = await remoteWritableIsoDir(hv);
-      if (!wd.ok || !wd.dir) return { ok: false, error: wd.error ?? "no writable ISO folder" };
+      if (!wd.ok || !wd.dir) return { ok: false, error: wd.error ?? "no writable ISO directory" };
       const seedPath = wd.dir + "/" + vmId + "-seed.iso";
       const data = readFileSync(localIso);
       const put = await putFileRemote(hv, seedPath, data);

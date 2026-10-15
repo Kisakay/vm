@@ -16,7 +16,7 @@ export async function remoteWritableIsoDir(hv: HV = curHV()): Promise<{ ok: bool
   return {
     ok: false,
     error:
-      `no writable ISO directory on the hypervisor (tried: ${tried}). ` +
+      `no writable ISO directory on hypervisor (tried: ${tried}). ` +
       `On the hypervisor, as root: mkdir -p /var/lib/libvirt/isos && chown ${user}:libvirtd /var/lib/libvirt/isos && chmod 775 /var/lib/libvirt/isos`,
   };
 }

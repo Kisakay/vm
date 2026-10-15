@@ -137,7 +137,7 @@ eq(isValidEmail(""), false, "empty email rejected");
 
 eq(passwordPolicy("short1A"), "12 characters minimum", "password too short");
 eq(passwordPolicy("nouppercase123"), "lowercase + uppercase required", "password without uppercase");
-eq(passwordPolicy("SansChiffresIciAA"), "at least one digit required", "password without digit");
+eq(passwordPolicy("NoDigitsHereAA"), "at least one digit required", "password without digit");
 eq(passwordPolicy("GoodPassword123"), null, "valid password");
 
 eq(totpAccountUrl("u@x.com", "ABCDEF").startsWith("otpauth://totp/kisavm:u%40x.com?secret=ABCDEF"), true, "totp account url");

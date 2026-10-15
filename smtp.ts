@@ -48,7 +48,7 @@ function baseUrl(appUrl: string): string {
 /** Shared HTML shell (100% inline styles, mail-client compatible). */
 function mailShell(subject: string, body: string): string {
   return (
-    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
     '<body style="margin:0;padding:0;background:#eef2f7;font-family:-apple-system,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;">' +
     '<div style="max-width:600px;margin:0 auto;padding:32px 16px;">' +
     '<div style="background:#0f172a;border-radius:12px 12px 0 0;padding:20px 28px;">' +
@@ -59,7 +59,7 @@ function mailShell(subject: string, body: string): string {
     '<div style="background:#ffffff;border-radius:0 0 12px 12px;padding:28px;color:#334155;font-size:14.5px;line-height:1.6;">' +
     body +
     "</div>" +
-    '<div style="color:#94a3b8;font-size:12px;text-align:center;margin-top:16px;">Automated email, do not reply.</div>' +
+    '<div style="color:#94a3b8;font-size:12px;text-align:center;margin-top:16px;">Automated email - do not reply.</div>' +
     "</div></body></html>"
   );
 }
@@ -84,7 +84,7 @@ function mailCode(code: string): string {
   );
 }
 
-const mailIgnore = "<p>If you did not make this request, ignore this message.</p>";
+const mailIgnore = "<p>If you did not request this, ignore this message.</p>";
 
 /** Mail contents (pure, tested in test.ts). */
 export function emailChangeMail(newEmail: string, code: string): MailContent {
@@ -92,15 +92,15 @@ export function emailChangeMail(newEmail: string, code: string): MailContent {
     subject: "Confirm your new KisaVM email",
     text:
       `Hello,\n\nAn email change to ${newEmail} was requested on KisaVM.\n` +
-      `Here is your confirmation code (valid 15 minutes, 5 attempts maximum):\n${code}\n\n` +
-      `If you did not make this request, ignore this message.\n`,
+      `Here is your confirmation code (valid 15 minutes, 5 attempts max):\n${code}\n\n` +
+      `If you did not request this, ignore this message.\n`,
     html: mailShell(
       "Confirm your new KisaVM email",
       "<p>Hello,</p>" +
         "<p>An email change to <b>" +
         escHtml(newEmail) +
         "</b> was requested on KisaVM.</p>" +
-        "<p>Here is your confirmation code (valid 15 minutes, 5 attempts maximum):</p>" +
+        "<p>Here is your confirmation code (valid 15 minutes, 5 attempts max):</p>" +
         mailCode(code) +
         mailIgnore
     ),
@@ -114,7 +114,7 @@ export function inviteMail(appUrl: string, email: string, token: string): MailCo
     text:
       `Hello,\n\nA KisaVM account was created for ${email}.\n` +
       `Set your password (12 characters minimum) via this link (valid 7 days, single use):\n${link}\n\n` +
-      `If you did not make this request, ignore this message.\n`,
+      `If you did not request this, ignore this message.\n`,
     html: mailShell(
       "Your KisaVM access",
       "<p>Hello,</p>" +
@@ -135,7 +135,7 @@ export function resetMail(appUrl: string, email: string, token: string): MailCon
     text:
       `Hello,\n\nA password reset was requested for ${email}.\n` +
       `Choose a new password via this link (valid 1 hour, single use):\n${link}\n\n` +
-      `If you did not make this request, ignore this message.\n`,
+      `If you did not request this, ignore this message.\n`,
     html: mailShell(
       "Reset your KisaVM password",
       "<p>Hello,</p>" +
@@ -156,8 +156,8 @@ export function pendingMail(appUrl: string, email: string, display: string, spec
     subject: `Set up your VM '${display}' (KisaVM)`,
     text:
       `Hello,\n\nA machine '${display}' (${specs}) was reserved for ${email}.\n` +
-      `It is up to you to set up the software (ISO or cloud install) via this link:\n${link}\n\n` +
-      `If this does not concern you, ignore this message.\n`,
+      `Configure the software (ISO or cloud install) via this link:\n${link}\n\n` +
+      `If this isn't for you, ignore this message.\n`,
     html: mailShell(
       `Set up your VM '${display}' (KisaVM)`,
       "<p>Hello,</p>" +
@@ -168,9 +168,9 @@ export function pendingMail(appUrl: string, email: string, display: string, spec
         ") was reserved for <b>" +
         escHtml(email) +
         "</b>.</p>" +
-        "<p>It is up to you to set up the software (ISO or cloud install) via this link:</p>" +
+        "<p>Configure the software (ISO or cloud install) via this link:</p>" +
         mailBtn(link, "Set up my VM") +
-        "<p>If this does not concern you, ignore this message.</p>"
+        "<p>If this isn't for you, ignore this message.</p>"
     ),
   };
 }
@@ -180,15 +180,15 @@ export function assignedMail(appUrl: string, email: string, displays: string[]):
   const link = `${baseUrl(appUrl)}/#/machines`;
   const list = displays.map((d) => `- ${d}`).join("\n");
   const plural = displays.length > 1;
-  const head = plural ? "The following machines have just been assigned to you" : "The following machine has just been assigned to you";
+  const head = plural ? "The following machines were just assigned to you" : "The following machine was just assigned to you";
   return {
-    subject: plural ? `${displays.length} VMs have been assigned to you (KisaVM)` : `VM '${displays[0] ?? "?"}' has been assigned to you (KisaVM)`,
+    subject: plural ? `${displays.length} VMs assigned to you (KisaVM)` : `VM '${displays[0] ?? "?"}' assigned to you (KisaVM)`,
     text:
       `Hello,\n\n${head} (${email}):\n${list}\n\n` +
       `Find them in the panel:\n${link}\n\n` +
-      `If this does not concern you, ignore this message.\n`,
+      `If this isn't for you, ignore this message.\n`,
     html: mailShell(
-      plural ? `${displays.length} VMs have been assigned to you (KisaVM)` : `VM '${displays[0] ?? "?"}' has been assigned to you (KisaVM)`,
+      plural ? `${displays.length} VMs assigned to you (KisaVM)` : `VM '${displays[0] ?? "?"}' assigned to you (KisaVM)`,
       "<p>Hello,</p>" +
         "<p>" +
         escHtml(head) +
@@ -200,7 +200,7 @@ export function assignedMail(appUrl: string, email: string, displays: string[]):
         "</ul>" +
         "<p>Find them in the panel:</p>" +
         mailBtn(link, "View my machines") +
-        "<p>If this does not concern you, ignore this message.</p>"
+        "<p>If this isn't for you, ignore this message.</p>"
     ),
   };
 }
@@ -302,21 +302,21 @@ export async function sendMail(cfg: SmtpConfig, to: string, subject: string, tex
         tls: cfg.tls === "ssl" ? { serverName: cfg.host } : false,
         socket: { data: (_s: unknown, d: Uint8Array) => onData(d), error: (_s: unknown, e: Error) => { failed = e; }, open() {}, close() {} },
       } as unknown as Parameters<typeof Bun.connect>[0]),
-      "SMTP connection"
+      "SMTP connect"
     );
     const greet = await readReply();
     if (greet.code !== 220) throw new Error("unexpected SMTP banner: " + greet.text);
     let ehlo = await cmd(`EHLO kisavm`, [250]);
     if (cfg.tls === "starttls") {
-      if (!/STARTTLS/i.test(ehlo)) throw new Error("STARTTLS not offered by the server (set SMTP_TLS=off if plaintext is intended)");
+      if (!/STARTTLS/i.test(ehlo)) throw new Error("STARTTLS not offered by server (use SMTP_TLS=off if plaintext is intended)");
       await cmd("STARTTLS", [220]);
       if (typeof sock.upgradeTLS !== "function") throw new Error("upgradeTLS unavailable in this Bun");
       await sock.upgradeTLS({ serverName: cfg.host });
       ehlo = await cmd("EHLO kisavm", [250]);
     }
-    if (cfg.tls === "off") console.error("[smtp] sending in plaintext (SMTP_TLS=off); reserve for the local relay");
+    if (cfg.tls === "off") console.error("[smtp] plaintext send (SMTP_TLS=off) - local relay only");
     if (cfg.user) {
-      if (!/AUTH/i.test(ehlo)) throw new Error("AUTH not offered by the server");
+      if (!/AUTH/i.test(ehlo)) throw new Error("AUTH not offered by server");
       await cmd("AUTH LOGIN", [334]);
       await cmd(b64(cfg.user), [334]);
       await cmd(b64(cfg.pass), [235]);
@@ -326,7 +326,7 @@ export async function sendMail(cfg: SmtpConfig, to: string, subject: string, tex
     await cmd("DATA", [354]);
     (sock as Sock).write(buildMessage(cfg.from, to.trim(), subject, text, html) + ".\r\n");
     const r = await readReply();
-    if (r.code !== 250) throw new Error("send refused: " + r.text);
+    if (r.code !== 250) throw new Error("send rejected: " + r.text);
     try {
       (sock as Sock).write("QUIT\r\n");
     } catch {}

@@ -80,7 +80,7 @@ export async function runBackup(name: string, id: string, hv: HV = curHV()): Pro
   const T = HVS.length > 1 ? hv.name + "/" : "";
   const dname = vmDisp(name);
   try {
-    if ((await vmState(name, hv)).includes("running")) return fail("power off the VM first (disk being written)");
+    if ((await vmState(name, hv)).includes("running")) return fail("power off the VM first (disk is being written)");
     const srcPool = vmPool(name);
     const src = await volPath(srcPool, `${name}.qcow2`, hv).catch(() => null);
     if (!src) return fail(`volume ${srcPool}/${name}.qcow2 not found (VM not created by this panel?)`);
@@ -140,7 +140,7 @@ export async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV
   const dname = vmDisp(name);
   const ex = await run(virshCmd(["dominfo", name]));
   if (ex.code !== 0) {
-    audit("snapshot", T + dname, "scheduled skipped: unknown VM");
+    audit("snapshot", T + dname, "scheduled snapshot skipped: unknown VM");
     return;
   }
   const r = await run(virshCmd(["snapshot-create-as", name, snap, "--disk-only", "--atomic", "--description", "auto (scheduled)"]));
@@ -162,10 +162,10 @@ export async function runAutoSnapshot(name: string, keep: number, hv: HV = curHV
       .reverse();
     for (const old of auto.slice(Math.max(1, keep))) {
       const del = await run(virshCmd(["snapshot-delete", name, old]));
-      audit("snapshot-delete", T + dname, `${old} (rotation auto) -> ${del.code === 0 ? "ok" : del.err}`);
+      audit("snapshot-delete", T + dname, `${old} (auto rotation) -> ${del.code === 0 ? "ok" : del.err}`);
     }
   } catch (e: any) {
-    audit("snapshot-delete", T + dname, "rotation auto impossible: " + (e?.message ?? e));
+    audit("snapshot-delete", T + dname, "auto rotation failed: " + (e?.message ?? e));
   }
 }
 
@@ -187,5 +187,5 @@ export async function resolvePool(requested?: string): Promise<{ ok: boolean; po
   const actives = pools.filter((p) => /^active/i.test(p.state || "")).map((p) => p.name);
   if (!requested && actives.length) return { ok: true, pool: actives[0], auto: true };
   const avail = names.length ? names.join(", ") : "(none)";
-  return { ok: false, error: `pool '${want}' not found on the hypervisor (pools: ${avail})` };
+  return { ok: false, error: `pool '${want}' not found on hypervisor (pools: ${avail})` };
 }

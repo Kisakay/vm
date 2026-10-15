@@ -79,7 +79,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           let targetDir: string;
           if (curHV().remote) {
             const wd = await remoteWritableIsoDir();
-            if (!wd.ok) return bad(wd.error ?? "no writable ISO folder", 500);
+            if (!wd.ok) return bad(wd.error ?? "no writable ISO directory", 500);
             targetDir = wd.dir as string;
           } else {
             targetDir = ISO_DIR;
@@ -92,7 +92,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           fetches.set(id, { id, name: fname, url: targetUrl, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
           audit("iso-fetch", T + fname, targetUrl, req);
           void runFetch(id, targetUrl, finalP);
-          return Response.json({ ok: true, job: id, message: `download of '${fname}' started` });
+          return Response.json({ ok: true, job: id, message: `downloading '${fname}' started` });
         }
 
         if (p === "/api/cloud-images" && req.method === "GET") {
@@ -131,7 +131,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           if (!rp.ok) return bad(rp.error ?? "pool unavailable", 400);
           const poolName = rp.pool as string;
           const poolDir = await poolDirPath(poolName, hv);
-          if (!poolDir) return bad(`pool '${poolName}' has no path (dir/fs type required for the cache)`, 400);
+          if (!poolDir) return bad(`pool '${poolName}' has no path (dir/fs type required for cache)`, 400);
           const finalP = poolDir + "/" + img.vol;
           const ex = hv.remote ? await sshRun(["test", "-e", finalP], hv) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
           if (ex.code === 0) {
@@ -148,7 +148,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           // (otherwise download → Permission denied at write time loop).
           if (hv.remote) {
             const mk = await sshRun(["mkdir", "-p", poolDir], hv);
-            if (mk.code !== 0) return bad(`pool directory '${poolDir}' cannot be created on the hypervisor: ${mk.err || ("exit " + mk.code)}`, 500);
+            if (mk.code !== 0) return bad(`pool directory '${poolDir}' cannot be created on hypervisor: ${mk.err || ("exit " + mk.code)}`, 500);
             const w = await sshRun(["test", "-w", poolDir], hv);
             if (w.code !== 0) {
               const user = (hv.ssh.split("@")[0] || "user").trim() || "user";
@@ -161,7 +161,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
               writeFileSync(probe, "");
               unlinkSync(probe);
             } catch {
-              return bad(`pool '${poolName}' not writable (${poolDir}): check directory owner/permissions on the host`, 500);
+              return bad(`pool '${poolName}' not writable (${poolDir}): check host directory owner/permissions`, 500);
             }
           }
           fetches.set(id, { id, name: img.vol, url: img.url, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
@@ -171,7 +171,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
             // `vol-info` (GET /api/cloud-images, creation) would stay blind.
             if (fetches.get(id)?.ok) void refreshPool(poolName, hv);
           });
-          return Response.json({ ok: true, job: id, message: `download of '${img.label}' started (${img.sumsAlgo} checksum verified at the end)` });
+          return Response.json({ ok: true, job: id, message: `downloading '${img.label}' started (${img.sumsAlgo} checksum verified at the end)` });
         }
 
         if (p === "/api/isos/upload" && req.method === "POST") {
@@ -186,7 +186,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           let targetDir: string;
           if (curHV().remote) {
             const wd = await remoteWritableIsoDir();
-            if (!wd.ok) return bad(wd.error ?? "no writable ISO folder", 500);
+            if (!wd.ok) return bad(wd.error ?? "no writable ISO directory", 500);
             targetDir = wd.dir as string;
           } else {
             targetDir = ISO_DIR;
@@ -217,7 +217,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
               const [err, code] = await Promise.all([(new Response((proc as any).stderr).text()), (proc as any).exited]);
               if (code !== 0) { await sshRun(["rm", "-f", partP]); return bad("remote write: " + (err || ("exit " + code)), 500); }
               const mv = await sshRun(["mv", partP, finalP]);
-              if (mv.code !== 0) { await sshRun(["rm", "-f", partP]); return bad("remote finalization: " + mv.err, 500); }
+              if (mv.code !== 0) { await sshRun(["rm", "-f", partP]); return bad("remote finalize: " + mv.err, 500); }
             } else {
               const w = Bun.file(partP).writer();
               try {
@@ -232,7 +232,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           } catch (e: any) {
             return bad(e?.message ?? String(e), 500);
           }
-          audit("upload", finalP, received + " o", req);
+          audit("upload", finalP, received + " B", req);
           notify("iso.uploaded", { hv: hv.name, path: finalP, size: received });
           return Response.json({ ok: true, path: finalP, size: received });
         }

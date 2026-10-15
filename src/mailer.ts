@@ -5,28 +5,28 @@ import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, assignedMail } from
 export async function sendInvite(email: string, raw: string): Promise<void> {
   const cfg = smtpConfigFromEnv();
   if (!cfg) {
-    console.error("[smtp] not configured; invitation to be forwarded manually for " + email);
+    console.error("[smtp] not configured - forward the invite manually to " + email);
     return;
   }
   const m = inviteMail(APP_URL, email, raw);
   try {
     await sendMail(cfg, email, m.subject, m.text, m.html);
   } catch (e: any) {
-    console.error("[smtp] invitation impossible (" + email + "): " + (e?.message ?? e));
+    console.error("[smtp] invite failed (" + email + "): " + (e?.message ?? e));
   }
 }
 
 export async function sendReset(email: string, raw: string): Promise<void> {
   const cfg = smtpConfigFromEnv();
   if (!cfg) {
-    console.error("[smtp] not configured; reset requested for " + email + " (no mail sent)");
+    console.error("[smtp] not configured - reset requested for " + email + " (no mail sent)");
     return;
   }
   const m = resetMail(APP_URL, email, raw);
   try {
     await sendMail(cfg, email, m.subject, m.text, m.html);
   } catch (e: any) {
-    console.error("[smtp] reset impossible (" + email + "): " + (e?.message ?? e));
+    console.error("[smtp] reset failed (" + email + "): " + (e?.message ?? e));
   }
 }
 
@@ -35,7 +35,7 @@ export async function sendAssigned(email: string, displays: string[]): Promise<b
   if (!displays.length) return false;
   const cfg = smtpConfigFromEnv();
   if (!cfg) {
-    console.error("[smtp] not configured; assignment to be forwarded manually for " + email + " (" + displays.join(", ") + ")");
+    console.error("[smtp] not configured - forward the assignment manually to " + email + " (" + displays.join(", ") + ")");
     return false;
   }
   const m = assignedMail(APP_URL, email, displays);
@@ -43,7 +43,7 @@ export async function sendAssigned(email: string, displays: string[]): Promise<b
     await sendMail(cfg, email, m.subject, m.text, m.html);
     return true;
   } catch (e: any) {
-    console.error("[smtp] cannot send assignment (" + email + "): " + (e?.message ?? e));
+    console.error("[smtp] assignment failed (" + email + "): " + (e?.message ?? e));
     return false;
   }
 }

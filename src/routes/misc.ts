@@ -9,7 +9,7 @@ export async function handleMiscRoutes(ctx: RouteCtx): Promise<Response | null> 
   const { req, url, p, role } = ctx;
 
         if (p === "/api/audit" && req.method === "GET") {
-          if (role !== "admin") return bad("read-only role", 403);
+          if (role !== "admin") return bad("admin required", 403);
           if (!AUDIT_FILE || !existsSync(AUDIT_FILE)) return Response.json({ ok: true, entries: [] });
           const lim = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100) || 100));
           const lines = readFileSync(AUDIT_FILE, "utf8").trim().split("\n").filter(Boolean).slice(-lim);

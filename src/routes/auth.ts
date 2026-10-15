@@ -41,7 +41,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           }
           const sess = randomBytes(24).toString("hex");
           sessSetRaw(sess, { role, expires: Date.now() + SESSION_TTL_MS, createdAt: Date.now(), ip: clientIp(req), client: clientOf(req) });
-          audit("login", role, "session 12h", req);
+          audit("login", role, "12h session", req);
           return Response.json({ ok: true, session: sess, role, needAdminAccount: needAdmin(), expiresIn: SESSION_TTL_MS / 1000 });
         }
 
@@ -50,23 +50,23 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
         // an admin session directly (email from the created account).
         if (p === "/api/auth/claim-admin" && req.method === "POST") {
           if (role !== "admin") return bad("admin required", 403);
-          if (me?.userId) return bad("reserved to the API key (no account)", 403);
+          if (me?.userId) return bad("API key only (no account)", 403);
           if (!udb()) return bad("accounts disabled", 503);
           if (!needAdmin()) return bad("an admin account already exists", 409);
           const b = (await req.json().catch(() => ({}))) as any;
           const first = String(b.first_name ?? "");
           const last = String(b.last_name ?? "");
           const email = String(b.email ?? "").trim().toLowerCase();
-          if (validateProfileName(first) || validateProfileName(last)) return bad("invalid first/last name (1-64 characters)", 400);
+          if (validateProfileName(first) || validateProfileName(last)) return bad("invalid first/last name (1-64 chars)", 400);
           if (!isValidEmail(email)) return bad("invalid email", 400);
           const pol = passwordPolicy(String(b.password ?? ""));
           if (pol) return bad(pol, 400);
-          if (getUserByEmail(email)) return bad("account exists", 409);
+          if (getUserByEmail(email)) return bad("account already exists", 409);
           let u;
           try {
             u = createUser(email, "admin");
           } catch {
-            return bad("account exists", 409);
+            return bad("account already exists", 409);
           }
           setUserProfile(u.id, first, last);
           setUserPassword(u.id, await Bun.password.hash(String(b.password)));
@@ -103,7 +103,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           if (!u || !pending || !(await totpVerify(pending, String(b.code ?? "")))) {
             if (u) setUserTotpPending(u.id, null);
             noteFail(clientIp(req));
-            return bad("invalid code, secret cancelled: start over", 400);
+            return bad("invalid code, secret discarded - try again", 400);
           }
           setUserTotp(u.id, pending);
           setUserTotpPending(u.id, null);
@@ -152,7 +152,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           const b = (await req.json().catch(() => ({}))) as any;
           const email = String(b.email ?? "").trim().toLowerCase();
           if (!isValidEmail(email)) return bad("invalid email", 400);
-          if (email === u.email) return bad("that is already your email", 400);
+          if (email === u.email) return bad("already your email", 400);
           const taken = getUserByEmail(email);
           if (taken && taken.id !== u.id) return bad("email already in use", 409);
           const prev = getEmailChange(u.id);
@@ -169,10 +169,10 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
               await sendMail(cfg, email, m.subject, m.text, m.html);
               mailed = true;
             } catch (e: any) {
-              audit("user-email", u.email, "failed to send the code: " + (e?.message ?? e), req);
+              audit("user-email", u.email, "cannot send code: " + (e?.message ?? e), req);
             }
           }
-          audit("user-email", u.email, `code sent to ${email}${mailed ? "" : " (SMTP KO)"}`, req);
+          audit("user-email", u.email, `code sent to ${email}${mailed ? "" : " (SMTP down)"}`, req);
           return Response.json({ ok: true, mailed, ...(mailed ? {} : { code }) });
         }
 
@@ -212,7 +212,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           if (udb()) {
             try { updateSessionEmail(u.id, pend.new_email); } catch {}
           }
-          audit("user-email", old, `email changed -> ${pend.new_email}`, req);
+          audit("user-email", old, `email changed → ${pend.new_email}`, req);
           return Response.json({ ok: true, email: pend.new_email });
         }
 
@@ -224,7 +224,7 @@ export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> 
           const to = String(b.to ?? "").trim().toLowerCase();
           if (!isValidEmail(to)) return bad("invalid email", 400);
           const cfg = smtpConfigFromEnv();
-          if (!cfg) return bad("SMTP not configured (SMTP_HOST empty)", 400);
+          if (!cfg) return bad("SMTP not configured (empty SMTP_HOST)", 400);
           try {
             await sendMail(cfg, to, "KisaVM SMTP test", `Hello,\n\nThis is a test mail sent from the KisaVM panel.\nIf you can read it, invitation and reset will work.\n`);
             audit("smtp-test", to, "ok", req);

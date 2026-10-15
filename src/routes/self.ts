@@ -30,7 +30,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
           }
           const cur = listUserKeys(me.userId);
           if (cur.some((k) => k.key_b64 === parsed.b64)) return bad("key already registered", 409);
-          if (cur.length >= 10) return bad("10 keys maximum per account", 400);
+          if (cur.length >= 10) return bad("10 keys max per account", 400);
           const label = String(b.label ?? "").slice(0, 64);
           try {
             const row = addUserKey(me.userId, label || "key", parsed.type, parsed.b64, parsed.fingerprint);
@@ -69,7 +69,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
               }
               const cur = listUserKeys(u.id);
               if (cur.some((k) => k.key_b64 === parsed.b64)) return bad("key already registered", 409);
-              if (cur.length >= 10) return bad("10 keys maximum per account", 400);
+              if (cur.length >= 10) return bad("10 keys max per account", 400);
               try {
                 const row = addUserKey(u.id, String(b.label ?? "").slice(0, 64) || "key", parsed.type, parsed.b64, parsed.fingerprint);
                 audit("ssh-key-add", u.email, `${row.fingerprint} (${row.label})`, req);
@@ -96,7 +96,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
           const last = String(b.last_name ?? "");
           const ef = validateProfileName(first);
           const el = validateProfileName(last);
-          if (ef || el) return bad("invalid first/last name (1–64 characters)", 400);
+          if (ef || el) return bad("invalid first/last name (1-64 chars)", 400);
           setUserProfile(u.id, first, last);
           audit("user-profile", u.email, `${first.trim()} ${last.trim()}`.trim() || "(empty)", req);
           return Response.json({ ok: true, first_name: first.trim(), last_name: last.trim() });
@@ -203,7 +203,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
             for (const [h, s] of sessions) {
               if (s.userId !== me.userId) continue;
               if (h.slice(0, 16) !== sm[1]) continue;
-              if (h === curHash) return bad("current session: use Log out", 400);
+              if (h === curHash) return bad("current session: use Logout instead", 400);
               sessDelHash(h);
               audit("user-sessions", me.email ?? me.userId, `session revoked (${sm[1]})`, req);
               return Response.json({ ok: true });

@@ -54,7 +54,7 @@ export async function startSerial(ws: any, name: string): Promise<void> {
       stderr: "pipe",
     });
   } catch (e: any) {
-    try { ws.send("\r\n[could not start virsh console: " + (e?.message ?? e) + "]\r\n"); } catch {}
+    try { ws.send("\r\n[cannot start virsh console: " + (e?.message ?? e) + "]\r\n"); } catch {}
     try { ws.close(); } catch {}
     return;
   }
@@ -82,7 +82,7 @@ export async function startSerial(ws: any, name: string): Promise<void> {
   if (errText.trim()) {
     try { ws.send("\r\n[virsh console: " + errText.trim().split("\n").slice(0, 3).join(" | ") + "]\r\n"); } catch {}
   } else if (code !== 0) {
-    try { ws.send("\r\n[console closed (exit " + code + "); Ctrl+] to detach]\r\n"); } catch {}
+    try { ws.send("\r\n[console closed (exit " + code + ") - Ctrl+] to detach]\r\n"); } catch {}
   }
   try { ws.close(); } catch {}
   // No kill here: close(ws) → serialDetach() handles it (clean detach).

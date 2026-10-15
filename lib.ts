@@ -239,9 +239,9 @@ export function parseSnapshotList(out: string): Snapshot[] {
 // Safe ISO filename (basename, .iso, no shell characters).
 export function sanitizeIsoName(input: string): string {
   const name = (input.split(/[\\/]/).pop() ?? "").trim();
-  if (!name.toLowerCase().endsWith(".iso")) throw new Error("the file must have the .iso extension");
-  if (name.length > 128 || name.length <= 4) throw new Error("invalid file name");
-  if (name.startsWith("-") || name.startsWith(".")) throw new Error("invalid file name");
+  if (!name.toLowerCase().endsWith(".iso")) throw new Error("file must have .iso extension");
+  if (name.length > 128 || name.length <= 4) throw new Error("invalid filename");
+  if (name.startsWith("-") || name.startsWith(".")) throw new Error("invalid filename");
   if (!/^[A-Za-z0-9._+() @-]+$/.test(name)) throw new Error("invalid name (a-z, 0-9, spaces, . _ + ( ) @ -)");
   return name;
 }
@@ -480,7 +480,7 @@ export function validateProfileName(v: string): string | null {
   if (s.length > 64) return "64 characters maximum";
   // Angle brackets & co: rendering escapes anyway (esc()), but control
   // characters and line breaks are rejected (single-line fields).
-  if (/[\x00-\x1f\x7f]/.test(s)) return "control characters forbidden";
+  if (/[\x00-\x1f\x7f]/.test(s)) return "control characters not allowed";
   return null;
 }
 
@@ -533,7 +533,7 @@ export const CLOUD_RESERVED_USERS = ["root", "admin", "administrator", "toor", "
 
 /** Double-quoted YAML scalar (throws on control characters). */
 export function yamlScalar(s: string): string {
-  if (/[\x00-\x1f\x7f]/.test(s)) throw new Error("control characters forbidden in YAML");
+  if (/[\x00-\x1f\x7f]/.test(s)) throw new Error("control characters not allowed in YAML");
   return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 }
 
@@ -704,7 +704,7 @@ export function parseExpiryDate(s: string, today = todayStr()): string | null {
   if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
     throw new Error("nonexistent date");
   }
-  if (t < today) throw new Error("date already past");
+  if (t < today) throw new Error("date already passed");
   return t;
 }
 
@@ -717,6 +717,6 @@ export function isExpired(expiresAt: string | null, today = todayStr()): boolean
 export function checkVmDescription(s: string): string {
   const t = (s || "").trim();
   if (t.length > 280) throw new Error("description: 280 characters maximum");
-  if (/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f]/.test(t)) throw new Error("description: control characters forbidden");
+  if (/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f]/.test(t)) throw new Error("description: control characters not allowed");
   return t;
 }

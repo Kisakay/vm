@@ -1,4 +1,4 @@
-// avatars.ts: Avatars (paths, validation).
+// avatars.ts - Avatars (paths, validation).
 
 export const AVATAR_DIR = process.env.AVATAR_DIR ?? "/var/lib/kisavm/avatars";
 export const AVATAR_MAX = 512 * 1024;

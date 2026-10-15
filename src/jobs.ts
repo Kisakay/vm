@@ -52,7 +52,7 @@ export async function runFetch(id: string, targetUrl: string, finalP: string, hv
     f.total = await contentLength(targetUrl);
     if (hv.remote) {
       const mk = await sshRun(["mkdir", "-p", dirname(finalP)], hv);
-      if (mk.code !== 0) return fail("remote directory creation: " + (mk.err || ("exit " + mk.code)));
+      if (mk.code !== 0) return fail("remote directory creation failed: " + (mk.err || ("exit " + mk.code)));
       const dl = Bun.spawn(["curl", "-sSLf", "--max-time", "0", targetUrl], { stdout: "pipe", stderr: "ignore" });
       const up = Bun.spawn([...sshBase(hv), hv.ssh, "cat > " + sq(partP)], { stdin: "pipe", stdout: "ignore", stderr: "pipe" });
       const w = (up as any).stdin;
@@ -70,12 +70,12 @@ export async function runFetch(id: string, targetUrl: string, finalP: string, hv
       }
       if (codeUp !== 0) {
         await sshRun(["rm", "-f", partP]);
-        return fail("remote write: " + (errUp || ("exit " + codeUp)));
+        return fail("remote write failed: " + (errUp || ("exit " + codeUp)));
       }
       const mv = await sshRun(["mv", partP, finalP]);
       if (mv.code !== 0) {
         await sshRun(["rm", "-f", partP]);
-        return fail("finalization: " + mv.err);
+        return fail("finalize failed: " + mv.err);
       }
     } else {
       const dl = Bun.spawn(["curl", "-sSLf", "--max-time", "0", targetUrl], { stdout: "pipe", stderr: "ignore" });
@@ -101,7 +101,7 @@ export async function runFetch(id: string, targetUrl: string, finalP: string, hv
     }
     f.done = true;
     f.ok = true;
-    audit("iso-fetch", f.name, `${f.received} o ok`);
+    audit("iso-fetch", f.name, `${f.received} bytes ok`);
     notify("iso.fetched", { file: f.name, ok: true, size: f.received });
   } catch (e: any) {
     fail(e?.message ?? String(e));
