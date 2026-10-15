@@ -81,6 +81,18 @@ export async function vIsos(): Promise<void> {
       '<input type="file" id="up-file" accept=".iso" style="display:none">' +
       '<div class="prog" id="up-prog"><i id="up-bar"></i></div>' +
       '<div id="up-stat" style="font-size:12.5px;color:var(--mut);margin-top:8px"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" class="needs-admin">' +
+      '<input id="url-link" class="inp mono" placeholder="' +
+      t("iso_url_ph") +
+      '" style="flex:1;min-width:200px">' +
+      '<input id="url-name" class="inp mono" placeholder="' +
+      t("iso_url_name_ph") +
+      '" style="width:170px">' +
+      '<button class="btn btn-outline btn-sm" id="url-go">' +
+      ic("download") +
+      t("iso_url_go") +
+      "</button></div>" +
+      '<div id="url-stat" style="font-size:12.5px;color:var(--mut);margin-top:8px"></div>' +
       '<div class="hint">' +
       ic("shield-check") +
       "<span>" +
@@ -133,9 +145,37 @@ export async function vIsos(): Promise<void> {
     if (f) uploadIso(f);
   });
   document.getElementById("iso-rescan")?.addEventListener("click", refreshIsosView);
+  document.getElementById("url-go")?.addEventListener("click", fetchUrl);
+  document.getElementById("url-link")?.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter") fetchUrl();
+  });
   paintCatalogue();
   await refreshIsosView();
   void pollDownloads();
+}
+
+async function fetchUrl(): Promise<void> {
+  const link = (document.getElementById("url-link") as HTMLInputElement | null)?.value.trim() ?? "";
+  const name = (document.getElementById("url-name") as HTMLInputElement | null)?.value.trim() ?? "";
+  const stat = document.getElementById("url-stat");
+  if (!link) {
+    if (stat) stat.textContent = t("iso_url_need");
+    return;
+  }
+  try {
+    const j = (await api("/api/isos/fetch", {
+      method: "POST",
+      body: JSON.stringify({ url: link, filename: name || undefined }),
+    })) as { message: string };
+    if (stat) stat.textContent = j.message;
+    toast(t("cat_started"), link);
+    logA("fetch ISO " + link);
+    void pollDownloads();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (stat) stat.textContent = msg;
+    toast(t("cat_fail"), msg, false);
+  }
 }
 
 export function uploadIso(file: File): void {

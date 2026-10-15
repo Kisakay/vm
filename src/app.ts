@@ -105,6 +105,7 @@ export async function handleApi(req: Request, url: URL, p: string): Promise<Resp
         if (p === "/api/cloud-images" || p.startsWith("/api/cloud-images/")) return bad("admin required", 403);
         if (p === "/api/networks" || p.startsWith("/api/networks/")) return bad("admin required", 403);
         if (p === "/api/host/stats") return bad("admin required", 403);
+        if (p === "/api/host/net-history") return bad("admin required", 403);
       }
       // TOTP required except for sessions (verified at login).
       const isSession = !!sessGetRaw(bearerOf(req));

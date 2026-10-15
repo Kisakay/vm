@@ -783,7 +783,11 @@ async function inspectFileDisks(name: string): Promise<{ disks?: FileDisk[]; err
             const pathQ = g.type === "vnc" ? `websockify?token=${token}` : "websockify";
             const tokQ = g.type === "vnc" ? "" : `&token=${token}`;
             const voQ = g.type === "vnc" && viewOnly ? "&view_only=true" : "";
-            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=${pathQ}${tokQ}${voQ}&encrypt=${enc}&autoconnect=true&reconnect=true`;
+            // Client-side scaling: the canvas follows the browser window
+            // ("webport" effect). VNC has no guest-side resize, this is
+            // purely noVNC scaling - no libvirt change needed.
+            const resizeQ = g.type === "vnc" ? "&resize=scale" : "";
+            const urlOut = `${base}${page}?host=${encodeURIComponent(u.hostname)}&port=${port}&path=${pathQ}${tokQ}${voQ}&encrypt=${enc}&autoconnect=true&reconnect=true${resizeQ}`;
             audit("console", T + dname, g.type + (viewOnly ? " view-only" : ""), req);
             return Response.json({ ok: true, url: urlOut, client: g.type, viewOnly, expiresIn: Math.round(ttl / 1000) });
           }

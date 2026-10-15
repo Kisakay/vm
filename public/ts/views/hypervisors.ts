@@ -178,10 +178,28 @@ function toggleAdv(name: string): void {
   if (row) row.style.display = "";
   const box = document.getElementById("hvadv-box-" + name) as HTMLElement | null;
   if (box) box.innerHTML = skelRows(3, 40);
-  void paintAdv(name);
+  // Prefill from background DB history, then paint live on top (fallback: live only).
+  void loadAdvHistory(name).finally(() => {
+    if (ADV_NAME === name) void paintAdv(name);
+  });
   ADV_TIMER = window.setInterval(() => {
     if (!document.hidden && ADV_NAME === name) void paintAdv(name);
   }, 5000);
+}
+
+/** Prefills per-iface graphs from the background host_net history. */
+async function loadAdvHistory(name: string): Promise<void> {
+  try {
+    const j = (await api("/api/host/net-history?range=live", { hv: name })) as {
+      ifaces: Array<{ name: string; rx: number[]; tx: number[] }>;
+    };
+    if (ADV_NAME !== name) return;
+    for (const f of j.ifaces || []) {
+      ADV_HIST.set(name + ":" + f.name, { rx: (f.rx || []).slice(-72), tx: (f.tx || []).slice(-72) });
+    }
+  } catch {
+    /* history disabled/empty: live samples fill in */
+  }
 }
 
 function paintHvs(list: Hypervisor[]): void {

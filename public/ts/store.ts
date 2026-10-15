@@ -19,6 +19,30 @@ export let MACH_VIEW: "grid" | "table" = "grid";
 export let MACH_SORT: { key: string; dir: 1 | -1 } = { key: "name", dir: 1 };
 /** Admin owner scope: all VMs, mine (owner === my email), or others. */
 export let MACH_OWNER: "all" | "mine" | "others" = "all";
+/** VM page: widget (current cards) or minimal (sub-sections in a menu). */
+export type DetailMode = "widget" | "compact";
+export type DetailTab = "overview" | "system" | "protect" | "advanced";
+export let DETAIL_MODE: DetailMode = "widget";
+export let DETAIL_TAB: DetailTab = "overview";
+
+export function setDetailMode(v: DetailMode): void {
+  DETAIL_MODE = v === "compact" ? "compact" : "widget";
+  try {
+    localStorage.setItem("vm_detail_mode", DETAIL_MODE);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function setDetailTab(v: DetailTab): void {
+  if (v === "overview" || v === "system" || v === "protect" || v === "advanced") DETAIL_TAB = v;
+  else DETAIL_TAB = "overview";
+  try {
+    localStorage.setItem("vm_detail_tab", DETAIL_TAB);
+  } catch {
+    /* storage unavailable */
+  }
+}
 /** Known hypervisors + current selection (persisted in localStorage). */
 export let HVS: Hypervisor[] = [];
 export let HV = "";
@@ -118,6 +142,10 @@ export function loadPersistedView(): void {
     if (v === "grid" || v === "table") MACH_VIEW = v;
     const o = localStorage.getItem("vm_owner");
     if (o === "all" || o === "mine" || o === "others") MACH_OWNER = o;
+    const dm = localStorage.getItem("vm_detail_mode");
+    if (dm === "widget" || dm === "compact") DETAIL_MODE = dm;
+    const dt = localStorage.getItem("vm_detail_tab");
+    if (dt === "overview" || dt === "system" || dt === "protect" || dt === "advanced") DETAIL_TAB = dt as DetailTab;
   } catch {
     /* storage unavailable */
   }

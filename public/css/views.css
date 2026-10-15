@@ -318,3 +318,19 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dropmenu-pop .owner-opt{width:100%;cursor:pointer}
 .dropmenu-pop .owner-opt.hl{border-color:var(--mut)}
 .dropmenu-pop [data-dropfilter]{margin-bottom:6px}
+/* VM page: sober mode (menu + sub-sections). */
+.d-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.d-compact{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px;margin-top:12px;align-items:start}
+.d-menu{display:grid;gap:4px;position:sticky;top:10px}
+.d-menu button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--border);
+  background:none;color:var(--mut);border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;cursor:pointer}
+.d-menu button:hover{color:var(--txt);border-color:var(--mut)}
+.d-menu button.on{color:var(--txt);border-color:var(--accent);background:var(--hover)}
+.d-menu button .ic{width:15px;height:15px;flex:none}
+.d-tabbody{display:grid;gap:14px;min-width:0}
+.d-tabbody>.card{margin:0}
+/* Plain VM sheet: same cards, a single column + sections filtered in JS. */
+#d-grid.d-compact-grid{grid-template-columns:minmax(0,1fr)}
+#d-grid section[data-dsec]{min-width:0;display:grid;gap:14px;grid-auto-rows:min-content}
+#d-grid section[data-dsec]>.card{margin:0}
+@media(max-width:860px){.d-compact{grid-template-columns:minmax(0,1fr)}.d-menu{position:static;grid-template-columns:repeat(2,1fr)}}

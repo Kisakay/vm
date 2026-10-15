@@ -221,6 +221,12 @@ export function detectIsoDistro(filename: string): IsoDistro | null {
   return null;
 }
 
+/** cloud-init seed images (`<uuid>-seed.iso`): internal, never shown in the ISO library. */
+export function isSeedIso(path: string): boolean {
+  const base = (path.split("/").pop() ?? path).toLowerCase();
+  return base.endsWith("-seed.iso");
+}
+
 // parse `ls -l --block-size=1` (regular .iso files, names with spaces OK,
 // day/month order varies by locale).
 export function parseLsL(out: string, dir: string): IsoFile[] {

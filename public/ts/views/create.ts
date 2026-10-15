@@ -19,6 +19,7 @@ export interface WizardState {
   pools: PoolInfo[];
   pool: string;
   users: Array<{ id: string; email: string; first_name?: string; last_name?: string; avatar?: string }>;
+  /** Assigned account (mandatory since owner is required). */
   owner: string;
   quota: string;
   method: string;
@@ -28,8 +29,6 @@ export interface WizardState {
   sshKeys: string;
   password: string;
   password2: string;
-  /** Assigned to an account: collapsed option by default (checkbox). */
-  assign: boolean;
   description: string;
   expiresAt: string;
   /** Delegate the software step to the owner (pending setup). */
@@ -49,7 +48,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
-  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", users: [], owner: "", quota: "", assign: false, description: "", expiresAt: "", delegate: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
+  WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", users: [], owner: "", quota: "", description: "", expiresAt: "", delegate: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
     if (!WZ) return;
@@ -131,35 +130,27 @@ function paintWizard(): void {
         ? '<div><label class="lbl">' +
           t("w_owner") +
           "</label>" +
-          '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;margin-bottom:10px">' +
-          '<input type="checkbox" class="chk" id="w-assign"' +
-          (WZ.assign ? " checked" : "") +
-          ">" +
-          t("w_assign") +
+          dropMenuHTML(
+            "w-owner-menu",
+            ownerBtnLabel(),
+            WZ.users.map((u) => ownerMenuOpt(u, WZ?.owner === u.id)).join(""),
+            t("w_owner_search")
+          ) +
+          '<div class="owner-quota' +
+          (WZ.owner ? "" : " off") +
+          '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
+          t("w_quota") +
           "</label>" +
-          (WZ.assign
-            ? dropMenuHTML(
-              "w-owner-menu",
-              ownerBtnLabel(),
-              WZ.users.map((u) => ownerMenuOpt(u, WZ?.owner === u.id)).join(""),
-              t("w_owner_search")
-            ) +
-              '<div class="owner-quota' +
-              (WZ.owner ? "" : " off") +
-              '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
-              t("w_quota") +
-              "</label>" +
-              '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
-              t("w_quota_hint") +
-              '" value="' +
-              esc(WZ.quota) +
-              '"' +
-              (WZ.owner ? "" : " disabled") +
-              "></div>" +
-              '<p class="card-d" style="margin:8px 0 0">' +
-              t("w_owner_hint") +
-              "</p></div>"
-            : "") +
+          '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
+          t("w_quota_hint") +
+          '" value="' +
+          esc(WZ.quota) +
+          '"' +
+          (WZ.owner ? "" : " disabled") +
+          "></div>" +
+          '<p class="card-d" style="margin:8px 0 0">' +
+          t("w_owner_hint") +
+          "</p></div>" +
           "</div>"
         : '<div><label class="lbl">' +
           t("w_owner") +
@@ -451,17 +442,13 @@ function paintWizard(): void {
       WZ.name = n;
       WZ.description = input("w-desc").value;
       WZ.expiresAt = input("w-expires").value;
-      WZ.step = 2;
-      paintWizard();
-    });
-    document.getElementById("w-assign")?.addEventListener("change", (e) => {
-      if (!WZ) return;
-      saveStep1Form();
-      WZ.assign = (e.target as HTMLInputElement).checked;
-      if (!WZ.assign) {
-        WZ.owner = "";
-        WZ.quota = "";
+      // Owner required: blocks step 2 until an account is chosen.
+      const wz = WZ;
+      if (!wz.owner || !wz.users.some((u) => u.id === wz.owner)) {
+        toast(t("w_owner"), t("w_owner_required"), false);
+        return;
       }
+      WZ.step = 2;
       paintWizard();
     });
     bindDropMenu("w-owner-menu", (v) => {
@@ -635,6 +622,11 @@ function paintWizard(): void {
     document.getElementById("w-go")?.addEventListener("click", () => {
       if (!WZ) return;
       saveSoftwareForm();
+      // Belt and braces: step 1 already requires an account.
+      if (!WZ.owner) {
+        toast(t("w_owner"), t("w_owner_required"), false);
+        return;
+      }
       if (WZ.delegate && WZ.owner) {
         doCreate();
         return;
@@ -682,7 +674,7 @@ function paintWizard(): void {
   }
 }
 
-/** Saves the step-1 text fields before any re-render (assign toggle, async fetch). */
+/** Saves the step-1 text fields before any re-render (async fetch). */
 function saveStep1Form(): void {
   if (!WZ || WZ.step !== 1) return;
   const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
@@ -964,8 +956,8 @@ async function doCreate(): Promise<void> {
     btn.textContent = t("w_creating");
   }
   try {
-    // Quota only when an account is assigned (the backend ignores it otherwise).
-    const quotaRaw = WZ.owner ? WZ.quota.trim() : "";
+    // Owner always defined (required from step 1): the quota applies.
+    const quotaRaw = WZ.quota.trim();
     const quota = quotaRaw === "" ? undefined : Number(quotaRaw);
     if (quota !== undefined && (!Number.isInteger(quota) || quota < 0 || quota > 100)) {
       toast(t("w_quota"), t("w_quota_hint"), false);

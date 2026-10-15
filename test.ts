@@ -1,5 +1,5 @@
 // Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, parsePoolInfo, parseQemuImgInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, isSeedIso, parsePoolInfo, parseQemuImgInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
 import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "./smtp";
 import { openAPIDocument } from "./src/openapi";
 
@@ -63,6 +63,10 @@ eq(parseDomblklist(""), [], "empty domblklist");
 const LS = "total 8\n-rw-r--r-- 1 root root 4831838208 oct.  9 2025 win10.iso\n-rw-r--r-- 1 root root  2341234 oct.  9 12:00 debian netinst.iso\ndrwxr-xr-x 2 root root 4096 oct. 9 12:00 subdir\n-rw-r--r-- 1 root root 123 oct. 9 12:00 notes.txt\n-rw-r--r-- 1 root root 999999999 9 oct.  13:43 fr-locale.iso\n";
 eq(parseLsL(LS, "/iso"),
   [{ path: "/iso/win10.iso", size: 4831838208 }, { path: "/iso/debian netinst.iso", size: 2341234 }, { path: "/iso/fr-locale.iso", size: 999999999 }], "ls -l iso");
+
+eq(isSeedIso("/var/lib/libvirt/isos/1bf5a77c-cf26-44f8-812c-8767c046d81e-seed.iso"), true, "seed iso detected");
+eq(isSeedIso("/iso/debian-13.7.0-amd64-netinst.iso"), false, "real iso kept");
+eq(isSeedIso("/iso/SEED.ISO"), false, "generic seed.iso kept");
 
 const SNAPS = " Name                 Creation Time             State\n------------------------------------------------------------\n snap1                2026-10-09 12:00:00 +0200 shutoff\n snap2                2026-10-10 08:30:11 +0200 running\n";
 eq(parseSnapshotList(SNAPS),

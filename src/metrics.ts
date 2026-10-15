@@ -7,6 +7,7 @@ import { parseDomstats } from "../lib.js";
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { readNet } from "./host.js";
 
 export let mdb: Database | null = null;
 export function metricsDb(): Database | null {
@@ -17,6 +18,11 @@ export function metricsDb(): Database | null {
     mdb = new Database(STATS_DB, { create: true });
     mdb.run("CREATE TABLE IF NOT EXISTS samples (t INTEGER, vm TEXT, cpu REAL, mem INTEGER, rx REAL, tx REAL, rd REAL, wr REAL, vcpus INTEGER)");
     mdb.run("CREATE INDEX IF NOT EXISTS idx_samples ON samples (vm, t)");
+    // Host network counters (raw bytes, one row per iface per tick):
+    // rates are derived at read time. Fed by recordHostNet on the same
+    // interval, so the node panel has history without being left open.
+    mdb.run("CREATE TABLE IF NOT EXISTS host_net (t INTEGER, hv TEXT, iface TEXT, rx INTEGER, tx INTEGER)");
+    mdb.run("CREATE INDEX IF NOT EXISTS idx_host_net ON host_net (hv, iface, t)");
     try {
       mdb.run("ALTER TABLE samples ADD COLUMN hv TEXT DEFAULT 'default'");
     } catch {
@@ -85,9 +91,67 @@ export async function recordMetrics(hv: HV = curHV()): Promise<void> {
 
 if (STATS_DB && STATS_INTERVAL_MS > 0) {
   setInterval(() => {
-    for (const hv of HVS) void recordMetrics(hv).catch((e: any) => console.error("[stats] " + hv.name + ": " + (e?.message ?? e)));
+    for (const hv of HVS) {
+      void recordMetrics(hv).catch((e: any) => console.error("[stats] " + hv.name + ": " + (e?.message ?? e)));
+      void recordHostNet(hv).catch((e: any) => console.error("[stats] net " + hv.name + ": " + (e?.message ?? e)));
+    }
   }, STATS_INTERVAL_MS);
   console.error(`[stats] sqlite persistence ${STATS_DB} (every ${STATS_INTERVAL_MS / 1000}s, retention ${STATS_RETENTION_DAYS}d)`);
+}
+
+/** Background capture of per-interface byte counters (one readNet per tick,
+ *  no 600ms double-read: rates are derived at read time). */
+export async function recordHostNet(hv: HV = curHV()): Promise<void> {
+  const db = metricsDb();
+  if (!db) return;
+  try {
+    const ifaces = await readNet(hv);
+    if (!ifaces.length) return;
+    const now = Date.now();
+    for (const n of ifaces) {
+      try {
+        db.run("INSERT INTO host_net (t,hv,iface,rx,tx) VALUES (?,?,?,?,?)", [now, hv.name, n.name, n.rx, n.tx]);
+      } catch {
+        /* single bad row must not kill the tick */
+      }
+    }
+    db.run("DELETE FROM host_net WHERE t < ?", [now - STATS_RETENTION_DAYS * 86400 * 1000]);
+  } catch (e: any) {
+    console.error("[stats] host net failed: " + (e?.message ?? e));
+  }
+}
+
+export interface HostNetSeries { name: string; rx: number[]; tx: number[]; times: number[] }
+
+/** Per-iface throughput history (kbit/s, consecutive-sample rates,
+ *  counter resets skipped). Downsampled to ~400 points per iface. */
+export function hostNetHistory(hvName: string, sinceMs: number): HostNetSeries[] {
+  const db = metricsDb();
+  if (!db) return [];
+  const rows = db.query("SELECT t,iface,rx,tx FROM host_net WHERE hv = ? AND t >= ? ORDER BY iface,t").all(hvName, sinceMs) as Array<{ t: number; iface: string; rx: number; tx: number }>;
+  const byIface = new Map<string, Array<{ t: number; rx: number; tx: number }>>();
+  for (const r of rows) {
+    if (!Number.isFinite(r.t) || !Number.isFinite(r.rx) || !Number.isFinite(r.tx)) continue;
+    const a = byIface.get(r.iface) ?? [];
+    a.push({ t: r.t, rx: r.rx, tx: r.tx });
+    byIface.set(r.iface, a);
+  }
+  const out: HostNetSeries[] = [];
+  for (const [name, pts] of byIface) {
+    const rx: number[] = [], tx: number[] = [], times: number[] = [];
+    for (let i = 1; i < pts.length; i++) {
+      const dt = (pts[i].t - pts[i - 1].t) / 1000;
+      if (!(dt > 0)) continue;
+      const drx = pts[i].rx - pts[i - 1].rx, dtx = pts[i].tx - pts[i - 1].tx;
+      if (drx < 0 || dtx < 0) continue; // counter reset: skip the point
+      rx.push((drx / dt) * 8 / 1000);
+      tx.push((dtx / dt) * 8 / 1000);
+      times.push(pts[i].t);
+    }
+    const stride = Math.max(1, Math.ceil(rx.length / 400));
+    out.push({ name, rx: rx.filter((_, i) => i % stride === 0), tx: tx.filter((_, i) => i % stride === 0), times: times.filter((_, i) => i % stride === 0) });
+  }
+  return out.sort((a, b) => (b.rx[b.rx.length - 1] || 0) + (b.tx[b.tx.length - 1] || 0) - ((a.rx[a.rx.length - 1] || 0) + (a.tx[a.tx.length - 1] || 0)));
 }
 
 // ---------- scheduling (simple HH:MM + days format, no cron) ----------

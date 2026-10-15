@@ -1,5 +1,5 @@
 import { ic, esc, input, osIcon } from "../utils.js";
-import { VM_CACHE, ENV_INFO } from "../store.js";
+import { VM_CACHE, ENV_INFO, DETAIL_MODE, DETAIL_TAB, setDetailMode, setDetailTab } from "../store.js";
 import { api, fetchVMs } from "../api.js";
 import { view, toast, logA, skelRows, expiryBadge } from "../ui.js";
 import { t, fmtB, memU, dowShort } from "../i18n/index.js";
@@ -49,6 +49,69 @@ export function isDetailOpen(name: string): boolean {
 
 function vmByName(n: string) {
   return VM_CACHE.find((v) => v.name === n);
+}
+
+/** VM page: mode bar (widget/minimal) + sub-section menu (minimal). */
+function modeBarHtml(): string {
+  const tabBtn = (id: string, icon: string, label: string): string =>
+    '<button data-dtab="' + id + '">' + ic(icon) + esc(label) + "</button>";
+  return (
+    '<div class="d-toolbar"><div class="seg" id="d-mode">' +
+    '<button data-dmode="widget" title="' +
+    esc(t("d_mode_widget")) +
+    '">' +
+    ic("layout-grid") +
+    "<span>" +
+    t("d_mode_widget") +
+    "</span></button>" +
+    '<button data-dmode="compact" title="' +
+    esc(t("d_mode_compact")) +
+    '">' +
+    ic("list") +
+    "<span>" +
+    t("d_mode_compact") +
+    "</span></button>" +
+    "</div></div>" +
+    '<div class="subnav" id="d-tabs" style="display:none">' +
+    tabBtn("overview", "eye", t("d_tab_overview")) +
+    tabBtn("system", "cpu", t("d_tab_system")) +
+    tabBtn("protect", "shield-check", t("d_tab_protect")) +
+    tabBtn("advanced", "zap", t("d_tab_advanced")) +
+    "</div>"
+  );
+}
+
+function bindDetailModes(): void {
+  document.querySelectorAll("#d-mode button").forEach((b) => {
+    b.addEventListener("click", () => {
+      setDetailMode(b.getAttribute("data-dmode") === "compact" ? "compact" : "widget");
+      applyDetailMode();
+    });
+  });
+  document.querySelectorAll("#d-tabs button").forEach((b) => {
+    b.addEventListener("click", () => {
+      const v = b.getAttribute("data-dtab") || "overview";
+      setDetailTab(v === "system" || v === "protect" || v === "advanced" ? (v as "system" | "protect" | "advanced") : "overview");
+      applyDetailMode();
+    });
+  });
+}
+
+/** Applies the mode without re-render (same cards, simple filtering by section). */
+export function applyDetailMode(): void {
+  const compact = DETAIL_MODE === "compact";
+  document
+    .querySelectorAll("#d-mode button")
+    .forEach((b) => b.classList.toggle("on", (b.getAttribute("data-dmode") || "") === DETAIL_MODE));
+  const tabs = document.getElementById("d-tabs");
+  if (tabs) tabs.style.display = compact ? "" : "none";
+  document
+    .querySelectorAll("#d-tabs button")
+    .forEach((b) => b.classList.toggle("on", (b.getAttribute("data-dtab") || "") === DETAIL_TAB));
+  document.getElementById("d-grid")?.classList.toggle("d-compact-grid", compact);
+  document.querySelectorAll("section[data-dsec]").forEach((s) => {
+    (s as HTMLElement).style.display = !compact || s.getAttribute("data-dsec") === DETAIL_TAB ? "" : "none";
+  });
 }
 
 /** "SSH access via serial proxy" card (SSH user = VM uuid, stable).
@@ -220,7 +283,9 @@ function paintDetail(): void {
     t("d_write") +
     ' <b id="d-wr-v">–</b></span></div></div>' +
     "</div></div></div>" +
-    '<div class="d-grid"><div class="d-col">' +
+    modeBarHtml() +
+    '<div class="d-grid" id="d-grid"><div class="d-col">' +
+    '<section data-dsec="system">' +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("settings") +
     t("manage_title") +
@@ -261,6 +326,7 @@ function paintDetail(): void {
     t("reinstall_force") +
     "</button></div>" +
     "</div></div>" +
+    '</section><section data-dsec="protect">' +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("camera") +
     t("d_snaps") +
@@ -282,6 +348,7 @@ function paintDetail(): void {
     '<div id="snap-list">' +
     skelRows(2, 36) +
     "</div></div></div>" +
+    '</section><section data-dsec="protect">' +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("database") +
     t("bk_title") +
@@ -296,6 +363,7 @@ function paintDetail(): void {
     '<div id="bk-list">' +
     skelRows(2, 36) +
     "</div></div></div>" +
+    '</section><section data-dsec="protect">' +
     '<div class="card needs-admin"><div class="card-h"><h2 class="card-t">' +
     ic("calendar-clock") +
     t("sched_title") +
@@ -326,6 +394,7 @@ function paintDetail(): void {
     "</button></div>"
     + '<div id="sched-days" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap" class="needs-admin"></div>'
     + "</div></div>" +
+    '</section><section data-dsec="advanced">' +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("zap") +
     t("adv_title") +
@@ -346,7 +415,7 @@ function paintDetail(): void {
     "</button></div>"
     + '<div id="d-migstat" style="font-size:12.5px;color:var(--mut)"></div>'
     + "</div></div>" +
-    '</div><div class="d-col">' +
+    '</section></div><div class="d-col"><section data-dsec="overview">' +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("hard-drive") +
     t("d_storage") +
@@ -360,7 +429,11 @@ function paintDetail(): void {
     "</th></tr>" +
     disks +
     "</table></div></div></div>" +
+    "</section>" +
+    '<section data-dsec="overview">' +
     sshCard(v.uuid) +
+    "</section>" +
+    '<section data-dsec="system">' +
     '<div class="card"><div class="card-h"><h2 class="card-t">' +
     ic("cpu") +
     t("d_cfg") +
@@ -387,8 +460,10 @@ function paintDetail(): void {
     t("d_del") +
     "</button></div>" +
     "</div></div>" +
-    "</div></div>";
+    "</section></div></div>";
   paintDetailActions(v.name);
+  bindDetailModes();
+  applyDetailMode();
   document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
   document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
   document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));

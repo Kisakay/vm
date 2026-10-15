@@ -322,13 +322,55 @@ export function paintTable(): void {
   if (!box) return;
   box.className = "";
   box.innerHTML = "";
-  paintPending(box);
+  const pend = filteredPending();
   const vms = filteredVMs();
   const th = (k: string, l: string): string => {
     const a = MACH_SORT.key === k ? (MACH_SORT.dir === 1 ? " ▲" : " ▼") : "";
     return '<th class="sortable" data-sort="' + k + '">' + l + a + "</th>";
   };
-  const rows = vms
+  // Pending setups (delegated) as table rows - never grid cards in table mode.
+  const pendRows = pend
+    .map(
+      (p) =>
+        "<tr>" +
+        "<td></td>" +
+        '<td><span style="display:flex;align-items:center;gap:9px">' +
+        ic("clock") +
+        '<b class="mono">' +
+        esc(p.display) +
+        "</b></span>" +
+        (p.description ? '<div style="font-size:12px;color:var(--faint)">' + esc(p.description) + "</div>" : "") +
+        "</td>" +
+        '<td><span class="badge">' +
+        t("w_delegate_on") +
+        "</span> " +
+        expiryBadge(p.expiresAt) +
+        "</td>" +
+        '<td class="mono">' +
+        p.cpu +
+        '</td><td class="mono">' +
+        Math.round(p.mem / 1024) +
+        " " +
+        memU().g +
+        "</td><td></td>" +
+        '<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm needs-owner" data-setup="' +
+        esc(p.id) +
+        '">' +
+        ic("plus") +
+        t("pend_setup") +
+        "</button> " +
+        '<button class="btn btn-ghost btn-sm needs-owner" data-penddel="' +
+        esc(p.id) +
+        '" title="' +
+        t("del_go") +
+        '">' +
+        ic("trash-2") +
+        "</button></td></tr>"
+    )
+    .join("");
+  const rows =
+    pendRows +
+    vms
     .map((v) => {
       const running = /running/i.test(v.state);
       const os = v.os || { family: "other", label: "?" };
@@ -433,6 +475,25 @@ export function paintTable(): void {
       paintMachines();
     });
   }
+  box.querySelectorAll("[data-setup]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      go("#/setup/" + encodeURIComponent(b.getAttribute("data-setup") || ""));
+    });
+  });
+  box.querySelectorAll("[data-penddel]").forEach((b) => {
+    b.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      try {
+        await api("/api/vms/pending/" + encodeURIComponent(b.getAttribute("data-penddel") || ""), { method: "DELETE" });
+        toast(t("pend_cancelled"));
+        await fetchVMs();
+        paintMachines();
+      } catch (e) {
+        toast(t("msg_err"), e instanceof Error ? e.message : String(e), false);
+      }
+    });
+  });
   bindCards(box);
 }
 

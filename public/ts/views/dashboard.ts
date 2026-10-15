@@ -5,13 +5,26 @@ import { view, skelCards, skelRows, statCard, kv, toast } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
 import { onLiveVms, onLiveHost } from "../live.js";
-import type { HostStats } from "../types.js";
+import type { HostStats, VM } from "../types.js";
 
 export async function vDashboard(): Promise<void> {
   view(
     '<div class="stats" id="d-stats">' +
       skelCards(4) +
       "</div>" +
+      '<div class="card needs-admin" id="d-global-card"><div class="card-h"><div style="display:flex;align-items:center;gap:10px"><h2 class="card-t">' +
+      ic("server") +
+      t("d_global") +
+      ' <span style="color:var(--faint);font-weight:400;font-size:12px">· ' +
+      t("d_global_hint") +
+      '</span></h2><span style="flex:1"></span><button class="btn btn-ghost btn-sm" id="d-global-rf" title="' +
+      t("msg_refresh") +
+      '">' +
+      ic("refresh-cw") +
+      "</button></div></div>" +
+      '<div class="card-c" id="d-global">' +
+      skelRows(3, 24) +
+      "</div></div>" +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("gauge") +
       t("hv_title") +
@@ -78,6 +91,12 @@ export async function vDashboard(): Promise<void> {
     }
     startLiveSubs();
     if (ROLE !== "user") void paintHost();
+    if (ROLE === "admin") {
+      document.getElementById("d-global-rf")?.addEventListener("click", () => {
+        void paintGlobalResources();
+      });
+      void paintGlobalResources();
+    }
   } catch (e) {
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
   }
@@ -213,6 +232,84 @@ export function paintHostData(j: HostStats): void {
         "</p>";
     }
     box.innerHTML = html;
+}
+
+/** Global theoretical resources: forEach node (VM allocations vs physical
+ *  capacity). Admin only (/api/host/stats is 403 for other roles). */
+export async function paintGlobalResources(): Promise<void> {
+  const box = document.getElementById("d-global");
+  if (!box || ROLE !== "admin") return;
+  const names = HVS.map((h) => h.name);
+  if (!names.length) {
+    box.innerHTML = '<p class="card-d">—</p>';
+    return;
+  }
+  box.innerHTML = skelRows(3, 24);
+  const rows = await Promise.all(
+    names.map(async (n) => {
+      try {
+        const [vj, hj] = await Promise.all([
+          api("/api/vms", { hv: n }) as Promise<{ vms: VM[] }>,
+          api("/api/host/stats", { hv: n }) as Promise<HostStats>,
+        ]);
+        return { name: n, vms: vj.vms || [], host: hj as HostStats | null, error: "" };
+      } catch (e) {
+        return { name: n, vms: [] as VM[], host: null as HostStats | null, error: e instanceof Error ? e.message : String(e) };
+      }
+    })
+  );
+  if (!document.getElementById("d-global")) return;
+  let cpuA = 0, cpuT = 0, memA = 0, memT = 0, poolA = 0, poolT = 0;
+  const per: string[] = [];
+  for (const r of rows) {
+    const aCpu = r.vms.reduce((s, v) => s + (v.cpu || 0), 0);
+    const aMem = r.vms.reduce((s, v) => s + (v.maxMemKiB || 0), 0);
+    cpuA += aCpu;
+    memA += aMem;
+    const cores = Number((r.host?.info && (r.host.info.CPU || r.host.info["CPU(s)"])) || 0) || 0;
+    const totKiB = r.host?.mem.total || 0;
+    cpuT += cores;
+    memT += totKiB;
+    const pc = r.host?.pool?.capacity || 0;
+    const pu = r.host?.pool?.allocation || 0;
+    poolA += pu;
+    poolT += pc;
+    per.push(
+      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut)"><span class="mono" style="overflow:hidden;text-overflow:ellipsis">' +
+        esc(r.name) +
+        "</span><span style=" +
+        (r.error ? 'color:var(--danger-txt)' : "") +
+        '>' +
+        (r.error
+          ? esc(t("d_node_unreach")) + " : " + esc(r.error)
+          : "<b>" +
+            aCpu +
+            "</b>/" +
+            (cores || "?") +
+            " CPU · <b>" +
+            (aMem / 1024 / 1024).toFixed(1) +
+            "</b>/" +
+            (totKiB ? (totKiB / 1024 / 1024).toFixed(1) : "?") +
+            " " +
+            memU().g +
+            " · <b>" +
+            (pu / 1073741824).toFixed(1) +
+            "</b>/" +
+            (pc ? (pc / 1073741824).toFixed(1) : "?") +
+            " " +
+            memU().g) +
+        "</span></div>"
+    );
+  }
+  const g = memU().g;
+  box.innerHTML =
+    '<div style="display:grid;gap:14px">' +
+    bar(t("st_cpu"), cpuA + " / " + cpuT + " vCPU", cpuT ? (cpuA / cpuT) * 100 : 0) +
+    bar(t("st_ram"), (memA / 1024 / 1024).toFixed(1) + " / " + (memT / 1024 / 1024).toFixed(1) + " " + g, memT ? (memA / memT) * 100 : 0) +
+    (poolT ? bar(t("hv_pool"), (poolA / 1073741824).toFixed(1) + " / " + (poolT / 1073741824).toFixed(1) + " " + g, (poolA / poolT) * 100) : "") +
+    '<div style="display:grid;gap:3px;margin-top:2px">' +
+    per.join("") +
+    "</div></div>";
 }
 
 export function toastRefreshed(n: number): void {

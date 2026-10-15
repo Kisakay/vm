@@ -106,7 +106,7 @@ const OPS: Op[] = [
   // ---- ISOs + cloud images (admin) ----
   { m: "get", path: "/api/isos", tag: "ISOs", summary: "List ISOs on hypervisor", roles: ["admin"], hv: true },
   { m: "post", path: "/api/isos/upload", tag: "ISOs", summary: "Streamed upload (octet-stream + X-Filename)", roles: ["admin"], hv: true },
-  { m: "post", path: "/api/isos/fetch", tag: "ISOs", summary: "Fetch official mirror URL (allowlist)", roles: ["admin"], hv: true, body: "{url, filename?}" },
+  { m: "post", path: "/api/isos/fetch", tag: "ISOs", summary: "Download .iso/.torrent/magnet URL (SSRF-guarded, aria2c for torrents)", roles: ["admin"], hv: true, body: "{url, filename?}" },
   { m: "get", path: "/api/isos/downloads", tag: "ISOs", summary: "In-progress downloads", roles: ["admin"], hv: true },
   { m: "get", path: "/api/cloud-images", tag: "ISOs", summary: "Cloud base-image inventory", roles: ["admin"], hv: true },
   { m: "post", path: "/api/cloud-images/fetch", tag: "ISOs", summary: "Fetch cloud base image (checksum-verified)", roles: ["admin"], hv: true, body: "{distro, pool?}" },
@@ -126,6 +126,7 @@ const OPS: Op[] = [
   { m: "post", path: "/api/hypervisors/reload", tag: "Hypervisors", summary: "Reload nodes from DB", roles: ["admin"] },
   // ---- Host / jobs / misc ----
   { m: "get", path: "/api/host/stats", tag: "Host", summary: "CPU/RAM/pool/network/uptime", roles: ["admin"], hv: true },
+  { m: "get", path: "/api/host/net-history", tag: "Host", summary: "Background interface throughput (?range=live|1h|24h|7d)", roles: ["admin"], hv: true },
   { m: "get", path: "/api/jobs/{id}", tag: "Jobs", summary: "Backup/migration job status", roles: ["admin", "reader", "user"] },
   { m: "get", path: "/api/audit", tag: "Misc", summary: "Server audit log (?limit=)", roles: ["admin"] },
   { m: "get", path: "/api/tests/status", tag: "Misc", summary: "Test-suite health report", roles: ["admin"] },

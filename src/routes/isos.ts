@@ -4,14 +4,70 @@ import { bad } from "../respond.js";
 import { curHV } from "../hv.js";
 import { FETCH_ALLOW, ISO_DIR, LOCAL_ISO_DIRS, REMOTE_ISO_DIRS } from "../config.js";
 import { remoteWritableIsoDir, run, sq, sshBase, sshRun, virshCmd } from "../exec.js";
-import { CLOUD_IMAGES, detectIsoDistro, parseLsL, sanitizeIsoName } from "../../lib.js";
-import { fetches, runFetch } from "../jobs.js";
+import { CLOUD_IMAGES, detectIsoDistro, isSeedIso, parseLsL, sanitizeIsoName } from "../../lib.js";
+import { fetches, runFetch, runTorrentFetch } from "../jobs.js";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { audit, notify } from "../audit.js";
 import { poolDirPath, refreshPool, resolvePool } from "../storage.js";
 import { verifyCloudImage } from "../cloud.js";
 import { dirname } from "node:path";
+
+/** First hextet that is not empty (handles "::" compression). */
+function firstHextet(ip: string): string {
+  const g = ip.toLowerCase().split(":").find((x) => x.length > 0) ?? "";
+  return g.padStart(4, "0").slice(0, 4);
+}
+
+/** True only for globally routable addresses (SSRF guard for admin-pasted URLs). */
+function ipIsGlobal(ip: string): boolean {
+  const v4mapped = ip.includes(".") ? ip.split(":").pop() ?? "" : "";
+  if (v4mapped && isIP(v4mapped) === 4) return ipIsGlobal(v4mapped);
+  if (isIP(ip) === 4) {
+    const p = ip.split(".").map(Number);
+    if (p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    if (p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] >= 224) return false;
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return false;
+    if (p[0] === 192 && p[1] === 168) return false;
+    if (p[0] === 169 && p[1] === 254) return false;
+    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return false; // CGNAT
+    if (p[0] === 192 && (p[1] === 0 || p[1] === 2)) return false; // docs/test
+    return true;
+  }
+  if (isIP(ip) === 6) {
+    const h = firstHextet(ip);
+    if (h === "0000") return false; // :: (unspecified)
+    if (ip.toLowerCase() === "::1") return false;
+    if (h[0] === "f" && (h[1] === "c" || h[1] === "d")) return false; // fc00::/7 unique-local
+    if (h.startsWith("fe80") || h.startsWith("fe90") || h.startsWith("fea0") || h.startsWith("feb0")) return false; // fe80::/10
+    if (h[0] === "f" && h[1] === "f") return false; // ff00::/8 multicast
+    if (h === "2001" && ip.toLowerCase().startsWith("2001:db8")) return false; // documentation
+    return true;
+  }
+  return false;
+}
+
+/** First globally routable IP of a hostname (null = unresolvable or internal).
+ *  Used to pin curl (--resolve) and close the DNS-rebinding gap. */
+async function pickGlobalIp(host: string): Promise<string | null> {
+  try {
+    const all = await lookup(host, { all: true });
+    return all.find((a) => ipIsGlobal(a.address))?.address ?? all.find((a) => a.family === 4 && ipIsGlobal(a.address))?.address ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Display name of a magnet link (dn param, never trusted for the filesystem). */
+function magnetDisplay(source: string): string {
+  try {
+    const dn = new URL(source).searchParams.get("dn")?.trim() ?? "";
+    if (dn) return dn.slice(0, 80);
+  } catch {}
+  return "magnet-download";
+}
 
 export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
   const { req, url, p, role, hv, T } = ctx;
@@ -24,6 +80,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
               const r = await sshRun(["ls", "-l", "--block-size=1", d]);
               if (r.code === 0 && r.out) {
                 for (const f of parseLsL(r.out, d)) {
+                  if (isSeedIso(f.path)) continue; // cloud-init internal, not a library ISO
                   const base = f.path.split("/").pop() ?? f.path;
                   out.push({ ...f, distro: detectIsoDistro(base) });
                 }
@@ -36,6 +93,7 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
             const r = await run(["ls", "-l", "--block-size=1", d]);
             if (r.code === 0 && r.out) {
               for (const f of parseLsL(r.out, d)) {
+                if (isSeedIso(f.path)) continue; // cloud-init internal, not a library ISO
                 const base = f.path.split("/").pop() ?? f.path;
                 out.push({ ...f, distro: detectIsoDistro(base) });
               }
@@ -61,21 +119,35 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
           if (role !== "admin") return bad("admin required", 403);
           const b = (await req.json().catch(() => ({}))) as any;
           const targetUrl = String(b.url ?? "").trim();
-          let fname: string;
-          try {
-            fname = sanitizeIsoName(String(b.filename ?? targetUrl.split("?")[0].split("/").pop() ?? ""));
-          } catch (e: any) {
-            return bad(e.message, 400);
+          if (!targetUrl || targetUrl.length > 2048) return bad("invalid URL", 400);
+          const isMagnet = /^magnet:\?/i.test(targetUrl);
+          let parsed: URL | null = null;
+          let torrent = isMagnet;
+          if (!isMagnet) {
+            try {
+              parsed = new URL(targetUrl);
+            } catch {
+              return bad("invalid URL", 400);
+            }
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return bad("http(s) or magnet: only", 400);
+            if (/\.torrent([?#]|$)/i.test(parsed.pathname)) torrent = true;
           }
-          let host = "";
-          try {
-            const u = new URL(targetUrl);
-            if (u.protocol !== "https:") return bad("https only", 400);
-            host = u.hostname.toLowerCase();
-          } catch {
-            return bad("invalid URL", 400);
+          // Optional explicit filename (required when the torrent name is unusable).
+          let fnameOpt = "";
+          const rawFname = String(b.filename ?? "").trim();
+          if (rawFname && !isMagnet) {
+            try {
+              fnameOpt = sanitizeIsoName(rawFname);
+            } catch (e: any) {
+              return bad(e.message, 400);
+            }
+          } else if (rawFname) {
+            try {
+              fnameOpt = sanitizeIsoName(/\.iso$/i.test(rawFname) ? rawFname : rawFname + ".iso");
+            } catch (e: any) {
+              return bad(e.message, 400);
+            }
           }
-          if (!FETCH_ALLOW.includes(host)) return bad("mirror not allowed (see FETCH_ALLOW_HOSTS)", 403);
           let targetDir: string;
           if (curHV().remote) {
             const wd = await remoteWritableIsoDir();
@@ -85,13 +157,41 @@ export async function handleIsoRoutes(ctx: RouteCtx): Promise<Response | null> {
             targetDir = ISO_DIR;
           }
           if (!targetDir) return bad("no ISO directory configured", 500);
+          if (torrent) {
+            const disp = fnameOpt || (isMagnet ? magnetDisplay(targetUrl) : parsed!.pathname.split("/").pop() || "torrent-download");
+            const id = randomBytes(8).toString("hex");
+            fetches.set(id, { id, name: disp, url: targetUrl, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
+            audit("iso-torrent", T + disp, targetUrl, req);
+            void runTorrentFetch(id, targetUrl, targetDir, fnameOpt || undefined);
+            return Response.json({ ok: true, job: id, message: `torrent download '${disp}' started (aria2c, no seeding)` });
+          }
+          let fname: string;
+          if (fnameOpt) {
+            fname = fnameOpt;
+          } else {
+            try {
+              fname = sanitizeIsoName(String(parsed!.pathname.split("/").pop() ?? ""));
+            } catch (e: any) {
+              return bad(e.message, 400);
+            }
+          }
+          const host = parsed!.hostname.toLowerCase();
+          // SSRF guard: allowlist bypasses the check, anything else must
+          // resolve to a public IP (pinned via --resolve against rebinding).
+          let resolveArgs: string[] = [];
+          if (!FETCH_ALLOW.includes(host)) {
+            const pin = await pickGlobalIp(parsed!.hostname);
+            if (!pin) return bad("URL host does not resolve to a public IP (SSRF guard - allowlist: FETCH_ALLOW_HOSTS)", 403);
+            const port = parsed!.port || (parsed!.protocol === "https:" ? "443" : "80");
+            resolveArgs = ["--resolve", `${parsed!.hostname}:${port}:${pin}`];
+          }
           const finalP = targetDir + "/" + fname;
           const ex = curHV().remote ? await sshRun(["test", "-e", finalP]) : { code: existsSync(finalP) ? 0 : 1, out: "", err: "" };
           if (ex.code === 0) return bad("this ISO already exists", 409);
           const id = randomBytes(8).toString("hex");
           fetches.set(id, { id, name: fname, url: targetUrl, received: 0, total: 0, started: Date.now(), done: false, ok: false, error: "" });
           audit("iso-fetch", T + fname, targetUrl, req);
-          void runFetch(id, targetUrl, finalP);
+          void runFetch(id, targetUrl, finalP, curHV(), resolveArgs);
           return Response.json({ ok: true, job: id, message: `downloading '${fname}' started` });
         }
 
