@@ -221,7 +221,7 @@ async function inspectFileDisks(name: string): Promise<{ disks?: FileDisk[]; err
               "--serial", "pty",
               "--channel", "unix,target.type=virtio,name=org.qemu.guest_agent.0",
               "--console", "pty,target.type=serial",
-              "--network", "network=default",
+              "--network", "network=default,model=virtio",
               "--boot", "uefi",
               "--noautoconsole",
             ];
@@ -300,7 +300,7 @@ async function inspectFileDisks(name: string): Promise<{ disks?: FileDisk[]; err
                 "--serial", "pty",
                 "--channel", "unix,target.type=virtio,name=org.qemu.guest_agent.0",
                 "--console", "pty,target.type=serial",
-                "--network", "network=default",
+                "--network", "network=default,model=virtio",
                 "--boot", "uefi",
                 "--noautoconsole",
               ]);
@@ -318,7 +318,7 @@ async function inspectFileDisks(name: string): Promise<{ disks?: FileDisk[]; err
               "--serial", "pty",
               "--channel", "unix,target.type=virtio,name=org.qemu.guest_agent.0",
               "--console", "pty,target.type=serial",
-              "--network", "network=default",
+              "--network", "network=default,model=virtio",
               "--boot", "uefi",
               "--noautoconsole",
             ]);
