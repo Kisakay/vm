@@ -576,8 +576,10 @@ function paintWizard(): void {
         return;
       }
       try {
-        const j = (await api("/api/users/" + encodeURIComponent(acc) + "/ssh-keys")) as { keys: Array<{ key?: string }> };
-        const keys = (j.keys || []).map((k) => String(k.key ?? "")).filter(Boolean);
+        const j = (await api("/api/users/" + encodeURIComponent(acc) + "/ssh-keys")) as { keys: Array<{ key?: string; key_type?: string; key_b64?: string }> };
+        const keys = (j.keys || [])
+          .map((k) => String(k.key ?? (k.key_type && k.key_b64 ? k.key_type + " " + k.key_b64 : "")))
+          .filter(Boolean);
         const ta = document.getElementById("w-sshkeys") as HTMLTextAreaElement | null;
         if (WZ) WZ.sshKeys = keys.join("\n");
         if (ta) ta.value = WZ?.sshKeys ?? "";

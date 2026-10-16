@@ -16,7 +16,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
         if (p === "/api/auth/ssh-keys" && req.method === "GET") {
           if (!me?.userId) return bad("user session required", 403);
           if (!udb()) return bad("accounts disabled", 503);
-          return Response.json({ ok: true, keys: listUserKeys(me.userId) });
+          return Response.json({ ok: true, keys: withKeyField(listUserKeys(me.userId)) });
         }
         if (p === "/api/auth/ssh-keys" && req.method === "POST") {
           if (!me?.userId) return bad("user session required", 403);
@@ -58,7 +58,7 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
             if (!udb()) return bad("accounts disabled", 503);
             const u = getUserById(am[1]);
             if (!u) return bad("account not found", 404);
-            if (req.method === "GET") return Response.json({ ok: true, keys: listUserKeys(u.id) });
+            if (req.method === "GET") return Response.json({ ok: true, keys: withKeyField(listUserKeys(u.id)) });
             if (req.method === "POST") {
               const b = (await req.json().catch(() => ({}))) as any;
               let parsed;
@@ -234,4 +234,10 @@ export async function handleSelfRoutes(ctx: RouteCtx): Promise<Response | null> 
         }
 
   return null;
+}
+
+/** Full `key` ("<type> <b64>") added for the wizards (textarea needs the
+ *  complete public key, not just the fingerprint). */
+function withKeyField<T extends { key_type: string; key_b64: string }>(rows: T[]): Array<T & { key: string }> {
+  return rows.map((r) => ({ ...r, key: r.key_type + " " + r.key_b64 }));
 }
