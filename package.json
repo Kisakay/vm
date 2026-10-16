@@ -12,10 +12,7 @@
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",
-    "ssh2": "1.17.0"
-  },
-  "patchedDependencies": {
-    "ssh2@1.17.0": "patches/ssh2-mlkem.patch"
+    "ssh2": "file:./vendor/ssh2"
   },
   "devDependencies": {
     "@types/ssh2": "^1.15.6",
