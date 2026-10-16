@@ -168,7 +168,8 @@ async function runSerialBridge(
   try {
     stream.write(
       `VM-serial-proxy ${vm} - serial console, not a real SSH shell\r\n` +
-      `(--force: you take over the console, the other session is disconnected. Ctrl+] to detach.)\r\n`
+      `(--force: you take over the console, the other session is disconnected.\r\n` +
+      ` exit = log out of the guest (console stays). Ctrl+] then Enter = detach (guest stays logged in).)\r\n`
     );
     if (opts.banner) stream.write(opts.banner + "\r\n");
   } catch {}
