@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { hostname, tmpdir } from "node:os";
-import { smtpConfigFromEnv, sendMail } from "../smtp.ts";
+import { smtpConfigFromEnv, sendMail } from "../src/smtp.js";
 
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 const PROD = (process.env.PROD ?? "http://127.0.0.1:13501").replace(/\/+$/, "");
@@ -99,7 +99,7 @@ async function typecheckSuite(envBase: Record<string, string | undefined>): Prom
 }
 async function main(): Promise<number> {
   const envBase = { VM_SRC };
-  results.push(await runSuite("unit", [BUN_BIN, "run", "test.ts"], envBase, VM_SRC));
+  results.push(await runSuite("unit", [BUN_BIN, "run", "tests/lib.test.ts"], envBase, VM_SRC));
   results.push(await typecheckSuite(envBase));
   results.push(await runSuite("i18n", [BUN_BIN, "tests/check-i18n2.ts"], envBase, VM_SRC));
   results.push(await runSuite("front", [BUN_BIN, "tests/check-front.ts"], { ...envBase, PORT: prodPort() }, VM_SRC));

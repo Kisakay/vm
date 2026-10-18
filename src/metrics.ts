@@ -3,7 +3,7 @@ import { STATS_DB, STATS_INTERVAL_MS, STATS_RETENTION_DAYS } from "./config.js";
 import { HVS, curHV } from "./hv.js";
 import type { HV } from "./types.js";
 import { run, virshCmd } from "./exec.js";
-import { parseDomstats } from "../lib.js";
+import { parseDomstats } from "./lib.js";
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";

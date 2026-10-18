@@ -31,8 +31,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 // User account + panel SSH key.
 let userId = "";
 {
-  const { openUsersDb, createUser, setUserPassword, addUserKey } = await import(VM + "/users.ts");
-  const { parseSshPubkey } = await import(VM + "/lib.ts");
+  const { openUsersDb, createUser, setUserPassword, addUserKey } = await import(VM + "/src/users.ts");
+  const { parseSshPubkey } = await import(VM + "/src/lib.ts");
   openUsersDb(USERS_DB);
   const u = createUser("uuid-tester@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
@@ -41,7 +41,7 @@ let userId = "";
   addUserKey(u.id, "e2e", parsed.type, parsed.b64, parsed.fingerprint);
 }
 
-const srv = spawn("bun", ["run", VM + "/server.ts"], {
+const srv = spawn("bun", ["run", VM + "/src/server.ts"], {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-uuid:" + process.env.PATH,

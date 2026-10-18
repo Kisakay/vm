@@ -1,6 +1,6 @@
 // app.ts - API gateway, dispatcher, HTTP/WS server, boot.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { totpVerify } from "../lib.js";
+import { totpVerify } from "./lib.js";
 import { PORT, HOST, REMOTE, NOVNC_DIR, TOTP_FILE, LIBVIRT_KNOWN_HOSTS_VERIFY, SERIAL_SSH_PORT, SERIAL_SSH_HOST, SERIAL_SSH_HOST_KEY_FILE, SERIAL_SSH_PUBLIC, NAME_RE } from "./config.js";
 import { HVS, defaultHv, hvFromParam, hvStore, parseHVs } from "./hv.js";
 import { reloadHVs, importNixHVs, writeHvSshConfig } from "./hv-mgmt.js";
@@ -11,7 +11,7 @@ import { bearerOf } from "./apikey.js";
 import { totpSecret, TOTP_ON, extraKeys } from "./apikey.js";
 import { roleOf, sessionOf, sessGetRaw, hydrateSessions, isAuthorized } from "./sessions.js";
 import { udb } from "./store.js";
-import { getUserById, findUserBySshKey, vmOwner, backfillVmNames } from "../users.js";
+import { getUserById, findUserBySshKey, vmOwner, backfillVmNames } from "./users.js";
 import { avatarFileOf, AVATAR_DIR } from "./avatars.js";
 import { bad } from "./respond.js";
 import { onboardingRoute, onboardingNeeded } from "./onboarding.js";
@@ -387,7 +387,7 @@ export async function boot(): Promise<void> {
       if (!SERIAL_SSH_HOST_KEY_FILE || !existsSync(SERIAL_SSH_HOST_KEY_FILE)) {
         console.error(`[ssh-serial] SERIAL_SSH_PORT=${SERIAL_SSH_PORT} but host key missing (${SERIAL_SSH_HOST_KEY_FILE || "not configured"}) - SSH proxy disabled`);
       } else {
-        const { startSshSerialProxy } = await import("../ssh-serial.js");
+        const { startSshSerialProxy } = await import("./ssh-serial.js");
         startSshSerialProxy({
           host: SERIAL_SSH_HOST,
           port: SERIAL_SSH_PORT,

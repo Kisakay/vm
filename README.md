@@ -39,7 +39,7 @@ Bun backend wrapping `virsh` (local or `qemu+ssh://`), dependency-free frontend,
 
 ```bash
 bun run genkey      # writes ./data/api.key, prints the vm_... key
-bun run server.ts   # http://127.0.0.1:13501
+bun run src/server.ts   # http://127.0.0.1:13501
 ```
 
 Paste the key in the panel. That is it for a local hypervisor.

@@ -14,7 +14,7 @@ execSync(`rm -rf ${T}; mkdir -p ${T} ${SSH_DIR} ${STATE}`);
 execSync(`ssh-keygen -t ed25519 -N "" -f ${T}/fakehost -C fake >/dev/null 2>&1`);
 const pub = (await (await import("node:fs")).readFileSync(`${T}/fakehost.pub`, "utf8")).trim().split(/\s+/);
 writeFileSync(`${T}/publine`, `fakehv ${pub[0]} ${pub[1]}\n`);
-const srv = spawn("bun", ["run", VM_SRC + "/server.ts"], {
+const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
   env: {
     ...process.env, PATH: VM_SRC + "/tests/fakebin-hv:" + process.env.PATH,
     PORT: String(HTTP_PORT), HOST: "127.0.0.1", VM_API_KEY: "d".repeat(40),
@@ -58,7 +58,7 @@ ok((await J("POST", "/api/onboarding/admin", { first_name: "X", last_name: "Y", 
 const dead = await J("POST", "/api/onboarding/hypervisor", { setupToken: ST, name: "default", uri: "qemu+ssh://root@dead.invalid/system", ssh: "root@dead.invalid", pool: "default" }, "");
 ok(dead.ok !== true, "onboarding dead hv rejected (no write)");
 {
-  const { openUsersDb: openDb2, getHypervisor: getHv2 } = await import(VM_SRC + "/users.ts");
+  const { openUsersDb: openDb2, getHypervisor: getHv2 } = await import(VM_SRC + "/src/users.ts");
   openDb2(USERS_DB);
   ok(getHv2("legacy")?.uri === "", "legacy intact after rejection (still local)");
 }

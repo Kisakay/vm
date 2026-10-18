@@ -2,8 +2,8 @@
 import { bad } from "./respond.js";
 import { noteFail, clientIp, clientOf } from "./ratelimit.js";
 import { udb } from "./store.js";
-import { getUserByEmail, getUserById, setUserPassword, deleteUserTokens, createToken, consumeToken } from "../users.js";
-import { isValidEmail, totpVerify, passwordPolicy } from "../lib.js";
+import { getUserByEmail, getUserById, setUserPassword, deleteUserTokens, createToken, consumeToken } from "./users.js";
+import { isValidEmail, totpVerify, passwordPolicy } from "./lib.js";
 import { sessSetRaw, SESSION_TTL_MS } from "./sessions.js";
 import { audit } from "./audit.js";
 import { sendReset } from "./mailer.js";

@@ -3,7 +3,7 @@ import type { HV } from "./types.js";
 import { parseHVs, setHVs, HVS } from "./hv.js";
 import { udb } from "./store.js";
 import { run, sshDir, hvKeyFile } from "./exec.js";
-import { listHypervisors, getHypervisor, getHypervisorByName, getMeta, setMeta, updateHypervisor, setHypervisorActive, newId } from "../users.js";
+import { listHypervisors, getHypervisor, getHypervisorByName, getMeta, setMeta, updateHypervisor, setHypervisorActive, newId } from "./users.js";
 import { SSH_KNOWN_HOSTS_FILE, SSH_STRICT } from "./config.js";
 import { mkdirSync, writeFileSync, readdirSync, unlinkSync } from "node:fs";
 

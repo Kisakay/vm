@@ -1,7 +1,7 @@
-// Fixtures → assertions on lib.ts. Run: bun run test.ts (exit != 0 on failure)
-import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, isSeedIso, parsePoolInfo, parseQemuImgInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "./lib";
-import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "./smtp";
-import { openAPIDocument } from "./src/openapi";
+// Fixtures → assertions on src/lib.ts. Run: bun run tests/lib.test.ts (exit != 0 on failure)
+import { parseDomstats, parseDommemstat, detectOS, parseGraphics, parseDomblklist, parseLsL, parseSnapshotList, sanitizeIsoName, isSeedIso, parsePoolInfo, parseQemuImgInfo, parsePoolList, parseProcNetDev, parseNetList, extractXmlName, scheduleDue, totpVerify, newTotpSecret, detectIsoDistro, isValidEmail, passwordPolicy, totpAccountUrl, stripGraphicsPasswd, parseSshPubkey, validateProfileName, avatarKindFromBytes, CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, yamlScalar, buildCloudUserData, buildCloudMetaData, buildCloudNetworkConfig, parseHvPoolPath, parseSumsLine, parseClient, todayStr, parseExpiryDate, isExpired, checkVmDescription } from "../src/lib";
+import { inviteMail, resetMail, emailChangeMail, pendingMail, assignedMail } from "../src/smtp";
+import { openAPIDocument } from "../src/openapi";
 
 let fails = 0;
 function eq(got: unknown, want: unknown, label: string) {

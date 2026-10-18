@@ -56,15 +56,15 @@ Accounts (admin): `PUT /api/users/:id/vms {vms:[{vm, quota?}]}` (desired state),
 ## CLI
 
 ```bash
-./vm list
-./vm win10 start | ./vm win10 shutdown | ./vm win10 reboot
-./vm win10 set cpu 2
-./vm win10 set mem 4G
-./vm create win10 /var/lib/libvirt/isos/win10.iso 140G 4G 2
-./vm delete win10
-./vm login <key>                          # for `vm api …`
-./vm api GET /vms
-./vm api POST /vms/win10/action '{"action":"start"}'
+./bin/vm list
+./bin/vm win10 start | ./bin/vm win10 shutdown | ./bin/vm win10 reboot
+./bin/vm win10 set cpu 2
+./bin/vm win10 set mem 4G
+./bin/vm create win10 /var/lib/libvirt/isos/win10.iso 140G 4G 2
+./bin/vm delete win10
+./bin/vm login <key>                          # for `vm api …`
+./bin/vm api GET /vms
+./bin/vm api POST /vms/win10/action '{"action":"start"}'
 ```
 
 In remote mode, use the frontend or `vm api …` (direct virsh only sees the local daemon).

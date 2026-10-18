@@ -4,7 +4,7 @@
 //   --force: overwrite the existing file
 import { existsSync, writeFileSync, chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { newTotpSecret } from "../lib.ts";
+import { newTotpSecret } from "../src/lib.js";
 
 const args = new Set(process.argv.slice(2));
 const file = process.env.TOTP_FILE ?? "./data/totp.key";

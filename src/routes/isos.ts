@@ -4,7 +4,7 @@ import { bad } from "../respond.js";
 import { curHV } from "../hv.js";
 import { FETCH_ALLOW, ISO_DIR, LOCAL_ISO_DIRS, REMOTE_ISO_DIRS } from "../config.js";
 import { remoteWritableIsoDir, run, sq, sshBase, sshRun, virshCmd } from "../exec.js";
-import { CLOUD_IMAGES, detectIsoDistro, isSeedIso, parseLsL, sanitizeIsoName } from "../../lib.js";
+import { CLOUD_IMAGES, detectIsoDistro, isSeedIso, parseLsL, sanitizeIsoName } from "../lib.js";
 import { fetches, runFetch, runTorrentFetch } from "../jobs.js";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";

@@ -1,5 +1,5 @@
 // types - Shared backend types.
-import type { ClientInfo, ScheduleEntry } from "../lib.js";
+import type { ClientInfo, ScheduleEntry } from "./lib.js";
 
 export type Role = "admin" | "reader" | "user";
 

@@ -6,7 +6,7 @@ Requirements: **Bun** plus a prepared host (see [host-setup](host-setup.md)).
 
 ```bash
 bun run genkey        # writes ./data/api.key (chmod 600), prints the vm_... key
-bun run server.ts     # listens on http://127.0.0.1:13501
+bun run src/server.ts     # listens on http://127.0.0.1:13501
 ```
 
 Open `http://127.0.0.1:13501` and paste the key (kept in `sessionStorage`, never in the URL). `/health` exposes `{mode, host}`.
@@ -19,7 +19,7 @@ export LIBVIRT_URI="qemu+ssh://root@192.168.50.10/system"
 export REMOTE_SSH="root@192.168.50.10"
 export SSH_KEY_FILE="$HOME/.ssh/id_hv"
 export SSH_KNOWN_HOSTS_FILE="$HOME/.ssh/known_hosts_hv"
-bun run server.ts
+bun run src/server.ts
 ```
 
 Multi-hypervisor (single panel, several daemons, `?hv=<name>` per request):

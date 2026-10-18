@@ -140,7 +140,7 @@ in
 
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "vm" ''
-        exec ${pkgs.bash}/bin/bash ${cfg.package}/vm "$@"
+        exec ${pkgs.bash}/bin/bash ${cfg.package}/bin/vm "$@"
       '')
     ] ++ lib.optionals cfg.manageLibvirtd [ pkgs.libvirt pkgs.virt-manager pkgs.qemu_kvm ];
 
@@ -162,7 +162,7 @@ in
           install -m 0600 -o ${cfg.user} -g ${cfg.user} "${cfg.apiKeyFile}" "$DIR/api.key"
         ''}
         if [ ! -s "$DIR/api.key" ]; then
-          ${pkgs.bun}/bin/bun "${cfg.package}/genkey.ts" --out "$DIR/api.key" >/dev/null || {
+          ${pkgs.bun}/bin/bun "${cfg.package}/scripts/genkey.ts" --out "$DIR/api.key" >/dev/null || {
             KEY="vm_$(${pkgs.openssl}/bin/openssl rand -hex 32)"
             printf '%s' "$KEY" > "$DIR/api.key"
           }
@@ -247,7 +247,7 @@ in
         User = cfg.user;
         Group = cfg.user;
         WorkingDirectory = cfg.package;
-        ExecStart = "${pkgs.bun}/bin/bun ${cfg.package}/server.ts";
+        ExecStart = "${pkgs.bun}/bin/bun ${cfg.package}/src/server.ts";
         Restart = "on-failure";
         RestartSec = "3s";
         # File-based secrets (never in the store / Nix env):

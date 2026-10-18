@@ -2,8 +2,8 @@
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb } from "../store.js";
-import { addUserKey, deleteUserKey, getUserById, listUserKeys, setUserAvatar, setUserProfile, updateSessionLabelByHash } from "../../users.js";
-import { ClientInfo, avatarKindFromBytes, parseSshPubkey, validateProfileName } from "../../lib.js";
+import { addUserKey, deleteUserKey, getUserById, listUserKeys, setUserAvatar, setUserProfile, updateSessionLabelByHash } from "../users.js";
+import { ClientInfo, avatarKindFromBytes, parseSshPubkey, validateProfileName } from "../lib.js";
 import { audit } from "../audit.js";
 import { AVATAR_DIR, AVATAR_MAX, avatarFileOf, avatarPath } from "../avatars.js";
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";

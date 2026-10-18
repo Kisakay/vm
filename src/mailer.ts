@@ -1,6 +1,6 @@
 // mailer.ts - Best-effort sending (invitation, reset, assignment).
 import { APP_URL } from "./config.js";
-import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, assignedMail } from "../smtp.js";
+import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, assignedMail } from "./smtp.js";
 
 export async function sendInvite(email: string, raw: string): Promise<void> {
   const cfg = smtpConfigFromEnv();

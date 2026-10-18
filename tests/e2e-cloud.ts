@@ -21,7 +21,7 @@ const ok = (c: boolean, label: string) => {
   if (!c) fails++;
 };
 
-const srv = spawn("bun", ["run", VM_SRC + "/server.ts"], {
+const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-cloud:" + process.env.PATH,
@@ -47,7 +47,7 @@ await new Promise<void>((resolve, reject) => {
 ok(true, "server started (local + fakebin-cloud)");
 
 // Accounts for the pending setup (separate connection, as in prod).
-const { openUsersDb: openUdb, createUser: mkUser, setUserPassword: setPw } = await import(VM_SRC + "/users.ts");
+const { openUsersDb: openUdb, createUser: mkUser, setUserPassword: setPw } = await import(VM_SRC + "/src/users.ts");
 openUdb(USERS_DB);
 const U1 = mkUser("owner@ex.com");
 await setPw(U1.id, await Bun.password.hash("GoodPassword123"));
@@ -228,7 +228,7 @@ ok((li1c.pending?.length ?? 0) === 0, "pending consumed");
 ok(li1c.vms?.some((v: any) => v.name === "web-pend" && v.description === "test srv" && v.expiresAt === "2099-01-01"), "VM created with meta");
 execSync(`mkdir -p ${STATE}/running && touch ${STATE}/running/${setupOk.id}`);
 // 12. Expiration: stale pending cancelled, expired VM shut down (30 s loop).
-const { createPending: mkPend } = await import(VM_SRC + "/users.ts");
+const { createPending: mkPend } = await import(VM_SRC + "/src/users.ts");
 mkPend({ id: "pend-exp", display: "web-exp", description: "", expiresAt: "2000-01-01", owner: U1.id, cpu: 1, mem: 2, disk: 20, pool: "default", quota: null });
 let gone = false;
 for (let i = 0; i < 20 && !gone; i++) {
@@ -237,7 +237,7 @@ for (let i = 0; i < 20 && !gone; i++) {
   gone = !(chk.pending ?? []).some((p: any) => p.display === "web-exp");
 }
 ok(gone, "stale pending auto-cancelled");
-const { setVmMeta: setMeta } = await import(VM_SRC + "/users.ts");
+const { setVmMeta: setMeta } = await import(VM_SRC + "/src/users.ts");
 setMeta(setupOk.id, { expiresAt: "2000-01-01" });
 let off = false;
 for (let i = 0; i < 20 && !off; i++) {
@@ -253,7 +253,7 @@ const RPORT = 13567;
 const RISO = T + "/remoteiso";
 const RDB = T + "/users-r.db";
 execSync(`mkdir -p ${RISO} && touch ${T}/ssh-id_hv ${T}/kh`);
-const srv2 = spawn("bun", ["run", VM_SRC + "/server.ts"], {
+const srv2 = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-cloud:" + process.env.PATH,

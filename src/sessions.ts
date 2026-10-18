@@ -1,12 +1,12 @@
 // sessions.ts - Persisted sessions + authorization.
 import { createHash, timingSafeEqual } from "node:crypto";
-import { getUserById } from "../users.js";
-import type { ClientInfo } from "../lib.js";
+import { getUserById } from "./users.js";
+import type { ClientInfo } from "./lib.js";
 import { API_KEY_HASH, extraKeys, bearerOf } from "./apikey.js";
 import { udb } from "./store.js";
 import { clientIp, fails, noteFail } from "./ratelimit.js";
 import type { Role } from "./types.js";
-import { deleteExpiredSessions, deleteSessionByHash, listAllSessions, upsertSession } from "../users.js";
+import { deleteExpiredSessions, deleteSessionByHash, listAllSessions, upsertSession } from "./users.js";
 
 export function roleOf(bearer: string | null): Role | null {
   if (!bearer) return null;

@@ -31,8 +31,8 @@ const ok = (c: boolean, label: string) => {
 const E2E_UUID = "123e4567-e89b-42d3-a456-426614174000";
 const E2E_UUID_UNUSED = "123e4567-e89b-42d3-a456-426614174001";
 {
-  const { openUsersDb, createUser, setUserPassword, assignVm, addUserKey } = await import(VM + "/users.ts");
-  const { parseSshPubkey } = await import(VM + "/lib.ts");
+  const { openUsersDb, createUser, setUserPassword, assignVm, addUserKey } = await import(VM + "/src/users.ts");
+  const { parseSshPubkey } = await import(VM + "/src/lib.ts");
   openUsersDb(USERS_DB);
   const u = createUser("ssh-tester@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
@@ -42,8 +42,8 @@ const E2E_UUID_UNUSED = "123e4567-e89b-42d3-a456-426614174001";
   console.log("users.db ready (" + USERS_DB + ", user=" + u.id + ")");
 }
 
-// Starts server.ts with fake virsh + SSH proxy enabled.
-const srv = spawn("bun", ["run", VM + "/server.ts"], {
+// Starts src/server.ts with fake virsh + SSH proxy enabled.
+const srv = spawn("bun", ["run", VM + "/src/server.ts"], {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-serial:" + process.env.PATH,

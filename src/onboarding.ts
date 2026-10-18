@@ -2,15 +2,15 @@
 import { bad } from "./respond.js";
 import { clientIp, onboardLimited, onboardNoteFail, setupTokens, validSetupToken } from "./ratelimit.js";
 import { udb } from "./store.js";
-import { countAdmins, getMeta, setMeta, createUser, setUserProfile, setUserPassword, getUserByEmail } from "../users.js";
-import { isValidEmail, passwordPolicy, validateProfileName } from "../lib.js";
+import { countAdmins, getMeta, setMeta, createUser, setUserProfile, setUserPassword, getUserByEmail } from "./users.js";
+import { isValidEmail, passwordPolicy, validateProfileName } from "./lib.js";
 import { probeHv } from "./probe.js";
 import { hvKeyFile } from "./exec.js";
 import { reloadHVs, validateHvInput } from "./hv-mgmt.js";
 import { audit } from "./audit.js";
 import { randomBytes } from "node:crypto";
 import type { HV } from "./types.js";
-import { deleteUserTokens, getHypervisor, setHypervisorActive, updateHypervisor } from "../users.js";
+import { deleteUserTokens, getHypervisor, setHypervisorActive, updateHypervisor } from "./users.js";
 
 export function needAdmin(): boolean {
   try {

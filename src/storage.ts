@@ -3,14 +3,14 @@ import type { HV } from "./types.js";
 import { HVS, curHV } from "./hv.js";
 import { run, sq, sshRaw, sshRun, virshCmd } from "./exec.js";
 import { vmDisp } from "./store.js";
-import { parseHvPoolPath } from "../lib.js";
+import { parseHvPoolPath } from "./lib.js";
 import { BACKUP_DIR, BACKUP_KEEP } from "./config.js";
 import { jobs } from "./jobs.js";
 import { mkdirSync } from "node:fs";
 import { audit, notify } from "./audit.js";
 import { vmState } from "./vms.js";
-import { parsePoolList, parseSnapshotList } from "../lib.js";
-import { vmPool } from "../users.js";
+import { parsePoolList, parseSnapshotList } from "./lib.js";
+import { vmPool } from "./users.js";
 
 export async function ensureBackupDir(hv: HV = curHV()): Promise<void> {
   if (hv.remote) {

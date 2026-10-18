@@ -2,15 +2,15 @@
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb } from "../store.js";
-import { bumpEmailChangeAttempts, createEmailChange, createUser, deleteEmailChange, deleteUserTokens, getEmailChange, getUserByEmail, getUserById, getUserTotpPending, setUserEmail, setUserPassword, setUserProfile, setUserTotp, setUserTotpPending, updateSessionEmail } from "../../users.js";
+import { bumpEmailChangeAttempts, createEmailChange, createUser, deleteEmailChange, deleteUserTokens, getEmailChange, getUserByEmail, getUserById, getUserTotpPending, setUserEmail, setUserPassword, setUserProfile, setUserTotp, setUserTotpPending, updateSessionEmail } from "../users.js";
 import { needAdmin } from "../onboarding.js";
 import { TOTP_ON, bearerOf, totpSecret } from "../apikey.js";
-import { isValidEmail, newTotpSecret, passwordPolicy, totpAccountUrl, totpVerify, validateProfileName } from "../../lib.js";
+import { isValidEmail, newTotpSecret, passwordPolicy, totpAccountUrl, totpVerify, validateProfileName } from "../lib.js";
 import { clientIp, clientOf, noteFail } from "../ratelimit.js";
 import { audit } from "../audit.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { SESSION_TTL_MS, sessDelRaw, sessSetRaw, sessions } from "../sessions.js";
-import { emailChangeMail, sendMail, smtpConfigFromEnv } from "../../smtp.js";
+import { emailChangeMail, sendMail, smtpConfigFromEnv } from "../smtp.js";
 
 export async function handleAuthRoutes(ctx: RouteCtx): Promise<Response | null> {
   const { req, p, role, me } = ctx;

@@ -2,7 +2,7 @@
 import type { HV } from "./types.js";
 import { run, sshRun, sshBase, sq } from "./exec.js";
 import { bad } from "./respond.js";
-import { CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, parseSshPubkey, parseSumsLine } from "../lib.js";
+import { CLOUD_IMAGES, CLOUD_HOSTNAME_RE, CLOUD_USER_RE, CLOUD_RESERVED_USERS, parseSshPubkey, parseSumsLine } from "./lib.js";
 import { ISO_DIR } from "./config.js";
 import { fetches } from "./jobs.js";
 import { audit, notify } from "./audit.js";

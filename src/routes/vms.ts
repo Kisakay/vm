@@ -5,13 +5,13 @@ import { applyOwner, checkOwner, createPendingVm, ensureNoVncPasswd, parseDiskTo
 import { randomBytes, randomUUID } from "node:crypto";
 import { consoleTokens, liveTickets, serialTickets, statTickets } from "../ws.js";
 import { ACTIONS, APP_URL, BACKUP_DIR, CONSOLE_TOKEN_TTL_MS, CONSOLE_URL_BASE, HOST, IMAGE_DIR, ISO_DIR, MIGRATE_DEST, NAME_RE, NOVNC_DIR, PORT, VNC_LISTEN } from "../config.js";
-import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudNetworkConfig, buildCloudUserData, checkVmDescription, extractXmlName, parseDomblklist, parseDommemstat, parseDomstats, parseExpiryDate, parseGraphics, parsePoolInfo, parseQemuImgInfo, parseSnapshotList, stripGraphicsPasswd } from "../../lib.js";
+import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudNetworkConfig, buildCloudUserData, checkVmDescription, extractXmlName, parseDomblklist, parseDommemstat, parseDomstats, parseExpiryDate, parseGraphics, parsePoolInfo, parseQemuImgInfo, parseSnapshotList, stripGraphicsPasswd } from "../lib.js";
 import { udb, vmDisp, vmIdOf } from "../store.js";
-import { createPending, deletePending, deleteVmName, getPending, getPendingByDisplay, getUserById, getVmMeta, listPending, resolveVmId, setVmMeta, setVmName, setVmPool, setVmQuota, unassignVm, vmOwner, vmPool, vmQuota } from "../../users.js";
+import { createPending, deletePending, deleteVmName, getPending, getPendingByDisplay, getUserById, getVmMeta, listPending, resolveVmId, setVmMeta, setVmName, setVmPool, setVmQuota, unassignVm, vmOwner, vmPool, vmQuota } from "../users.js";
 import { effectiveUri, remoteHost, remoteWritableIsoDir, run, sshRun, virshCmd } from "../exec.js";
 import { listBackups, refreshPool, resolvePool, runBackup, runRestore, volHasBacking } from "../storage.js";
 import { CloudCreateOpts, buildAndUploadSeed, checkCloud } from "../cloud.js";
-import { pendingMail, sendMail, smtpConfigFromEnv } from "../../smtp.js";
+import { pendingMail, sendMail, smtpConfigFromEnv } from "../smtp.js";
 import { curHV } from "../hv.js";
 import { audit, notify } from "../audit.js";
 import { existsSync, unlinkSync, writeFileSync } from "node:fs";

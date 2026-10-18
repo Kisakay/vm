@@ -1,5 +1,5 @@
 // store.ts - DB access + VM identities.
-import { openUsersDb, resolveVmId, getVmDisplay } from "../users.js";
+import { openUsersDb, resolveVmId, getVmDisplay } from "./users.js";
 import { USERS_DB } from "./config.js";
 import type { Database } from "bun:sqlite";
 

@@ -5,7 +5,7 @@ import { run, sshRun, sshBase, sq } from "./exec.js";
 import { unlinkSync, renameSync, readdirSync, statSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { tmpdir } from "node:os";
-import { sanitizeIsoName } from "../lib.js";
+import { sanitizeIsoName } from "./lib.js";
 import { audit, notify } from "./audit.js";
 import { randomBytes } from "node:crypto";
 

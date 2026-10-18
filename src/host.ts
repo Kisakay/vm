@@ -2,7 +2,7 @@
 import type { HV } from "./types.js";
 import { curHV } from "./hv.js";
 import { run, virshCmd, sshRun } from "./exec.js";
-import { parseDommemstat, parsePoolInfo, parseProcNetDev } from "../lib.js";
+import { parseDommemstat, parsePoolInfo, parseProcNetDev } from "./lib.js";
 import { parseDominfo } from "./vms.js";
 import { POOL_ALERT_PCT } from "./config.js";
 import { readFileSync } from "node:fs";

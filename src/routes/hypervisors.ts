@@ -2,7 +2,7 @@
 import type { HV, RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { udb } from "../store.js";
-import { listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor } from "../../users.js";
+import { listHypervisors, getHypervisor, getHypervisorByName, createHypervisor, updateHypervisor, setHypervisorActive, deleteHypervisor } from "../users.js";
 import { effectiveUri, hvKeyFile, remoteHost, run, sshDir } from "../exec.js";
 import { probeHv } from "../probe.js";
 import { hvActive, hvHostOf, purgeHvControlMasters, reloadHVs, validateHvInput } from "../hv-mgmt.js";

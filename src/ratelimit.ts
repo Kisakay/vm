@@ -1,6 +1,6 @@
 // ratelimit.ts - Rate limiting, client resolution, setup tokens.
-import type { ClientInfo } from "../lib.js";
-import { parseClient } from "../lib.js";
+import type { ClientInfo } from "./lib.js";
+import { parseClient } from "./lib.js";
 
 export const fails = new Map<string, { n: number; resetAt: number; banUntil: number }>();
 export function clientIp(req: Request): string {

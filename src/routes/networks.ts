@@ -2,7 +2,7 @@
 import type { RouteCtx } from "../types.js";
 import { bad } from "../respond.js";
 import { pool, run, virshCmd } from "../exec.js";
-import { parseNetList, parsePoolInfo, parsePoolList } from "../../lib.js";
+import { parseNetList, parsePoolInfo, parsePoolList } from "../lib.js";
 import { curHV } from "../hv.js";
 import { NAME_RE } from "../config.js";
 import { tmpdir } from "node:os";

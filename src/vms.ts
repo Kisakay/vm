@@ -3,8 +3,8 @@ import { bad } from "./respond.js";
 import type { HV } from "./types.js";
 import { curHV } from "./hv.js";
 import { udb, vmDisp } from "./store.js";
-import { getVmMeta, ownedVms, vmOwner, assignVm, vmQuota, getUserById, setVmQuota, setVmName, listPending } from "../users.js";
-import { detectOS, parseGraphics, parseDomblklist } from "../lib.js";
+import { getVmMeta, ownedVms, vmOwner, assignVm, vmQuota, getUserById, setVmQuota, setVmName, listPending } from "./users.js";
+import { detectOS, parseGraphics, parseDomblklist } from "./lib.js";
 import { pool, run, virshCmd } from "./exec.js";
 import { sendAssigned } from "./mailer.js";
 import { audit, notify } from "./audit.js";
@@ -14,9 +14,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { APP_URL, NAME_RE } from "./config.js";
 import { resolvePool } from "./storage.js";
-import { checkVmDescription, parseExpiryDate, stripGraphicsPasswd } from "../lib.js";
-import { createPending, getUserByEmail, pendingDisplayExists, resolveVmId } from "../users.js";
-import { pendingMail, sendMail, smtpConfigFromEnv } from "../smtp.js";
+import { checkVmDescription, parseExpiryDate, stripGraphicsPasswd } from "./lib.js";
+import { createPending, getUserByEmail, pendingDisplayExists, resolveVmId } from "./users.js";
+import { pendingMail, sendMail, smtpConfigFromEnv } from "./smtp.js";
 
 export async function ensureNoVncPasswd(name: string, xml: string, req?: Request): Promise<{ xml: string; g: NonNullable<ReturnType<typeof parseGraphics>> }> {
   const dname = vmDisp(name);

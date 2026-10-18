@@ -6,12 +6,12 @@ const HTTP_PORT = 13562;
 const USERS_DB = tmpdir() + "/e2e-sshkeys-" + process.pid + ".db";
 try { unlinkSync(USERS_DB); } catch {}
 {
-  const { openUsersDb, createUser, setUserPassword } = await import(VM_SRC + "/users.ts");
+  const { openUsersDb, createUser, setUserPassword } = await import(VM_SRC + "/src/users.ts");
   openUsersDb(USERS_DB);
   const u = createUser("keys-api@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
 }
-const srv = spawn("bun", ["run", VM_SRC + "/server.ts"], {
+const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
   env: { ...process.env, PORT: String(HTTP_PORT), HOST: "127.0.0.1", VM_API_KEY: "b".repeat(40), USERS_DB_FILE: USERS_DB, AUDIT_FILE: "" },
   stdio: ["ignore", "pipe", "pipe"],
 });

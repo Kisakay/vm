@@ -3,12 +3,12 @@ import type { Role } from "./types.js";
 import { hvByName, defaultHv, hvStore } from "./hv.js";
 import type { HV } from "./types.js";
 import { run, virshCmd, sq } from "./exec.js";
-import { parseDomstats, parseDommemstat } from "../lib.js";
+import { parseDomstats, parseDommemstat } from "./lib.js";
 import { vmsPayload } from "./vms.js";
 import { getHostStats } from "./host.js";
 import { sessDelHash, sessions } from "./sessions.js";
 import { udb } from "./store.js";
-import { deleteExpiredSessions } from "../users.js";
+import { deleteExpiredSessions } from "./users.js";
 
 export const consoleTokens = new Map<string, { host: string; port: number; expires: number }>();
 export const statTickets = new Map<string, { name: string; hv: string; expires: number }>();

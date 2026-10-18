@@ -2,9 +2,9 @@
 import { SCHEDULE_FILE } from "./config.js";
 import { hvByName, defaultHv } from "./hv.js";
 import { udb, vmDisp } from "./store.js";
-import { listPending, deletePending, listVmMeta } from "../users.js";
-import { scheduleDue, todayStr, isExpired } from "../lib.js";
-import type { ScheduleEntry } from "../lib.js";
+import { listPending, deletePending, listVmMeta } from "./users.js";
+import { scheduleDue, todayStr, isExpired } from "./lib.js";
+import type { ScheduleEntry } from "./lib.js";
 import { run, virshCmd } from "./exec.js";
 import { runAutoSnapshot, runBackup } from "./storage.js";
 import { newJob } from "./jobs.js";
