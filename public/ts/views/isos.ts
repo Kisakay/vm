@@ -269,7 +269,7 @@ function paintCatalogue(): void {
         t("cat_site") +
         "</a>"
       : done
-        ? '<span class="badge badge-ok" style="justify-content:center">' + ic("check") + t("cat_here") + "</span>"
+        ? '<span class="badge badge-ok badge-btn" style="width:100%">' + ic("check") + t("cat_here") + "</span>"
         : '<button class="btn btn-outline btn-sm needs-admin" style="width:100%" data-dl="' +
           i +
           '">' +

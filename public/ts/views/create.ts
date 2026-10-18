@@ -141,13 +141,21 @@ function paintWizard(): void {
           '" id="w-quota-row"><div><label class="lbl" for="w-quota">' +
           t("w_quota") +
           "</label>" +
-          '<input id="w-quota" class="inp mono" type="number" min="0" max="100" placeholder="–" title="' +
+          '<div class="stepper"><button type="button" data-stepfor="w-quota" data-step="-1" aria-label="−"' +
+          (WZ.owner ? "" : " disabled") +
+          ">" +
+          ic("minus") +
+          '</button><input id="w-quota" class="mono" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="–" title="' +
           t("w_quota_hint") +
           '" value="' +
           esc(WZ.quota) +
           '"' +
           (WZ.owner ? "" : " disabled") +
-          "></div>" +
+          '><button type="button" data-stepfor="w-quota" data-step="1" aria-label="+"' +
+          (WZ.owner ? "" : " disabled") +
+          ">" +
+          ic("plus") +
+          "</button></div></div>" +
           '<p class="card-d" style="margin:8px 0 0">' +
           t("w_owner_hint") +
           "</p></div>" +
@@ -463,12 +471,20 @@ function paintWizard(): void {
       });
       const qr = document.getElementById("w-quota-row");
       const qi = document.getElementById("w-quota") as HTMLInputElement | null;
-      if (qr) qr.classList.toggle("off", !WZ.owner);
-      if (qi) qi.disabled = !WZ.owner;
+      const hasOwner = !!WZ.owner;
+      if (qr) qr.classList.toggle("off", !hasOwner);
+      if (qi) qi.disabled = !hasOwner;
+      document.querySelectorAll('[data-stepfor="w-quota"]').forEach((b) => {
+        (b as HTMLButtonElement).disabled = !hasOwner;
+      });
     });
     document.getElementById("w-quota")?.addEventListener("input", (e) => {
-      if (WZ) WZ.quota = (e.target as HTMLInputElement).value;
+      const el = e.target as HTMLInputElement;
+      const clean = el.value.replace(/[^0-9]/g, "").slice(0, 3);
+      if (clean !== el.value) el.value = clean;
+      if (WZ) WZ.quota = clean;
     });
+    bindStepper("w-quota", 0, 100);
   }
   if (s === 2) {
     bindSlider("w-cpu", (v) => {
@@ -937,6 +953,26 @@ function sliderRow(id: string, lbl: string, icon: string, min: number, max: numb
     unit +
     "</output></div>"
   );
+}
+
+function bindStepper(id: string, min: number, max: number): void {
+  const el = document.getElementById(id) as HTMLInputElement | null;
+  if (!el) return;
+  document.querySelectorAll('[data-stepfor="' + id + '"]').forEach((b) => {
+    b.addEventListener("click", () => {
+      if (el.disabled) return;
+      const raw = el.value.trim();
+      const cur = raw === "" ? min : Number(raw);
+      const next = Math.min(max, Math.max(min, (Number.isFinite(cur) ? cur : min) + Number(b.getAttribute("data-step"))));
+      el.value = String(next);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  el.addEventListener("change", () => {
+    if (el.value.trim() === "") return;
+    el.value = String(Math.min(max, Math.max(min, Number(el.value) || 0)));
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 function bindSlider(id: string, set: (v: number) => void): void {

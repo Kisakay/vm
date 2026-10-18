@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# vm: super simple CLI to manage libvirt VMs (direct virsh locally).
-# The API key (big `vm_…` token) is for the frontend / HTTP API, not for virsh.
+# vm - dead-simple CLI to manage libvirt VMs (direct local virsh).
+# The API key (big `vm_…` token) is for the frontend / HTTP API, not virsh.
 #
 #   vm list
 #   vm <name> start|shutdown|reboot|stop|suspend|resume|info
@@ -9,8 +9,8 @@
 #   vm <name> autostart on|off
 #   vm create <name> <iso> [disk=40G] [mem=4G] [cpu=2]
 #   vm delete <name>
-#   vm login <key>        # stores the API key (chmod 600) for `vm api` and the reminder
-#   vm logout             # removes the stored key
+#   vm login <key>        # stores the API key (chmod 600) for `vm api` and recall
+#   vm logout             # deletes the stored key
 #   vm api GET /vms       # authenticated API call (curl + Bearer)
 #   vm ui                 # prints the frontend URL
 set -euo pipefail
@@ -51,7 +51,7 @@ cmd_set() {
     cpu|vcpus)
       [[ "$val" =~ ^[0-9]+$ ]] || die "invalid cpu: $val"
       virsh setvcpus "$name" --config --count "$val"
-      echo "CPU -> $val (effective at next boot)";;
+      echo "CPU -> $val (applies on next boot)";;
     mem|memory|ram)
       local mib
       case "${val^^}" in
@@ -63,7 +63,7 @@ cmd_set() {
       local kib=$((mib * 1024))
       virsh setmaxmem "$name" --config "$kib"
       virsh setmem "$name" --config "$kib"
-      echo "RAM -> ${mib} MiB (effective at next boot)";;
+      echo "RAM -> ${mib} MiB (applies on next boot)";;
     *) die "unknown key: $key (cpu|mem)" ;;
   esac
 }
@@ -97,7 +97,7 @@ cmd_delete() {
 
 cmd_login() {
   local key="${1:?usage: vm login <key>}"
-  [[ ${#key} -ge 32 ]] || die "key too short, that's suspicious"
+  [[ ${#key} -ge 32 ]] || die "key too short, looks suspicious"
   mkdir -p "$(dirname "$KEY_FILE")"
   printf '%s\n' "$key" > "$KEY_FILE"
   chmod 600 "$KEY_FILE"
@@ -130,7 +130,7 @@ case "${1:-help}" in
   create|new) shift; cmd_create "$@" ;;
   delete|rm|del) cmd_delete "${2:?usage: vm delete <name>}" ;;
   login) cmd_login "${2:?usage: vm login <key>}" ;;
-  logout) rm -f "$KEY_FILE"; echo "key removed" ;;
+  logout) rm -f "$KEY_FILE"; echo "key deleted" ;;
   api) shift; cmd_api "$@" ;;
   ui) echo "$API" ;;
   help|-h|--help) cmd_help ;;

@@ -3,7 +3,7 @@ import { VM_CACHE, ROLE } from "./store.js";
 import { t } from "./i18n/index.js";
 import { go } from "./nav.js";
 import { refresh, openConsole } from "./actions.js";
-import { toggleTheme } from "./ui-theme.js";
+import { setSettingsTab } from "./views/settings.js";
 import { toggleLang } from "./i18n/index.js";
 
 interface PalItem {
@@ -31,7 +31,7 @@ function allItems(): PalItem[] {
     { icon: "disc-3", label: t("nav_isos"), hint: t("pal_view"), run: () => go("#/isos"), noUser: true },
     { icon: "milestone", label: t("nav_roadmap"), hint: t("pal_view"), run: () => go("#/roadmap"), admin: true },
     { icon: "settings", label: t("nav_settings"), hint: t("pal_view"), run: () => go("#/settings") },
-    { icon: "sun", label: t("set_theme"), hint: t("pal_action"), run: () => toggleTheme() },
+    { icon: "sun", label: t("set_theme"), hint: t("pal_view"), run: () => { setSettingsTab("appearance"); go("#/settings"); } },
     { icon: "globe", label: "FR/EN", hint: t("pal_action"), run: () => toggleLang() },
     { icon: "refresh-cw", label: t("msg_refresh"), hint: t("pal_action"), run: () => refresh() },
   ];

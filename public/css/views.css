@@ -28,7 +28,7 @@
 .toolbar .search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
 .toolbar .search .inp{padding-left:32px}
 .seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;max-width:100%}
-.seg button{border:0;background:none;color:var(--faint);padding:7px 11px;cursor:pointer;display:grid;place-items:center}
+.seg button{border:0;background:none;color:var(--faint);padding:7px 11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .seg button.on{background:var(--hover2);color:var(--txt)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
 .vmcard{cursor:pointer;transition:border-color .15s} .vmcard:hover{border-color:var(--mut)}
@@ -237,7 +237,8 @@ table.tbl tr:hover td{background:var(--hover)}
 .setsec .badge{font-size:10px;padding:1px 8px;letter-spacing:.06em}
 /* Settings sub-navigation (anchors, sticky). */
 .subnav{position:sticky;top:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;margin:0 0 4px;padding:10px 2px;background:color-mix(in srgb, var(--bg) 88%, transparent);backdrop-filter:blur(10px)}
-.subnav button{border:1px solid var(--border);background:transparent;color:var(--mut);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.subnav button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);background:transparent;color:var(--mut);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.subnav button .ic{width:14px;height:14px}
 .subnav button:hover{background:var(--hover);color:var(--txt);border-color:var(--mut)}
 .subnav button.on{background:var(--hover2);color:var(--txt);border-color:var(--accent)}
 /* Accent swatches (settings): dots. */

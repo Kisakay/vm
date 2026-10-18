@@ -9,6 +9,11 @@ import { qrSvg } from "../qr.js";
 /** Current settings tab (module state, like DETAIL/WZ). */
 let SET_TAB = "prefs";
 
+/** Opens settings on a given tab (used by the ⌘K palette). Unknown tabs fall back in paintSetTab. */
+export function setSettingsTab(tab: string): void {
+  SET_TAB = tab;
+}
+
 export function vSettings(): void {
   view(
     (NEED_ADMIN ? claimCard() : "") +
