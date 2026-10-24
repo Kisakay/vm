@@ -45,6 +45,16 @@ function baseUrl(appUrl: string): string {
   return appUrl.trim().replace(/\/$/, "");
 }
 
+/**
+ * Single-use link. Deliberately short (`/r/<token>` → 302 to the SPA page):
+ * long `#/set-password?token=<64 hex>` URLs got soft-wrapped by some mail
+ * clients/relays, and clicking the wrapped text truncated the token →
+ * "invalid or expired link". 16-byte tokens keep the whole link < 78 chars.
+ */
+function recoveryLink(appUrl: string, token: string): string {
+  return `${baseUrl(appUrl)}/r/${token}`;
+}
+
 /** Shared HTML shell (100% inline styles, mail-client compatible). */
 function mailShell(subject: string, body: string): string {
   return (
@@ -107,13 +117,13 @@ export function emailChangeMail(newEmail: string, code: string): MailContent {
   };
 }
 
-export function inviteMail(appUrl: string, email: string, token: string): MailContent {
-  const link = `${baseUrl(appUrl)}/#/set-password?token=${token}`;
+export function inviteMail(appUrl: string, email: string, token: string, validFor = "7 days"): MailContent {
+  const link = recoveryLink(appUrl, token);
   return {
     subject: "Your KisaVM access",
     text:
       `Hello,\n\nA KisaVM account was created for ${email}.\n` +
-      `Set your password (12 characters minimum) via this link (valid 7 days, single use):\n${link}\n\n` +
+      `Set your password (12 characters minimum) via this link (valid ${validFor}, single use):\n${link}\n\n` +
       `If you did not request this, ignore this message.\n`,
     html: mailShell(
       "Your KisaVM access",
@@ -121,20 +131,22 @@ export function inviteMail(appUrl: string, email: string, token: string): MailCo
         "<p>A KisaVM account was created for <b>" +
         escHtml(email) +
         "</b>.</p>" +
-        "<p>Set your password (12 characters minimum) via this link (valid 7 days, single use):</p>" +
+        "<p>Set your password (12 characters minimum) via this link (valid " +
+        escHtml(validFor) +
+        ", single use):</p>" +
         mailBtn(link, "Set my password") +
         mailIgnore
     ),
   };
 }
 
-export function resetMail(appUrl: string, email: string, token: string): MailContent {
-  const link = `${baseUrl(appUrl)}/#/set-password?token=${token}`;
+export function resetMail(appUrl: string, email: string, token: string, validFor = "24 hours"): MailContent {
+  const link = recoveryLink(appUrl, token);
   return {
     subject: "Reset your KisaVM password",
     text:
       `Hello,\n\nA password reset was requested for ${email}.\n` +
-      `Choose a new password via this link (valid 1 hour, single use):\n${link}\n\n` +
+      `Choose a new password via this link (valid ${validFor}, single use):\n${link}\n\n` +
       `If you did not request this, ignore this message.\n`,
     html: mailShell(
       "Reset your KisaVM password",
@@ -142,7 +154,9 @@ export function resetMail(appUrl: string, email: string, token: string): MailCon
         "<p>A password reset was requested for <b>" +
         escHtml(email) +
         "</b>.</p>" +
-        "<p>Choose a new password via this link (valid 1 hour, single use):</p>" +
+        "<p>Choose a new password via this link (valid " +
+        escHtml(validFor) +
+        ", single use):</p>" +
         mailBtn(link, "Choose a new password") +
         mailIgnore
     ),

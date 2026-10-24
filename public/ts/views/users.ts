@@ -1,9 +1,13 @@
-import { ic, esc } from "../utils.js";
+import { ic, esc, acctAvatar } from "../utils.js";
 import { api, fetchVMs } from "../api.js";
 import { view, toast, skelPage } from "../ui.js";
 import { t } from "../i18n/index.js";
 import { VM_CACHE } from "../store.js";
 import type { UserAccount } from "../types.js";
+
+/** Last invite/reset URL generated (kept across re-renders so the admin can
+ *  actually copy it - it used to live in a 4s toast and got wiped). */
+let LAST_LINK = "";
 
 /** User accounts (admin): creation, profiles, roles, invitation, VM assignment + quotas. */
 export async function vUsers(): Promise<void> {
@@ -34,16 +38,7 @@ function fullName(u: UserAccount): string {
 }
 
 function avatarImg(u: UserAccount, size: number): string {
-  if (!u.avatar) return "";
-  return (
-    '<img src="/api/avatar/' +
-    esc(u.id) +
-    '" alt="" style="width:' +
-    size +
-    "px;height:" +
-    size +
-    'px;border-radius:50%;object-fit:cover;vertical-align:middle" onerror="this.remove()">'
-  );
+  return acctAvatar(u, size);
 }
 
 function paintUsers(users: UserAccount[]): void {
@@ -55,17 +50,17 @@ function paintUsers(users: UserAccount[]): void {
       '</h2><p class="card-d">' +
       t("users_d") +
       "</p></div>" +
-      '<div class="card-c"><div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<input id="u-email" class="inp mono" style="flex:2;min-width:200px" placeholder="' +
+      '<div class="card-c"><div class="u-newform">' +
+      '<input id="u-email" class="inp mono" placeholder="' +
       t("users_create_ph") +
       '" autocomplete="off">' +
-      '<input id="u-first" class="inp" style="flex:1;min-width:120px" maxlength="64" placeholder="' +
+      '<input id="u-first" class="inp" maxlength="64" placeholder="' +
       t("users_create_first_ph") +
       '" autocomplete="off">' +
-      '<input id="u-last" class="inp" style="flex:1;min-width:120px" maxlength="64" placeholder="' +
+      '<input id="u-last" class="inp" maxlength="64" placeholder="' +
       t("users_create_last_ph") +
       '" autocomplete="off">' +
-      '<select id="u-role" class="inp" style="flex:0"><option value="user">' +
+      '<select id="u-role" class="inp"><option value="user">' +
       t("users_role_user") +
       '</option><option value="admin">' +
       t("users_role_admin") +
@@ -75,11 +70,27 @@ function paintUsers(users: UserAccount[]): void {
       t("users_create_btn") +
       "</button></div>" +
       '<div id="u-new" style="margin-top:8px"></div></div></div>' +
+      (LAST_LINK
+        ? '<div class="card" style="margin-top:14px" id="u-link-card"><div class="card-c">' +
+          '<p class="card-d" style="margin-top:0">' +
+          t("users_created") +
+          '</p><div class="u-linkrow"><a class="mono u-link" href="' +
+          esc(LAST_LINK) +
+          '" target="_blank" rel="noopener">' +
+          esc(LAST_LINK) +
+          '</a><button class="btn btn-outline btn-sm" id="u-copy">' +
+          t("users_copy") +
+          '</button><button class="btn btn-ghost btn-sm" id="u-link-close" title="' +
+          t("users_hide_link") +
+          '">' +
+          ic("x") +
+          "</button></div></div></div>"
+        : "") +
       '<div class="card" style="margin-top:14px"><div class="card-c">' +
       '<div style="margin-bottom:8px"><input id="u-search" class="inp" style="width:100%;max-width:320px" placeholder="' +
       t("users_search_ph") +
       '"></div>' +
-      '<table class="tbl"><tr><th>' +
+      '<div class="tblwrap"><table class="tbl tbl-stack"><tbody><tr><th>' +
       t("users_name") +
       "</th><th>" +
       t("users_state") +
@@ -95,25 +106,33 @@ function paintUsers(users: UserAccount[]): void {
             esc((u.email + " " + fullName(u)).toLowerCase()) +
             '"' +
             (u.active ? "" : ' style="opacity:.55"') +
-            '><td><div style="display:flex;gap:8px;align-items:center">' +
+            '><td data-label="' +
+            t("users_name") +
+            '"><div style="display:flex;gap:8px;align-items:center;min-width:0">' +
             avatarImg(u, 28) +
-            "<div><div><b>" +
+            '<div style="min-width:0"><div class="u-name"><b>' +
             esc(fullName(u) || "—") +
-            '</b></div><div class="mono" style="font-size:12px;color:var(--faint)">' +
+            '</b></div><div class="mono u-mail">' +
             esc(u.email) +
-            "</div></div></div></td><td>" +
+            "</div></div></div></td><td data-label=\"" +
+            t("users_state") +
+            '">' +
             (u.active
               ? '<span class="badge badge-ok">' + t("users_active") + "</span>"
               : '<span class="badge">' + t("users_disabled") + "</span>") +
-            "</td><td>" +
+            "</td><td data-label=\"" +
+            t("users_role") +
+            '">' +
             (u.role === "admin"
               ? '<span class="badge">' + t("users_role_admin") + "</span>"
               : '<span class="badge">' + t("users_role_user") + "</span>") +
-            "</td><td>" +
+            "</td><td data-label=\"" +
+            t("users_vms") +
+            '">' +
             (u.vms.length
-              ? u.vms.map((v) => '<span class="badge mono">' + esc(v) + " ×" + quotaOf(v) + "</span>").join(" ")
+              ? '<span class="u-vms">' + u.vms.map((v) => '<span class="badge mono">' + esc(v) + " ×" + quotaOf(v) + "</span>").join(" ") + "</span>"
               : '<span style="color:var(--faint)">' + t("users_no_vms") + "</span>") +
-            '</td><td style="white-space:nowrap"><button class="btn btn-outline btn-sm" data-assign="' +
+            '</td><td class="u-actions"><button class="btn btn-outline btn-sm" data-assign="' +
             esc(u.id) +
             '">' +
             t("users_assign") +
@@ -241,7 +260,7 @@ function paintUsers(users: UserAccount[]): void {
             "</button></div></td></tr>"
         )
         .join("") +
-      "</table></div></div>"
+      "</tbody></table></div></div></div>"
   );
 
   bindUsers(users);
@@ -260,22 +279,28 @@ function bindUsers(users: UserAccount[]): void {
         method: "POST",
         body: JSON.stringify({ email, first_name: f?.value ?? "", last_name: l?.value ?? "", role: r?.value ?? "user" }),
       })) as { inviteUrl: string };
-      const box = document.getElementById("u-new");
-      if (box) {
-        box.innerHTML =
-          '<p class="card-d">' +
-          t("users_created") +
-          '</p><p class="mono" style="word-break:break-all;font-size:12px">' +
-          esc(j.inviteUrl) +
-          "</p>";
-      }
+      LAST_LINK = j.inviteUrl || "";
       if (inp) inp.value = "";
       if (f) f.value = "";
       if (l) l.value = "";
+      // Re-render keeps the link visible (module state), unlike the old box
+      // that was wiped by vUsers() before the admin could copy it.
       vUsers();
     } catch (e) {
       toast(t("users_create_fail"), e instanceof Error ? e.message : String(e), false);
     }
+  });
+
+  // Persistent invite/reset link: copy + dismiss.
+  document.getElementById("u-copy")?.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(LAST_LINK).then(
+      () => toast(t("users_copied")),
+      () => toast(t("msg_err"), LAST_LINK, false)
+    );
+  });
+  document.getElementById("u-link-close")?.addEventListener("click", () => {
+    LAST_LINK = "";
+    document.getElementById("u-link-card")?.remove();
   });
 
   document.querySelectorAll("[data-assign]").forEach((b) =>
@@ -333,7 +358,9 @@ function bindUsers(users: UserAccount[]): void {
       const id = b.getAttribute("data-invite") || "";
       try {
         const j = (await api("/api/users/" + encodeURIComponent(id) + "/invite", { method: "POST" })) as { inviteUrl: string };
-        toast(t("users_invited"), j.inviteUrl);
+        LAST_LINK = j.inviteUrl || "";
+        toast(t("users_invited"));
+        vUsers();
       } catch (e) {
         toast(t("users_invite_fail"), e instanceof Error ? e.message : String(e), false);
       }
@@ -345,7 +372,9 @@ function bindUsers(users: UserAccount[]): void {
       if (!confirm(t("users_reset_q"))) return;
       try {
         const j = (await api("/api/users/" + encodeURIComponent(id) + "/reset", { method: "POST" })) as { inviteUrl: string };
-        toast(t("users_reset_ok"), j.inviteUrl);
+        LAST_LINK = j.inviteUrl || "";
+        toast(t("users_reset_ok"));
+        vUsers();
       } catch (e) {
         toast(t("users_reset_fail"), e instanceof Error ? e.message : String(e), false);
       }

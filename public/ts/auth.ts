@@ -87,7 +87,16 @@ export function renderSetPassword(token: string): void {
     '<div id="setpw-err" class="err"></div>' +
     '<button class="btn btn-default" id="setpw-go" style="margin-top:12px">' +
     t("setpw_btn") +
-    "</button>";
+    "</button>" +
+    '<div id="setpw-resend" style="margin-top:14px;display:none;text-align:left">' +
+    '<div id="setpw-resend-msg" class="card-d" style="margin:0 0 8px"></div>' +
+    '<div class="keywrap"><svg class="ic lead"><use href="#i-users"/></svg>' +
+    '<input id="setpw-email" type="email" class="inp mono" autocomplete="email" placeholder="' +
+    t("setpw_email_ph") +
+    '"></div>' +
+    '<button class="btn btn-outline btn-sm" id="setpw-newlink" style="margin-top:10px">' +
+    t("setpw_newlink") +
+    "</button></div>";
   const err = (m: string) => {
     const e = document.getElementById("setpw-err");
     if (e) {
@@ -95,7 +104,15 @@ export function renderSetPassword(token: string): void {
       e.classList.add("show");
     }
   };
-  document.getElementById("setpw-go")?.addEventListener("click", () => {
+  // Dead link = dead end before: offer to send a fresh one right here.
+  const showResend = (msg: string) => {
+    const row = document.getElementById("setpw-resend");
+    if (!row) return;
+    row.style.display = "";
+    const m = document.getElementById("setpw-resend-msg");
+    if (m) m.textContent = msg;
+  };
+  const submit = () => {
     const a = (document.getElementById("setpw-1") as HTMLInputElement | null)?.value ?? "";
     const bEl = document.getElementById("setpw-2") as HTMLInputElement | null;
     const b2 = bEl?.value ?? "";
@@ -109,9 +126,10 @@ export function renderSetPassword(token: string): void {
       body: JSON.stringify({ token, password: a }),
     })
       .then((r) => r.json().then((j) => ({ r, j })))
-      .then(({ r, j }: { r: Response; j: { ok?: boolean; error?: string } }) => {
+      .then(({ r, j }: { r: Response; j: { ok?: boolean; error?: string; code?: string } }) => {
         if (!r.ok || !j.ok) {
-          err(j.error || "HTTP " + r.status);
+          err(j.code === "expired" ? t("setpw_expired") : j.code === "invalid" ? t("setpw_invalid") : j.error || "HTTP " + r.status);
+          if (j.code === "expired" || j.code === "invalid" || r.status === 400) showResend(t("setpw_expired"));
           return;
         }
         box!.innerHTML = "<p>" + t("setpw_ok") + '</p><button class="btn btn-default" id="setpw-back">' + t("setpw_back") + "</button>";
@@ -121,6 +139,42 @@ export function renderSetPassword(token: string): void {
         });
       })
       .catch((e: unknown) => err(e instanceof Error ? e.message : String(e)));
+  };
+  document.getElementById("setpw-go")?.addEventListener("click", submit);
+  // Enter submits (the login <form> does not wrap this box).
+  ["setpw-1", "setpw-2"].forEach((id) =>
+    document.getElementById(id)?.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key === "Enter") {
+        e.preventDefault();
+        submit();
+      }
+    })
+  );
+  document.getElementById("setpw-newlink")?.addEventListener("click", () => {
+    const email = (document.getElementById("setpw-email") as HTMLInputElement | null)?.value.trim().toLowerCase() ?? "";
+    const btn = document.getElementById("setpw-newlink") as HTMLButtonElement | null;
+    const msg = document.getElementById("setpw-resend-msg");
+    if (!email) {
+      err(t("login_email_needed"));
+      return;
+    }
+    if (btn) btn.disabled = true;
+    fetch("/api/auth/reset-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    })
+      .then(() => {
+        if (msg) msg.textContent = t("setpw_newlink_ok");
+        const e = document.getElementById("setpw-err");
+        e?.classList.remove("show");
+      })
+      .catch(() => {
+        if (msg) msg.textContent = t("msg_err");
+      })
+      .finally(() => {
+        if (btn) btn.disabled = false;
+      });
   });
 }
 

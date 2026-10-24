@@ -151,10 +151,10 @@ eq(totpAccountUrl("u@x.com", "ABCDEF").startsWith("otpauth://totp/kisavm:u%40x.c
 
 const inv = inviteMail("https://vm.example.com", "u@x.com", "TOK123");
 eq(inv.subject.length > 0 && inv.text.includes("TOK123") && inv.text.includes("u@x.com"), true, "mail invitation");
-eq(inv.html.includes("#/set-password?token=TOK123") && inv.html.includes("Set my password") && inv.html.includes("<!DOCTYPE html>"), true, "invitation mail (HTML + button)");
+eq(inv.html.includes("/r/TOK123") && inv.html.includes("Set my password") && inv.html.includes("<!DOCTYPE html>"), true, "invitation mail (HTML + button)");
 const rst = resetMail("https://vm.example.com/", "u@x.com", "TOK456");
-eq(rst.text.includes("#/set-password?token=TOK456"), true, "reset mail (trailing base slash handled)");
-eq(rst.html.includes("#/set-password?token=TOK456") && rst.html.includes("Choose a new password"), true, "reset mail (HTML + button)");
+eq(rst.text.includes("/r/TOK456"), true, "reset mail (trailing base slash handled)");
+eq(rst.html.includes("/r/TOK456") && rst.html.includes("Choose a new password"), true, "reset mail (HTML + button)");
 const emc = emailChangeMail("new@x.com", "123456");
 eq(emc.subject.length > 0 && emc.text.includes("123456") && emc.text.includes("new@x.com"), true, "email change mail");
 eq(emc.html.includes("123456") && emc.html.includes("letter-spacing"), true, "email change mail (HTML + code)");
@@ -170,8 +170,15 @@ eq(ama1.html.includes("win10") && ama1.html.includes("<li") && ama1.html.include
 const xss = inviteMail("https://vm.example.com", "a<b>&\"c@x.com", "T0");
 eq(!xss.html.includes("<b>&\"c") && xss.html.includes("a&lt;b&gt;&amp;&quot;c@x.com"), true, "HTML mail escaped (injection)");
 const ws = resetMail("https://vm.example.com/ \n", "u@x.com", "TOKWS");
-eq(ws.text.includes("%20") === false && ws.text.includes("https://vm.example.com/#/set-password?token=TOKWS"), true, "reset mail (base URL with spaces → clean link)");
-eq(ws.html.includes("%20") === false && ws.html.includes("https://vm.example.com/#/set-password?token=TOKWS"), true, "reset HTML mail (no %20 in the button)");
+eq(ws.text.includes("%20") === false && ws.text.includes("https://vm.example.com/r/TOKWS"), true, "reset mail (base URL with spaces → clean link)");
+eq(ws.html.includes("%20") === false && ws.html.includes("https://vm.example.com/r/TOKWS"), true, "reset HTML mail (no %20 in the button)");
+// Short links: the full URL stays under 78 chars (no mail-client soft-wrap
+// that truncated the token → "invalid or expired link").
+const shortTok = "a".repeat(32);
+const sl = resetMail("https://vm.example.com", "u@x.com", shortTok);
+const slUrl = (sl.text.match(/https?:\/\/\S+\/r\/[0-9a-f]+/) ?? [""])[0];
+eq(slUrl.length > 0 && slUrl.length <= 78, true, "reset mail (short link < 78 chars)");
+eq(slUrl.endsWith("/r/" + shortTok), true, "reset mail (full 32 hex token in the link)");
 
 eq(parseGraphics("<graphics type='vnc' port='5901' listen='0.0.0.0'/>")?.passwd, false, "vnc without passwd");
 eq(parseGraphics('<graphics type="vnc" port="5901" passwd="secret"/>')?.passwd, true, "vnc with passwd (quotes)");

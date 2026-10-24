@@ -1,5 +1,6 @@
 import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile, PendingVm } from "./types.js";
 import { t } from "./i18n/index.js";
+import { acctAvatar } from "./utils.js";
 
 /** Mutable global app state (kept here to avoid import cycles). */
 
@@ -230,19 +231,25 @@ export function avatarUrl(): string {
 }
 
 function paintProfile(): void {
-  const img = document.getElementById("profile-avatar") as HTMLImageElement | null;
+  const av = document.getElementById("profile-avatar");
   const nm = document.getElementById("profile-name");
   const full = (PROFILE.first_name + " " + PROFILE.last_name).trim();
   if (nm) nm.textContent = full || EMAIL || "";
-  if (img) {
-    const url = avatarUrl();
-    if (url) {
-      img.src = url;
-      img.style.display = "";
-    } else {
-      img.removeAttribute("src");
-      img.style.display = "none";
-    }
+  if (av) {
+    // Always render an avatar: photo if the account has one, coloured initial
+    // placeholder otherwise (an account never appears without an identity).
+    av.outerHTML = acctAvatar(
+      {
+        id: PROFILE.user_id,
+        email: EMAIL ?? "",
+        first_name: PROFILE.first_name,
+        last_name: PROFILE.last_name,
+        avatar: PROFILE.avatar,
+      },
+      24,
+      "",
+      "profile-avatar"
+    );
   }
 }
 

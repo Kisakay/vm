@@ -1,5 +1,5 @@
-import { ic, esc } from "../utils.js";
-import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail, avatarUrl, NAV_POS, setNavPos } from "../store.js";
+import { ic, esc, acctAvatar } from "../utils.js";
+import { ENV_INFO, ROLE, EMAIL, PROFILE, NEED_ADMIN, setNeedAdmin, getBearer, setProfile, setSession, setRole, setEmail, NAV_POS, setNavPos } from "../store.js";
 import { api } from "../api.js";
 import { view, toast } from "../ui.js";
 import { t, lang, setLang } from "../i18n/index.js";
@@ -609,7 +609,18 @@ function accountCard(): string {
     "</b><p>" +
     t("prof_d") +
     '</p><div class="prof-avatar-row">' +
-    '<img id="ac-avatar" src="" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;display:none;border:2px solid var(--border)" onerror="this.style.display=\'none\'\">' +
+    acctAvatar(
+      {
+        id: PROFILE.user_id,
+        email: EMAIL ?? "",
+        first_name: PROFILE.first_name,
+        last_name: PROFILE.last_name,
+        avatar: PROFILE.avatar,
+      },
+      64,
+      "acct-av-lg",
+      "ac-avatar"
+    ) +
     '<div class="prof-avatar-btns"><label class="btn btn-outline btn-sm" style="cursor:pointer">' +
     t("prof_avatar") +
     '<input id="ac-avatar-file" type="file" accept=".png,.jpg,.jpeg,.webp" style="display:none"></label>' +
@@ -706,6 +717,27 @@ function accountCard(): string {
 }
 
 function bindAccount(): void {
+  // Avatar is always displayed (photo or initial placeholder); repaint after
+  // every profile change so the placeholder follows first/last name edits.
+  const paintAcAvatar = () => {
+    const slot = document.getElementById("ac-avatar");
+    if (slot) {
+      slot.outerHTML = acctAvatar(
+        {
+          id: PROFILE.user_id,
+          email: EMAIL ?? "",
+          first_name: PROFILE.first_name,
+          last_name: PROFILE.last_name,
+          avatar: PROFILE.avatar,
+        },
+        64,
+        "acct-av-lg",
+        "ac-avatar"
+      );
+    }
+    const rm = document.getElementById("ac-avatar-rm") as HTMLButtonElement | null;
+    if (rm) rm.style.display = PROFILE.avatar ? "" : "none";
+  };
   // Profile: prefills from /api/auth/verify.
   api("/api/auth/verify")
     .then((v: unknown) => {
@@ -714,14 +746,14 @@ function bindAccount(): void {
       const l = document.getElementById("ac-last") as HTMLInputElement | null;
       if (f) f.value = o.first_name ?? "";
       if (l) l.value = o.last_name ?? "";
-      if (o.user_id) setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: PROFILE.avatar, user_id: o.user_id });
-      const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
-      if (img) {
-        const url = avatarUrl();
-        if (url) {
-          img.src = url;
-          img.style.display = "";
-        }
+      if (o.user_id) {
+        setProfile({
+          first_name: o.first_name ?? "",
+          last_name: o.last_name ?? "",
+          avatar: o.avatar ?? "",
+          user_id: o.user_id,
+        });
+        paintAcAvatar();
       }
     })
     .catch(() => {});
@@ -751,12 +783,7 @@ function bindAccount(): void {
       const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; avatar?: string } | null;
       if (!r.ok || !j?.ok) throw new Error((j && j.error) || "HTTP " + r.status);
       setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: j.avatar ?? "" });
-      const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
-      if (img) {
-        const url = avatarUrl();
-        img.src = url ? url + "?t=" + Date.now() : "";
-        img.style.display = url ? "" : "none";
-      }
+      paintAcAvatar();
       toast(t("prof_saved"));
     } catch (err) {
       toast(t("prof_avatar_fail"), err instanceof Error ? err.message : String(err), false);
@@ -767,11 +794,7 @@ function bindAccount(): void {
     try {
       await api("/api/auth/avatar", { method: "DELETE" });
       setProfile({ first_name: PROFILE.first_name, last_name: PROFILE.last_name, avatar: "" });
-      const img = document.getElementById("ac-avatar") as HTMLImageElement | null;
-      if (img) {
-        img.removeAttribute("src");
-        img.style.display = "none";
-      }
+      paintAcAvatar();
       toast(t("prof_saved"));
     } catch (e) {
       toast(t("prof_avatar_fail"), e instanceof Error ? e.message : String(e), false);

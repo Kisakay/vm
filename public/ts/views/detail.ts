@@ -651,13 +651,21 @@ async function createSnapshot(): Promise<void> {
 
 async function revertSnapshot(snap: string): Promise<void> {
   if (!DETAIL) return;
-  if (!confirm(t("d_revert_q") + " " + DETAIL.name + " '" + snap + "' " + t("d_revert_qd"))) return;
+  const msg = t("d_revert_qd") + " " + t("d_revert_clean");
+  if (!(await confirmDlg({ icon: "rotate-ccw", title: t("d_revert_t"), name: DETAIL.name + " → " + snap, desc: msg, confirm: t("d_revert_q") }))) return;
+  const name = DETAIL.name;
   try {
-    const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/snapshots/" + encodeURIComponent(snap) + "/revert", {
+    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/snapshots/" + encodeURIComponent(snap) + "/revert", {
       method: "POST",
-    })) as { message: string };
-    toast(j.message);
-    logA("revert " + DETAIL.name + "@" + snap);
+    })) as { job: string; message: string };
+    toast(t("d_revert_started"), t("bk_poll"));
+    logA("revert " + name + "@" + snap);
+    void pollJob(j.job, t("d_revert_t"), () => {
+      refreshSnapshots();
+      void fetchVMs().then(() => {
+        if (DETAIL && DETAIL.name === name) paintDetailHead();
+      });
+    });
   } catch (e) {
     toast(t("msg_revert_fail"), e instanceof Error ? e.message : String(e), false);
   }
@@ -743,8 +751,12 @@ async function pollJob(id: string, label: string, done: () => void): Promise<voi
     try {
       const j = (await api("/api/jobs/" + id)) as { job: Job };
       if (j.job.done) {
-        if (j.job.ok) toast(label + " OK", typeof j.job.result === "object" && j.job.result !== null ? JSON.stringify((j.job.result as Record<string, unknown>).file ?? "") : "");
-        else toast(label + ": failed", j.job.error, false);
+        if (j.job.ok) {
+          const res = (j.job.result ?? {}) as Record<string, unknown>;
+          const warn = Array.isArray(res.warnings) ? (res.warnings as string[]).join("; ") : "";
+          const extra = warn || (typeof res.file === "string" ? res.file : "");
+          toast(label + " OK", extra);
+        } else toast(label + ": failed", j.job.error, false);
         done();
         return;
       }

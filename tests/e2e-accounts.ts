@@ -145,6 +145,13 @@ const rst = await J("POST", `/api/users/${U2}/reset`);
 ok(rst.ok && rst.inviteUrl?.includes("#/set-password?token="), "admin reset → link");
 const token = rst.inviteUrl.split("token=")[1];
 ok((await J("POST", "/api/auth/set-password", { token, password: "OtherPassword123" }, "")).ok === true, "set-password via reset");
+// Short mail link (/r/<token>) → redirect to the SPA page.
+const shortR = await fetch(`${API}/r/${token}`, { redirect: "manual" });
+ok(shortR.status === 302 && (shortR.headers.get("location") ?? "") === `/#/set-password?token=${token}`, "short link /r/<token> → redirect");
+// A link already served must not stay valid; the code lets the UI
+// offer "resend a link" instead of a dead end.
+const reused: any = await J("POST", "/api/auth/set-password", { token, password: "OtherPassword123" }, "");
+ok(reused.ok !== true && reused.code === "invalid", "token already used → code invalid");
 const lu2 = await J("POST", "/api/auth/user-login", { email: "u2@ex.com", password: "OtherPassword123" }, "");
 ok(lu2.ok && lu2.role === "user", "user2 login after reset");
 // assignment + hard delete with transfer

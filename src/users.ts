@@ -118,9 +118,11 @@ export function newId(): string {
   return randomBytes(8).toString("hex");
 }
 
-/** New plaintext token (returned only once) + stored hash. */
+/** New plaintext token (returned only once) + stored hash.
+ *  128 bits (32 hex): plenty for a single-use, short-lived link, and short
+ *  enough that the full mail URL stays under 78 chars (no soft-wrap). */
 export function newRawToken(): string {
-  return randomBytes(32).toString("hex");
+  return randomBytes(16).toString("hex");
 }
 
 // ---------- users ----------
@@ -615,6 +617,20 @@ export function consumeToken(raw: string): { userId: string; kind: string } | nu
   if (!r || r.expires < Date.now()) return null;
   needDb().query("DELETE FROM acct_tokens WHERE token_hash = ?").run(h);
   return { userId: r.user_id, kind: r.kind };
+}
+
+/**
+ * Non-destructive lookup: lets the caller validate the account BEFORE burning
+ * the token (an inactive account must not consume the link), and tell
+ * "expired" apart from "unknown" for the UI/audit.
+ */
+export function peekToken(raw: string): { userId: string; kind: string; expired: boolean } | null {
+  const h = shaToken((raw ?? "").trim());
+  const r = needDb().query("SELECT user_id, kind, expires FROM acct_tokens WHERE token_hash = ?").get(h) as
+    | { user_id: string; kind: string; expires: number }
+    | null;
+  if (!r) return null;
+  return { userId: r.user_id, kind: r.kind, expired: r.expires < Date.now() };
 }
 
 export function deleteUserTokens(userId: string): void {

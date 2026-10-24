@@ -129,6 +129,97 @@ export async function runRestore(name: string, file: string, id: string, hv: HV 
   }
 }
 
+// ---------- snapshot restore ----------
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Clean snapshot restore (job). The old one-liner `virsh snapshot-revert`
+ * ran while the guest was running: libvirt then pivots the live disk under
+ * the running OS, which is exactly the "not clean" restore (and plain fails
+ * when the snapshot has memory state or was taken while the VM was off).
+ *
+ * Here: graceful shutdown → wait for "shut off" → revert (retry with
+ * `--force` for memory-state snapshots) → verify → restart the VM if it was
+ * running before. Any failure restores the original power state.
+ */
+export async function runSnapshotRevert(name: string, snap: string, id: string, hv: HV = curHV()): Promise<void> {
+  const j = jobs.get(id);
+  const T = HVS.length > 1 ? hv.name + "/" : "";
+  const dname = vmDisp(name);
+  const fail = (error: string) => {
+    if (j) { j.done = true; j.ok = false; j.error = error; }
+    audit("revert", T + dname, snap + " failed: " + error);
+    notify("vm.reverted", { hv: hv.name, vm: dname, snapshot: snap, ok: false, error });
+  };
+  try {
+    const state = (await vmState(name, hv)).toLowerCase();
+    if (!state) return fail("VM not found");
+    if (/crashed/.test(state)) return fail("VM is crashed - force it off first, then restore");
+    const wasUp = /running|paused|pmsuspended/.test(state);
+    const warnings: string[] = [];
+
+    if (wasUp) {
+      const sd = await run(virshCmd(["shutdown", name], hv));
+      if (sd.code !== 0) return fail("graceful shutdown failed: " + (sd.err || "exit " + sd.code));
+      let off = false;
+      for (let i = 0; i < 60; i++) {
+        await sleep(1000);
+        const st = (await vmState(name, hv).catch(() => "")).toLowerCase();
+        if (/shut off/.test(st)) { off = true; break; }
+      }
+      if (!off) {
+        return fail(
+          "VM did not shut down within 60s - stop it manually (or force-off) and retry the restore"
+        );
+      }
+    }
+
+    let r = await run(virshCmd(["snapshot-revert", name, snap], hv));
+    let forced = false;
+    if (r.code !== 0) {
+      // A snapshot that carries memory state refuses to revert on a shut-off
+      // domain; --force restores the disk state (memory is simply discarded).
+      const f = await run(virshCmd(["snapshot-revert", name, snap, "--force"], hv));
+      if (f.code === 0) { r = f; forced = true; } else r = f;
+    }
+    if (r.code !== 0) {
+      if (wasUp) await run(virshCmd(["start", name], hv));
+      return fail(r.err || "snapshot-revert failed");
+    }
+    if (forced) warnings.push("memory state not restored (disk only)");
+
+    // Soft verification: libvirt should now report `snap` as current.
+    const cur = await run(virshCmd(["snapshot-current", name, "--name"], hv));
+    const current = cur.code === 0 ? (cur.out.split("\n")[0] ?? "").trim() : "";
+    if (current && current !== snap) warnings.push("libvirt reports current snapshot '" + current + "'");
+
+    if (wasUp) {
+      const st = await run(virshCmd(["start", name], hv));
+      if (st.code !== 0) {
+        warnings.push("restored, but restart failed: " + (st.err || "exit " + st.code));
+      } else {
+        let up = false;
+        for (let i = 0; i < 30; i++) {
+          await sleep(500);
+          if (/running/.test((await vmState(name, hv).catch(() => "")).toLowerCase())) { up = true; break; }
+        }
+        if (!up) warnings.push("VM started but not running yet");
+      }
+    }
+
+    if (j) {
+      j.done = true;
+      j.ok = true;
+      j.result = { snapshot: snap, restarted: wasUp, warnings };
+    }
+    audit("revert", T + dname, snap + (warnings.length ? " (warnings: " + warnings.join("; ") + ")" : " ok"));
+    notify("vm.reverted", { hv: hv.name, vm: dname, snapshot: snap, ok: true, warnings });
+  } catch (e: any) {
+    fail(e?.message ?? String(e));
+  }
+}
+
 // ---------- scheduled automatic snapshots ----------
 // Named auto-YYYYMMDD-HHMM (sortable), disk-only + atomic: hot-safe.
 // Retention: NEVER touch anything but auto-* (manual ones are sacred).

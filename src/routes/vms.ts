@@ -9,7 +9,7 @@ import { CLOUD_IMAGES, ScheduleEntry, buildCloudMetaData, buildCloudNetworkConfi
 import { udb, vmDisp, vmIdOf } from "../store.js";
 import { createPending, deletePending, deleteVmName, getPending, getPendingByDisplay, getUserById, getVmMeta, listPending, resolveVmId, setVmMeta, setVmName, setVmPool, setVmQuota, unassignVm, vmOwner, vmPool, vmQuota } from "../users.js";
 import { effectiveUri, remoteHost, remoteWritableIsoDir, run, sshRun, virshCmd } from "../exec.js";
-import { listBackups, refreshPool, resolvePool, runBackup, runRestore, volHasBacking } from "../storage.js";
+import { listBackups, refreshPool, resolvePool, runBackup, runRestore, runSnapshotRevert, volHasBacking } from "../storage.js";
 import { CloudCreateOpts, buildAndUploadSeed, checkCloud } from "../cloud.js";
 import { pendingMail, sendMail, smtpConfigFromEnv } from "../smtp.js";
 import { curHV } from "../hv.js";
@@ -961,11 +961,13 @@ async function inspectFileDisks(name: string): Promise<{ disks?: FileDisk[]; err
             const snap = decodeURIComponent(parts[0] ?? "");
             if (!snap || !NAME_RE.test(snap)) return bad("invalid snapshot name", 400);
             if (parts[1] === "revert" && req.method === "POST") {
-              const r = await run(virshCmd(["snapshot-revert", name, snap]));
-              if (r.code !== 0) return bad(r.err || "cannot restore", 500);
-              audit("revert", T + dname, snap, req);
-              notify("vm.reverted", { hv: hv.name, vm: dname, snapshot: snap });
-              return Response.json({ ok: true, message: `VM restored to '${snap}'` });
+              // Async job: a clean restore shuts the guest down first (up to
+              // 60s), reverts, then restarts it - too long for one request.
+              const id = newJob(`revert ${dname}@${snap}`);
+              audit("revert", T + dname, snap + " (requested)", req);
+              notify("vm.reverted", { hv: hv.name, vm: dname, snapshot: snap, queued: true });
+              void runSnapshotRevert(name, snap, id, hv);
+              return Response.json({ ok: true, job: id, message: `restore of '${dname}' to '${snap}' started (job ${id})` });
             }
             if (!parts[1] && req.method === "DELETE") {
               const r = await run(virshCmd(["snapshot-delete", name, snap]));

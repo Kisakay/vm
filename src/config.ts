@@ -65,8 +65,20 @@ export const SERIAL_SSH_PUBLIC = (process.env.SERIAL_SSH_PUBLIC ?? "").trim()
 // Public app URL (invitation/reset links in mails).
 export const APP_URL = (CONSOLE_URL_BASE || `http://${HOST}:${PORT}`).trim().replace(/\/$/, "");
 // Outgoing SMTP (invitation + password reset). Empty = mails disabled (admin copies the URL).
-export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
-export const RESET_TTL_MS = 3600 * 1000;
+// TTLs are env-tunable: a mail can sit in a mailbox for a while, and a link
+// that expires before it is even opened is worse than a longer-lived one
+// (single-use + hashed, so the window is the only exposure).
+const inviteDays = Number(process.env.INVITE_TTL_DAYS ?? 7);
+const resetHours = Number(process.env.RESET_TTL_HOURS ?? 24);
+export const INVITE_TTL_MS = (Number.isFinite(inviteDays) && inviteDays > 0 ? inviteDays : 7) * 24 * 3600 * 1000;
+export const RESET_TTL_MS = (Number.isFinite(resetHours) && resetHours > 0 ? resetHours : 24) * 3600 * 1000;
+/** Human TTL for mail copy ("7 days", "24 hours"), kept in sync with the DB value. */
+export function ttlLabel(ms: number, unit: "hours" | "days" = "hours"): string {
+  const n = Math.max(1, Math.round(ms / (unit === "days" ? 86400000 : 3600000)));
+  return n + " " + (unit === "days" ? (n === 1 ? "day" : "days") : n === 1 ? "hour" : "hours");
+}
+export const INVITE_TTL_LABEL = ttlLabel(INVITE_TTL_MS, "days");
+export const RESET_TTL_LABEL = ttlLabel(RESET_TTL_MS, "hours");
 export const NAME_RE = /^[a-zA-Z0-9._-]+$/;
 export const ACTIONS = new Set(["start", "shutdown", "reboot", "destroy", "suspend", "resume", "autostart", "noautostart"]);
 export let APP_VERSION = "dev";

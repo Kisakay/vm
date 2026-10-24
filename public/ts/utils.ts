@@ -31,6 +31,53 @@ export function esc(s: unknown): string {
   );
 }
 
+/** Stable avatar colour derived from an account email/name. */
+export function avatarColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return "hsl(" + (h % 360) + " 55% 45%)";
+}
+
+/**
+ * Account avatar (always rendered): uploaded photo when the account has one,
+ * deterministic coloured initial placeholder otherwise. Keeps every account
+ * visually identified in lists/nav instead of showing a blank slot.
+ */
+export function acctAvatar(
+  u: { id?: string; email?: string; first_name?: string; last_name?: string; avatar?: string },
+  size = 28,
+  cls = "",
+  id = ""
+): string {
+  const label = ((u.first_name ?? "") + " " + (u.last_name ?? "")).trim() || u.email || "?";
+  const initial = (label.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+  const img =
+    u.avatar && u.id
+      ? '<img src="/api/avatar/' + encodeURIComponent(u.id) + '" alt="" loading="lazy" onerror="this.remove()">'
+      : "";
+  return (
+    '<span class="acct-av' +
+    (cls ? " " + cls : "") +
+    '"' +
+    (id ? ' id="' + esc(id) + '"' : "") +
+    ' title="' +
+    esc(label) +
+    '" style="width:' +
+    size +
+    "px;height:" +
+    size +
+    "px;font-size:" +
+    Math.round(size * 0.42) +
+    "px;--av:" +
+    avatarColor(u.email || label) +
+    '"><span class="acct-av-ini">' +
+    esc(initial) +
+    "</span>" +
+    img +
+    "</span>"
+  );
+}
+
 export function mib(v: number): number {
   return Math.round(v / 1024);
 }

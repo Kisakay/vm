@@ -1,5 +1,5 @@
 // mailer.ts - Best-effort sending (invitation, reset, assignment).
-import { APP_URL } from "./config.js";
+import { APP_URL, INVITE_TTL_LABEL, RESET_TTL_LABEL } from "./config.js";
 import { smtpConfigFromEnv, sendMail, inviteMail, resetMail, assignedMail } from "./smtp.js";
 
 export async function sendInvite(email: string, raw: string): Promise<void> {
@@ -8,7 +8,7 @@ export async function sendInvite(email: string, raw: string): Promise<void> {
     console.error("[smtp] not configured - forward the invite manually to " + email);
     return;
   }
-  const m = inviteMail(APP_URL, email, raw);
+  const m = inviteMail(APP_URL, email, raw, INVITE_TTL_LABEL);
   try {
     await sendMail(cfg, email, m.subject, m.text, m.html);
   } catch (e: any) {
@@ -22,7 +22,7 @@ export async function sendReset(email: string, raw: string): Promise<void> {
     console.error("[smtp] not configured - reset requested for " + email + " (no mail sent)");
     return;
   }
-  const m = resetMail(APP_URL, email, raw);
+  const m = resetMail(APP_URL, email, raw, RESET_TTL_LABEL);
   try {
     await sendMail(cfg, email, m.subject, m.text, m.html);
   } catch (e: any) {

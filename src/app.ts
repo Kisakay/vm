@@ -285,6 +285,20 @@ export const server = Bun.serve<{ target?: { host: string; port: number }; sock?
       if (!upgraded) return new Response("upgrade failed", { status: 500 });
       return undefined as unknown as Response;
     }
+    // Short recovery link used in emails: /r/<token> → SPA page.
+    // Why: the old `/#/set-password?token=<64 hex>` URL was long enough that
+    // some mail clients/relays soft-wrapped it; the clicked link then carried
+    // a truncated token → "invalid or expired link". Keep 302 (no cache) so a
+    // second click re-opens the form (the token is only consumed on POST).
+    {
+      const rec = p.match(/^\/r\/([0-9a-f]{16,64})\/?$/);
+      if (rec) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: `/#/set-password?token=${rec[1]}`, ...NO_STORE },
+        });
+      }
+    }
     if (p.startsWith("/api/")) {
       return handleApi(req, url, p);
     }
