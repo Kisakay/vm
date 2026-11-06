@@ -48,6 +48,7 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 | `LIBVIRT_KNOWN_HOSTS_VERIFY` | `normal` | `normal` (safe) or `ignore` (TOFU, logged warning) |
 | `REMOTE_ISO_DIRS` / `IMAGE_DIR` / `ISO_DIR` | `/var/lib/libvirt/isos,…` / `/var/lib/libvirt/images` | ISO folders (remote vs local) |
 | `VNC_LISTEN` | `127.0.0.1` local, `0.0.0.0` remote | graphics listen of created VMs |
+| `HOST_IFACE` | empty (auto-detect) | physical LAN interface of the hypervisor (preferred `primary` in host stats). Set it when the NIC name is unstable (USB adapter) |
 | `NOVNC_DIR` / `CONSOLE_URL_BASE` / `APP_URL` | empty | noVNC statics, public URL base, mail links |
 | `BACKUP_DIR` / `BACKUP_KEEP` | `/var/lib/libvirt/backups` / `3` | qcow2 backups + rotation |
 | `POOL_ALERT_PCT` | `90` | thin-provisioning threshold (banner) |
@@ -111,7 +112,19 @@ sudo cat /var/lib/kisavm/ssh/id_hv.pub      # add to every hypervisor's authoriz
 <details>
 <summary>Module options</summary>
 
-`package`, `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
+`package`, `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`, `hostIface`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
+
+`hostIface` deserves a word: it names the hypervisor's physical LAN interface.
+Set it when that NIC is a USB adapter - the kernel renames it on every port
+change (`enp1s0u1` → `enp2s0u2`), and a VM whose `<interface>` still carries
+the old name only says so at start time (`Unable to get index for interface
+<old>: No such device`), so the panel looks healthy while nothing boots.
+Setting it enables `kisavm-iface-repair.service` (oneshot, before the panel, at
+every boot and `nixos-rebuild switch`) plus the `kisavm-iface-repair` command
+for a manual run. It rewrites a `dev=` only when it sits inside an
+`<interface>` (or a network `<forward>`) **and** the device is absent from the
+hypervisor - a NIC pointing at a live interface is never touched, and a
+running domain keeps its live NIC until its next boot.
 
 </details>
 

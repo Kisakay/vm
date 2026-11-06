@@ -4,7 +4,7 @@ import { curHV } from "./hv.js";
 import { run, virshCmd, sshRun } from "./exec.js";
 import { parseDommemstat, parsePoolInfo, parseProcNetDev } from "./lib.js";
 import { parseDominfo } from "./vms.js";
-import { POOL_ALERT_PCT } from "./config.js";
+import { HOST_IFACE, POOL_ALERT_PCT } from "./config.js";
 import { readFileSync } from "node:fs";
 
 export async function readNet(hv: HV = curHV()): Promise<Array<{ name: string; rx: number; tx: number }>> {
@@ -73,7 +73,10 @@ export async function getHostStats(): Promise<{
     txRate: Math.max(0, (m2[n.name].tx - n.tx) / dt),
   }));
   const virt = /^(lo|vnet\d*|virbr\d*|docker\d*|br-[0-9a-f]+|veth[0-9a-f]+|tap\d*)$/;
-  const primary = ifaces.find((i) => !virt.test(i.name) && i.rxRate + i.txRate > 0)
+  // HOST_IFACE wins when it is actually present (a renamed NIC must not pin
+  // the card to a stale name): otherwise fall back to the busiest physical one.
+  const primary = (HOST_IFACE ? ifaces.find((i) => i.name === HOST_IFACE) : undefined)
+    ?? ifaces.find((i) => !virt.test(i.name) && i.rxRate + i.txRate > 0)
     ?? ifaces.find((i) => !virt.test(i.name)) ?? ifaces[0] ?? null;
   const poolInfo = pool.code === 0 ? parsePoolInfo(pool.out) : null;
   const poolPct = poolInfo && poolInfo.capacity ? (poolInfo.allocation / poolInfo.capacity) * 100 : 0;

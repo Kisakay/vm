@@ -24,6 +24,12 @@ export const LIBVIRT_KNOWN_HOSTS_VERIFY = process.env.LIBVIRT_KNOWN_HOSTS_VERIFY
 export const NOVNC_DIR = process.env.NOVNC_DIR ?? ""; // e.g. ${pkgs.novnc}/share/webapps/novnc (empty = console disabled)
 export const CONSOLE_URL_BASE = (process.env.CONSOLE_URL_BASE ?? "").trim(); // e.g. https://vm.example.com (default: http://HOST:PORT)
 export const VNC_LISTEN = process.env.VNC_LISTEN ?? (REMOTE ? "0.0.0.0" : "127.0.0.1");
+// Physical LAN interface of the hypervisor (e.g. enp2s0u2). Hardware
+// changes (USB NIC, new slot) rename it, which breaks every VM NIC bound to
+// the old name, so it is configuration, never a literal: preferred "primary"
+// in the host stats and macvtap source for LAN-attached VM NICs.
+// Empty = auto-detect (busiest non-virtual iface).
+export const HOST_IFACE = (process.env.HOST_IFACE ?? "").trim();
 export const CONSOLE_TOKEN_TTL_MS = 90_000;
 // Roles: historic admin key + optional `role:key` file (reader = GET only).
 export const API_KEYS_FILE = process.env.API_KEYS_FILE ?? "";

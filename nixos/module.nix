@@ -3,6 +3,23 @@ let
   cfg = config.services.kisavm;
   json = pkgs.formats.json { };
   hypervisorsJson = json.generate "hypervisors.json" cfg.hypervisors;
+  # First node = the one whose NICs the repair walks (single-host deployments).
+  hv0 = if cfg.hypervisors == [ ] then null else builtins.head cfg.hypervisors;
+  repairUri =
+    if hv0 == null then ""
+    else hv0.uri + (if lib.hasInfix "?" hv0.uri then "&" else "?")
+         + "keyfile=${cfg.dataDir}/ssh/id_hv&known_hosts=${cfg.dataDir}/ssh/known_hosts_hv";
+  # A renamed host NIC (USB adapter moving port) leaves every VM unable to
+  # start; the script repoints the dead names onto hostIface. Also installed as
+  # a command so it can be run by hand after re-plugging a cable.
+  ifaceRepair = pkgs.writeShellScriptBin "kisavm-iface-repair" (''
+    export PATH=${lib.makeBinPath (with pkgs; [ libvirt openssh coreutils gnugrep gawk ])}:$PATH
+    HOST_IFACE="''${HOST_IFACE:-${cfg.hostIface}}"
+    HV_URI="''${HV_URI:-${repairUri}}"
+    HV_SSH="''${HV_SSH:-${if hv0 == null then "" else hv0.ssh}}"
+    HV_KEY="''${HV_KEY:-${cfg.dataDir}/ssh/id_hv}"
+    HV_KNOWN_HOSTS="''${HV_KNOWN_HOSTS:-${cfg.dataDir}/ssh/known_hosts_hv}"
+  '' + builtins.readFile "${cfg.package}/nixos/iface-repair.sh");
 in
 {
   options.services.kisavm = {
@@ -61,6 +78,16 @@ in
     };
 
     libvirtPool = lib.mkOption { type = lib.types.str; default = "default"; description = "Default libvirt pool (single-host mode)."; };
+    hostIface = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "enp2s0u2";
+      description = ''
+        Physical LAN interface of the hypervisor (HOST_IFACE). Exposed because
+        a hardware change renames it (USB NIC, new slot) and every VM NIC bound
+        to the old name then fails to start. Empty = auto-detect.
+      '';
+    };
     isoDirs = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "/var/lib/libvirt/isos" ]; description = "Remote ISO directories (REMOTE_ISO_DIRS)."; };
     backupDir = lib.mkOption { type = lib.types.str; default = "/var/lib/libvirt/backups"; description = "qcow2 backup directory (on the hypervisor in remote mode)."; };
     backupKeep = lib.mkOption { type = lib.types.int; default = 3; description = "Backup rotation count per VM."; };
@@ -142,7 +169,8 @@ in
       (pkgs.writeShellScriptBin "vm" ''
         exec ${pkgs.bash}/bin/bash ${cfg.package}/bin/vm "$@"
       '')
-    ] ++ lib.optionals cfg.manageLibvirtd [ pkgs.libvirt pkgs.virt-manager pkgs.qemu_kvm ];
+    ] ++ lib.optionals (cfg.hostIface != "") [ ifaceRepair ]
+      ++ lib.optionals cfg.manageLibvirtd [ pkgs.libvirt pkgs.virt-manager pkgs.qemu_kvm ];
 
     systemd.tmpfiles.rules = [
       "d ${cfg.dataDir} 0700 ${cfg.user} ${cfg.user} -"
@@ -204,6 +232,24 @@ in
 
     networking.firewall.allowedTCPPorts = lib.mkIf (cfg.serialSsh != null && cfg.openFirewallForSerialSsh) [ cfg.serialSsh.port ];
 
+
+    # Repoint stale VM NICs before the panel comes up: the hypervisor's NIC is
+    # renamed by hardware changes, and a VM left on the old name only fails at
+    # start time ("Unable to get index for interface …"). No-op when every NIC
+    # already names a live interface.
+    systemd.services.kisavm-iface-repair = lib.mkIf (cfg.hostIface != "") {
+      description = "KisaVM - repoint stale VM NICs onto hostIface";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "kisavm.service" ];
+      after = [ "network-online.target" ] ++ lib.optionals cfg.manageLibvirtd [ "libvirtd.service" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${ifaceRepair}/bin/kisavm-iface-repair";
+      };
+    };
+
     systemd.services.kisavm = {
       description = "KisaVM - QEMU/KVM VM dashboard";
       wantedBy = [ "multi-user.target" ];
@@ -221,6 +267,7 @@ in
           SSH_KEY_FILE = "${cfg.dataDir}/ssh/id_hv";
           SSH_KNOWN_HOSTS_FILE = "${cfg.dataDir}/ssh/known_hosts_hv";
           LIBVIRT_POOL = cfg.libvirtPool;
+          HOST_IFACE = cfg.hostIface;
           REMOTE_ISO_DIRS = lib.concatStringsSep "," cfg.isoDirs;
           BACKUP_DIR = cfg.backupDir;
           BACKUP_KEEP = toString cfg.backupKeep;
