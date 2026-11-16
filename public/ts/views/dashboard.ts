@@ -192,9 +192,9 @@ export function paintHostData(j: HostStats): void {
       bar(t("hv_cpu") + " · " + esc(cores) + " " + t("hv_cores"), cpu.toFixed(1) + " %", cpu) +
       bar(
         t("hv_mem"),
-        (usedMiB / 1024).toFixed(1) +
+        (totalMiB ? (usedMiB / 1024).toFixed(1) : "?") +
           " / " +
-          (totalMiB / 1024).toFixed(1) +
+          (totalMiB ? (totalMiB / 1024).toFixed(1) : "?") +
           " " +
           memU().g +
           (cacheMiB > 0 ? " <small>(+" + (cacheMiB / 1024).toFixed(1) + " cache)</small>" : ""),
@@ -318,7 +318,7 @@ export async function paintGlobalResources(): Promise<void> {
   box.innerHTML =
     '<div style="display:grid;gap:14px">' +
     bar(t("st_cpu"), cpuA + " / " + cpuT + " vCPU", cpuT ? (cpuA / cpuT) * 100 : 0) +
-    bar(t("st_ram"), (memA / 1024 / 1024).toFixed(1) + " / " + (memT / 1024 / 1024).toFixed(1) + " " + g, memT ? (memA / memT) * 100 : 0) +
+    bar(t("st_ram"), (memA / 1024 / 1024).toFixed(1) + " / " + (memT ? (memT / 1024 / 1024).toFixed(1) : "?") + " " + g, memT ? (memA / memT) * 100 : 0) +
     (poolT ? bar(t("hv_pool"), (poolA / 1073741824).toFixed(1) + " / " + (poolT / 1073741824).toFixed(1) + " " + g, (poolA / poolT) * 100) : "") +
     '<div style="display:grid;gap:3px;margin-top:2px">' +
     per.join("") +

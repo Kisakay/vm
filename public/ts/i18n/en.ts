@@ -4,7 +4,7 @@ export const en: Dict = {
   act_none: "No actions yet.",
   act_title: "Recent activity",
   api_key: "API key",
-  app_sub: "Paste your API key to manage your machines.<br>It stays in this tab, never in the URL.",
+  app_sub: "Sign in with your KisaVM account.<br>Your session stays in this tab only.",
   splash_loading: "Connecting to the panel…",
   bulk_delete: "Delete",
   bulk_start: "Start",

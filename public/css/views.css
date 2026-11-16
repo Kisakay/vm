@@ -294,6 +294,8 @@ table.tbl td.u-actions{white-space:nowrap}
   color:color-mix(in srgb, #f87171 60%, var(--txt));font-size:13px;border-radius:8px;padding:10px 12px;text-align:left}
 .err.show{display:flex}
 .login-card .btn-default{width:100%;margin-top:16px}
+#login-forgot{color:var(--mut);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--mut) 45%,transparent);text-underline-offset:3px;border-radius:4px;transition:color .15s var(--ease)}
+#login-forgot:hover{color:var(--txt)}
 .trust{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:18px;padding-top:16px;
   border-top:1px solid var(--border-soft);font-size:12px;color:var(--faint)}
 #login.shake .login-card{animation:shake .35s}

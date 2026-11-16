@@ -162,9 +162,13 @@ function filteredPending(): PendingVm[] {
 /** "Pending setup" cards (above the list, in both modes). */
 function paintPending(host: HTMLElement): void {
   const list = filteredPending();
+  // Nothing pending: no wrapper at all (an empty grid item used to take the
+  // first cell of #cards, shifting every VM card one column to the right).
+  if (!list.length) return;
   const wrap = document.createElement("div");
   wrap.className = "grid";
-  wrap.style.marginBottom = list.length ? "14px" : "0";
+  // Full-width row above the VM cards (it is itself a grid item of #cards).
+  wrap.style.gridColumn = "1 / -1";
   list.forEach((p) => {
     const el = document.createElement("div");
     el.className = "card vmcard";

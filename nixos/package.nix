@@ -1,7 +1,7 @@
 # KisaVM package: Rust server (server/) + prebuilt frontend (dist/js) +
 # static assets (public/), laid out like a repo checkout so the module can
 # keep using ${pkg}/public, ${pkg}/bin/vm and ${pkg}/nixos/iface-repair.sh.
-{ lib, rustPlatform, bun, pkg-config, sqlite, src ? ../. }:
+{ lib, rustPlatform, bun, pkg-config, sqlite, cacert, src ? ../. }:
 
 let
   manifest = (lib.importTOML ../server/Cargo.toml).package;
@@ -27,6 +27,9 @@ rustPlatform.buildRustPackage {
 
   # Unit tests run in the sandbox; the ones needing virsh/ssh do not exist.
   doCheck = true;
+  # HTTP clients need a CA store to be built, even when tests stay offline.
+  nativeCheckInputs = [ cacert ];
+  preCheck = "export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt";
 
   postInstall = ''
     mkdir -p $out/nixos

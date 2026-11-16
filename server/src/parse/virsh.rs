@@ -319,7 +319,7 @@ pub struct OsInfo {
 /// the meaningful signals (libosinfo id, `<description>`, disk source paths,
 /// domain name) and short tokens (`arch`, `win…`) must start a word.
 pub fn detect_os(xml: &str, name: &str) -> OsInfo {
-    let meta = re!(r#"libosinfo:os[^>]*id="([^"]+)""#)
+    let meta = re!(r#"libosinfo:os[^>]*\bid=["']([^"']+)["']"#)
         .captures(xml)
         .map(|c| c[1].to_lowercase())
         .unwrap_or_default();
@@ -1168,4 +1168,17 @@ mod tests {
         let t = format!("{}  other.img\r\n{h} *noble-server-cloudimg-amd64.img\r\n", "b".repeat(64));
         assert_eq!(parse_sums_line(&t, "noble-server-cloudimg-amd64.img"), Some(h));
     }
+
+#[cfg(test)]
+mod osinfo_quote_tests {
+    use super::*;
+    #[test]
+    fn libosinfo_id_single_or_double_quotes() {
+        for q in ['"', '\''] {
+            let xml = format!("<domain><metadata><libosinfo:os id={q}http://debian.org/debian/12{q}/></metadata></domain>");
+            assert_eq!(detect_os(&xml, "vm1").label, "Debian", "quote {q}");
+        }
+    }
+}
+
 }
