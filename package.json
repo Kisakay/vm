@@ -8,7 +8,7 @@
     "build:front": "bun run scripts/build-front.ts",
     "watch:front": "bun run scripts/build-front.ts --watch",
     "genkey": "bun run scripts/genkey.ts",
-    "test": "bun run tests/lib.test.ts && bun run public/ts/charts.test.ts && bun run public/ts/views/isos.test.ts && bun run public/ts/ui-theme.test.ts && bun run public/ts/qr.test.ts && bun run public/ts/ui.test.ts",
+    "test": "bun run tests/lib.test.ts && bun run public/ts/charts.test.ts && bun run public/ts/views/isos.test.ts && bun run public/ts/ui-theme.test.ts && bun run public/ts/qr.test.ts && bun run public/ts/ui.test.ts && bun run public/ts/format.test.ts",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
     "sprite": "bun run scripts/sprite.ts"
   },

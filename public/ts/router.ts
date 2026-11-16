@@ -1,4 +1,4 @@
-import { parseHash, go, setRenderer } from "./nav.js";
+import { parseHash, go, setRenderer, bumpView } from "./nav.js";
 import type { RouteName } from "./types.js";
 import { t } from "./i18n/index.js";
 import { $ } from "./utils.js";
@@ -52,6 +52,7 @@ export function renderCurrent(): void {
 }
 
 export function route(): void {
+  bumpView();
   stopDetail();
   stopSerial();
   stopAllTimers();
