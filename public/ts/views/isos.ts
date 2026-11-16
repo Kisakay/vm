@@ -2,7 +2,7 @@ import { ic, esc } from "../utils.js";
 import { ISO_CACHE } from "../store.js";
 import { getBearer } from "../store.js";
 import { api, fetchISOs } from "../api.js";
-import { view, toast, logA, skelCards } from "../ui.js";
+import { view, toast, logA, skelCards, emptyLine, errLine } from "../ui.js";
 import { t, fmtB } from "../i18n/index.js";
 import { go } from "../nav.js";
 import type { IsoDownload } from "../types.js";
@@ -229,7 +229,7 @@ export function uploadIso(file: File): void {
       refreshIsosView();
     } else {
       const err = (j && j.error) || "HTTP " + xhr.status;
-      stat.textContent = "Failed: " + err;
+      stat.textContent = t("job_failed") + " : " + err;
       toast("Upload", err, false);
     }
     setTimeout(() => {
@@ -454,7 +454,7 @@ export async function refreshIsosView(): Promise<void> {
     const box = document.getElementById("iso-list");
     if (!box) return;
     if (!ISO_CACHE.length) {
-      box.innerHTML = '<p class="card-d">' + t("iso_none") + "</p>";
+      box.innerHTML = '<div style="grid-column:1/-1">' + emptyLine("disc-3", t("iso_none")) + "</div>";
       return;
     }
     box.innerHTML = ISO_CACHE.map((f) => {
@@ -491,7 +491,7 @@ export async function refreshIsosView(): Promise<void> {
     });
   } catch (e) {
     const box2 = document.getElementById("iso-list");
-    if (box2) box2.innerHTML = '<p class="card-d">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    if (box2) box2.innerHTML = '<div style="grid-column:1/-1">' + errLine(t("msg_err") + " : " + (e instanceof Error ? e.message : String(e))) + "</div>";
   }
 }
 

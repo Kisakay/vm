@@ -2,7 +2,7 @@ import { ic, esc, input } from "../utils.js";
 import { api, fetchISOs } from "../api.js";
 import { view, toast, logA } from "../ui.js";
 import { t, tr, fmtB, memU } from "../i18n/index.js";
-import { go } from "../nav.js";
+import { go, viewAlive } from "../nav.js";
 import { dropMenuHTML, bindDropMenu } from "../dropmenu.js";
 import { brandTile } from "./isos.js";
 import type { IsoFile, PoolInfo } from "../types.js";
@@ -39,6 +39,8 @@ export interface WizardState {
 }
 
 let WZ: WizardState | null = null;
+/** True while the wizard is the displayed view (async loads finish late). */
+let wzAlive: () => boolean = () => false;
 
 export function vCreate(): void {
   let pre: string | null = null;
@@ -48,6 +50,7 @@ export function vCreate(): void {
   } catch {
     /* storage unavailable */
   }
+  wzAlive = viewAlive();
   WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", users: [], owner: "", quota: "", description: "", expiresAt: "", delegate: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
@@ -87,7 +90,9 @@ export function vCreate(): void {
 }
 
 function paintWizard(): void {
-  if (!WZ) return;
+  // ISOs / pools / accounts resolve after the user may have left #/create:
+  // repainting then replaced the new page (dashboard…) with the wizard.
+  if (!WZ || !wzAlive()) return;
   const s = WZ.step;
   // Order: 1 General → 2 Resources → 3 Software (image + possible delegation).
   const titles = [t("w_s1"), t("w_s3"), t("w_s2")];

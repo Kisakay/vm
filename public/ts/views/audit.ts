@@ -1,8 +1,9 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
-import { view, skelRows } from "../ui.js";
+import { view, skelRows, emptyLine, errLine } from "../ui.js";
 import { t } from "../i18n/index.js";
 import type { AuditEntry } from "../types.js";
+import { localStamp } from "../format.js";
 
 let AUDIT_LIMIT = 100;
 
@@ -44,7 +45,7 @@ export async function refreshAudit(): Promise<void> {
     const j = (await api("/api/audit?limit=" + AUDIT_LIMIT)) as { entries: AuditEntry[] };
     const list = j.entries || [];
     box.innerHTML = list.length
-      ? '<table class="tbl"><tr><th>' +
+      ? '<div class="tblwrap"><table class="tbl"><tr><th>' +
         t("audit_th_time") +
         "</th><th>" +
         t("audit_th_action") +
@@ -58,7 +59,7 @@ export async function refreshAudit(): Promise<void> {
             e.raw
               ? '<tr><td colspan="4" class="mono" style="font-size:12px">' + esc(e.raw) + "</td></tr>"
               : "<tr><td class=\"mono\" style=\"font-size:12px;white-space:nowrap\">" +
-                esc((e.t || "").replace("T", " ").slice(0, 19)) +
+                esc(localStamp(e.t)) +
                 '</td><td><span class="badge">' +
                 esc(e.action || "?") +
                 '</span></td><td class="mono">' +
@@ -69,9 +70,9 @@ export async function refreshAudit(): Promise<void> {
                 "</td></tr>"
           )
           .join("") +
-        "</table>"
-      : '<p class="card-d">' + t("audit_none") + "</p>";
+        "</table></div>"
+      : emptyLine("scroll-text", t("audit_none"));
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("audit_fail") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("audit_fail") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }

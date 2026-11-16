@@ -53,21 +53,34 @@ function allItems(): PalItem[] {
   return admin ? list : list.filter((i) => !i.admin && !i.owner);
 }
 
+let lastFocus: HTMLElement | null = null;
+
+function isOpen(): boolean {
+  return $("#palette").classList.contains("open");
+}
+
 export function openPalette(): void {
+  if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   $("#palette").classList.add("open");
   const input = $("#pal-input") as HTMLInputElement;
   input.value = "";
   input.placeholder = t("pal_ph");
+  input.setAttribute("aria-label", t("pal_ph"));
   paintPal("");
   setTimeout(() => input.focus(), 30);
 }
 
 export function closePalette(): void {
+  if (!isOpen()) return;
   $("#palette").classList.remove("open");
+  // Give the focus back to whatever opened the palette (button, page…).
+  const back = lastFocus;
+  lastFocus = null;
+  if (back && back.isConnected) back.focus();
 }
 
 function paintPal(q: string): void {
-  const query = (q || "").toLowerCase();
+  const query = (q || "").trim().toLowerCase();
   items = allItems()
     .filter((i) => i.label.toLowerCase().indexOf(query) !== -1)
     .slice(0, 9);
@@ -79,6 +92,10 @@ function paintPal(q: string): void {
           (it, x) =>
             '<div class="palitem' +
             (x === 0 ? " sel" : "") +
+            '" role="option" id="pal-opt-' +
+            x +
+            '" aria-selected="' +
+            (x === 0 ? "true" : "false") +
             '" data-x="' +
             x +
             '">' +
@@ -90,17 +107,42 @@ function paintPal(q: string): void {
             "</small></div>"
         )
         .join("")
-    : '<div style="padding:18px;text-align:center;color:var(--faint);font-size:13px">' + t("pal_nothing") + "</div>";
+    : '<div class="pal-empty">' + ic("search") + "<span>" + esc(t("pal_nothing")) + "</span></div>";
   $all("#pal-list .palitem").forEach((el) => {
-    el.addEventListener("click", () => {
-      closePalette();
-      items[Number(el.getAttribute("data-x"))]?.run();
+    el.addEventListener("click", () => runAt(Number(el.getAttribute("data-x"))));
+    // Mouse and keyboard share one highlight (Enter runs what is shown).
+    el.addEventListener("mousemove", () => {
+      const x = Number(el.getAttribute("data-x"));
+      if (x !== idx) {
+        idx = x;
+        paintSel();
+      }
     });
   });
+  paintSel();
+}
+
+function runAt(x: number): void {
+  const it = items[x];
+  if (!it) return;
+  // Close without restoring focus: the action navigates / opens elsewhere.
+  lastFocus = null;
+  closePalette();
+  it.run();
 }
 
 function paintSel(): void {
-  $all("#pal-list .palitem").forEach((el, x) => el.classList.toggle("sel", x === idx));
+  const input = document.getElementById("pal-input");
+  $all("#pal-list .palitem").forEach((el, x) => {
+    const on = x === idx;
+    el.classList.toggle("sel", on);
+    el.setAttribute("aria-selected", on ? "true" : "false");
+    if (on) el.scrollIntoView({ block: "nearest" });
+  });
+  if (input) {
+    if (items.length) input.setAttribute("aria-activedescendant", "pal-opt-" + idx);
+    else input.removeAttribute("aria-activedescendant");
+  }
 }
 
 export function initPalette(getKey: () => string): void {
@@ -112,21 +154,40 @@ export function initPalette(getKey: () => string): void {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (!getKey()) return;
-      const pal = $("#palette");
-      if (pal.classList.contains("open")) closePalette();
+      if (isOpen()) closePalette();
       else openPalette();
       return;
     }
-    if (!$("#palette").classList.contains("open")) return;
-    if (e.key === "Escape") closePalette();
+    if (!isOpen()) return;
+    if (e.key === "Escape") {
+      // Handled here: the global Escape (clear machine selection) must not fire too.
+      e.preventDefault();
+      closePalette();
+      return;
+    }
+    if (e.key === "Tab") {
+      // Modal: focus stays in the search field (was escaping to the page behind).
+      e.preventDefault();
+      ($("#pal-input") as HTMLInputElement).focus();
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      idx = (idx + (e.key === "ArrowDown" ? 1 : -1) + Math.max(items.length, 1)) % Math.max(items.length, 1);
+      const n = Math.max(items.length, 1);
+      idx = (idx + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
       paintSel();
+      return;
+    }
+    if (e.key === "Home" || e.key === "End") {
+      if (!items.length) return;
+      e.preventDefault();
+      idx = e.key === "Home" ? 0 : items.length - 1;
+      paintSel();
+      return;
     }
     if (e.key === "Enter" && items[idx]) {
-      closePalette();
-      items[idx].run();
+      e.preventDefault();
+      runAt(idx);
     }
   });
 }

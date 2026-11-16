@@ -69,12 +69,34 @@ export async function vSerial(name: string): Promise<void> {
     el.classList.toggle("badge-ok", ok === true);
   };
 
+  // Cleanup is registered up-front and every await re-checks it: leaving the
+  // page while xterm or the ticket was loading used to open the WebSocket
+  // afterwards - an orphan `virsh console` attach (exclusive: the next
+  // attach on that VM failed) plus a resize listener and terminal never freed.
+  let alive = true;
+  let ws: WebSocket | null = null;
+  let term: any = null;
+  let onResize: (() => void) | null = null;
+  cleanup = () => {
+    alive = false;
+    if (onResize) window.removeEventListener("resize", onResize);
+    try {
+      ws?.close();
+    } catch {
+      /* already closed */
+    }
+    try {
+      term?.dispose();
+    } catch {
+      /* already disposed */
+    }
+  };
   try {
     await loadScript("/xterm/xterm.js", "Terminal");
     await loadScript("/xterm/addon-fit.js", "FitAddon");
     const el = document.getElementById("term");
-    if (!el) return;
-    const term = new Terminal({
+    if (!alive || !el) return;
+    term = new Terminal({
       cursorBlink: true,
       fontSize: 14,
       scrollback: 5000,
@@ -84,7 +106,7 @@ export async function vSerial(name: string): Promise<void> {
     term.loadAddon(fit);
     term.open(el);
     fit.fit();
-    const onResize = () => {
+    onResize = () => {
       try {
         fit.fit();
       } catch {
@@ -96,45 +118,34 @@ export async function vSerial(name: string): Promise<void> {
     const j = (await api("/api/vms/" + encodeURIComponent(name) + "/serial-ticket", { method: "POST" })) as {
       path: string;
     };
+    if (!alive) return;
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
-    const ws = new WebSocket(proto + location.host + j.path);
-    let alive = true;
-    cleanup = () => {
-      alive = false;
-      window.removeEventListener("resize", onResize);
-      try {
-        ws.close();
-      } catch {
-        /* already closed */
-      }
-      try {
-        term.dispose();
-      } catch {
-        /* already disposed */
-      }
-    };
+    const sock = new WebSocket(proto + location.host + j.path);
+    // Binary frames (Rust backend may relay raw bytes): ArrayBuffer, not Blob.
+    sock.binaryType = "arraybuffer";
+    ws = sock;
     term.onData((d: string) => {
       try {
-        if (ws.readyState === WebSocket.OPEN) ws.send(d);
+        if (sock.readyState === WebSocket.OPEN) sock.send(d);
       } catch {
         /* socket closed */
       }
     });
-    ws.onopen = () => setSt(t("st_running"), true);
-    ws.onmessage = (ev: MessageEvent) => {
+    sock.onopen = () => setSt(t("st_running"), true);
+    sock.onmessage = (ev: MessageEvent) => {
       try {
         term.write(typeof ev.data === "string" ? ev.data : new Uint8Array(ev.data as ArrayBuffer));
       } catch {
         /* terminal closed */
       }
     };
-    ws.onclose = () => {
+    sock.onclose = () => {
       if (!alive) return;
       setSt(t("serial_closed"), false);
     };
-    ws.onerror = () => {
+    sock.onerror = () => {
       try {
-        ws.close();
+        sock.close();
       } catch {
         /* already closed */
       }
@@ -142,6 +153,7 @@ export async function vSerial(name: string): Promise<void> {
     term.focus();
     logA("serial console → " + name);
   } catch (e) {
+    if (!alive) return;
     const msg = e instanceof Error ? e.message : String(e);
     setSt(t("serial_fail") + " : " + msg, false);
     toast(t("serial_fail"), msg, false);

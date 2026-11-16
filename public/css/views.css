@@ -298,16 +298,27 @@ table.tbl td.u-actions{white-space:nowrap}
   border-top:1px solid var(--border-soft);font-size:12px;color:var(--faint)}
 #login.shake .login-card{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
-dialog{border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--txt);padding:0;width:400px;max-width:92vw}
-dialog::backdrop{background:rgba(0,0,0,.6)}
-[data-theme="light"] dialog::backdrop{background:rgba(0,0,0,.35)}
-#toasts{position:fixed;bottom:16px;right:16px;z-index:60;display:grid;gap:8px;justify-items:end}
-.toast{pointer-events:auto;width:360px;max-width:92vw;border-radius:12px;border:1px solid var(--border);
-  background:var(--card);padding:13px 15px;font-size:13.5px;display:flex;gap:10px;box-shadow:var(--shadow);
-  animation:tin .22s ease-out}
-.toast.ok{border-color:color-mix(in srgb, #34d399 45%, transparent)} .toast.err{border-color:color-mix(in srgb, #f87171 45%, transparent)}
-.toast .ic{width:16px;height:16px;margin-top:2px;flex:none} .toast.ok .ic{color:color-mix(in srgb, #34d399 60%, var(--txt))} .toast.err .ic{color:color-mix(in srgb, #f87171 65%, var(--txt))}
+dialog{border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--txt);padding:4px 4px 2px;width:420px;max-width:calc(100vw - 32px);
+  box-shadow:0 24px 60px rgba(0,0,0,.45)}
+dialog[open]{animation:dlgin .18s var(--ease)}
+dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(3px)}
+[data-theme="light"] dialog::backdrop{background:rgba(15,15,20,.35)}
+dialog .card-t{align-items:flex-start;line-height:1.35;flex-wrap:wrap;overflow-wrap:anywhere}
+dialog .card-f .btn{min-width:96px}
+@keyframes dlgin{from{opacity:0;transform:translateY(8px) scale(.98)}}
+#toasts{position:fixed;bottom:16px;right:16px;z-index:60;display:grid;gap:8px;justify-items:end;pointer-events:none}
+.toast{--c:var(--st-ok);pointer-events:auto;width:360px;max-width:calc(100vw - 32px);border-radius:12px;border:1px solid var(--border);
+  background:color-mix(in srgb, var(--card) 96%, transparent);backdrop-filter:blur(12px);padding:12px 14px 12px 12px;font-size:13.5px;
+  display:flex;gap:11px;align-items:flex-start;box-shadow:var(--shadow);position:relative;overflow:hidden;animation:tin .22s var(--ease)}
+.toast::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--c)}
+.toast.err{--c:var(--st-danger)}
+.toast-ic{display:grid;place-items:center;width:24px;height:24px;border-radius:8px;flex:none;
+  background:color-mix(in srgb, var(--c) 16%, transparent);color:color-mix(in srgb, var(--c) 60%, var(--txt))}
+.toast-ic .ic{width:14px;height:14px}
+.toast-body{min-width:0;flex:1}
+.toast-t{font-weight:600;overflow-wrap:anywhere;line-height:1.4}
 .toast small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-word}
+@media(max-width:560px){#toasts{left:12px;right:12px;bottom:12px;justify-items:stretch}.toast{width:auto}}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 .skel{border-radius:8px;background:linear-gradient(100deg,var(--hover2) 40%,var(--hover) 52%,var(--hover2) 60%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
 @keyframes shimmer{to{background-position:-200% 0}}
@@ -375,4 +386,35 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   .tblwrap{overflow-x:visible}
   .frow>.lbl{flex:1 1 100%}
   .frow .inp{width:100%}
+}
+/* ── Finitions transverses ── */
+/* Hint next to a card title: moves below the title when space is lacking. */
+.card-t .card-hint{color:var(--faint);font-weight:400;font-size:12px;letter-spacing:0}
+.card-t{flex-wrap:wrap;row-gap:2px}
+/* Hypervisor stats: 2 columns, 1 only on phones. */
+.host-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px}
+@media(max-width:600px){.host-grid{grid-template-columns:minmax(0,1fr)}}
+.host-grid b{white-space:nowrap}
+.stat{transition:border-color var(--dur)}
+.stat b{font-variant-numeric:tabular-nums}
+.vmcard{transition:border-color var(--dur),box-shadow var(--dur),transform var(--dur)}
+.vmcard:hover{transform:translateY(-1px)}
+.vmcard:focus-within{border-color:color-mix(in srgb, var(--mut) 60%, var(--border))}
+.vmcard.sel{box-shadow:0 0 0 1px var(--accent),var(--shadow)}
+.vmcard .card-f{border-top:1px solid var(--border-soft);margin-top:auto;padding-top:12px}
+table.tbl td,table.tbl th{font-variant-numeric:tabular-nums}
+table.tbl tr:hover td{transition:background .1s}
+.seg button{min-height:32px;transition:background var(--dur),color var(--dur)}
+.seg button:hover:not(.on){color:var(--txt)}
+/* Auto-fill grids: never wider than a 360 px phone. */
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}
+#cat-list,#iso-list{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr)) !important}
+/* Machine list as a table: clean horizontal scrolling on mobile. */
+.mach-tbl{overflow:hidden}
+.mach-tbl .tblwrap table.tbl{min-width:640px}
+@media(max-width:560px){
+  .toolbar{gap:8px}
+  .toolbar .search{flex-basis:100%}
+  .card-h{padding:14px 14px 0} .card-c{padding:12px 14px} .card-f{padding:12px 14px 14px}
+  .stats{gap:10px} .stat{padding:13px 14px}
 }

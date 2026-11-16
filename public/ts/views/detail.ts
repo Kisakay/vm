@@ -1,11 +1,12 @@
 import { ic, esc, input, osIcon } from "../utils.js";
 import { VM_CACHE, ENV_INFO, DETAIL_MODE, DETAIL_TAB, setDetailMode, setDetailTab } from "../store.js";
 import { api, fetchVMs } from "../api.js";
-import { view, toast, logA, skelRows, expiryBadge } from "../ui.js";
-import { t, fmtB, memU, dowShort } from "../i18n/index.js";
+import { view, toast, logA, skelRows, expiryBadge, stateBadge, emptyLine, errLine } from "../ui.js";
+import { t, fmtB, memU, dowShort, lang } from "../i18n/index.js";
+import { cpuPercent, rateHtml, rateText, displayLabel } from "../format.js";
 import { chartSVG } from "../charts.js";
 import { statsConnect, type Disconnect } from "../stats.js";
-import { go } from "../nav.js";
+import { go, viewAlive } from "../nav.js";
 import { act, askAct, setCfg, openConsole, askDel, confirmDlg } from "../actions.js";
 import type { StatsSample, Snapshot, TimedVal, HistPoint, Job, BackupInfo, SchedEntry } from "../types.js";
 
@@ -158,12 +159,9 @@ async function copySshCmd(): Promise<void> {
 function vmHead(name: string): string {
   const v = vmByName(name);
   if (!v) return "";
-  const running = /running/i.test(v.state);
   const os = v.os || { family: "other", label: "?" };
-  const g =
-    v.graphics && v.graphics.type !== "?"
-      ? '<span class="badge">' + esc(v.graphics.type) + " :" + (v.graphics.port - 5900) + "</span>"
-      : "";
+  const gl = displayLabel(v.graphics);
+  const g = gl ? '<span class="badge">' + esc(gl) + "</span>" : "";
   return (
     '<button class="backlink" data-back>' +
     ic("arrow-left") +
@@ -174,13 +172,9 @@ function vmHead(name: string): string {
     '<span class="mono">' +
     esc(v.name) +
     "</span></h2>" +
-    '<div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge' +
-    (running ? " badge-ok" : "") +
-    '">' +
-    (running ? t("st_running") : t("st_stopped")) +
-    " · " +
-    esc(v.state) +
-    '</span><span class="badge">' +
+    '<div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap">' +
+    stateBadge(v.state) +
+    '<span class="badge">' +
     esc(os.label) +
     "</span>" +
     expiryBadge(v.expiresAt) +
@@ -204,8 +198,12 @@ function vmHead(name: string): string {
 
 export async function vDetail(name: string): Promise<void> {
   view('<div><div class="skel" style="height:120px"></div><div class="skel" style="height:200px;margin-top:12px"></div></div>');
+  const alive = viewAlive();
   try {
     await fetchVMs();
+    // Switched VM / page meanwhile: a late response must not repaint VM A
+    // over VM B (nor open a stats socket nobody will ever close).
+    if (!alive()) return;
     const v = vmByName(name);
     if (!v) {
       view(
@@ -221,8 +219,11 @@ export async function vDetail(name: string): Promise<void> {
     DETAIL = { name, stop: null, prev: null, prevNet: null, prevNetRaw: false, h: { cpu: [], mem: [], rx: [], tx: [], rd: [], wr: [] }, range: "live", winSec: 900, vcpus: 1, memMax: 1 };
     paintDetail();
     loadHistory();
-    DETAIL.stop = statsConnect(name, ingestSample);
+    DETAIL.stop = statsConnect(name, (d) => {
+      if (DETAIL && DETAIL.name === name) ingestSample(d);
+    });
   } catch (e) {
+    if (!alive()) return;
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
   }
 }
@@ -370,7 +371,7 @@ function paintDetail(): void {
     '</h2><p class="card-d">' +
     t("sched_hint") +
     "</p></div>" +
-    '<div class="card-c"><div id="sched-list"></div>'
+    '<div class="card-c"><div id="sched-list">' + skelRows(1, 36) + '</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end" class="needs-admin">'
     + '<label style="display:grid;gap:4px;font-size:12px;color:var(--mut)">' + t("sched_what")
     + '<select id="sched-action" class="inp mono" style="width:130px"><option value="start">' +
@@ -541,9 +542,6 @@ export function paintDetailHead(): void {
     void reinstallVm(v.name);
   });
   paintDetailActions(v.name);
-  document.querySelector("[data-back]")?.addEventListener("click", () => go("#/machines"));
-  document.querySelector("[data-console]")?.addEventListener("click", () => openConsole(v.name));
-  document.querySelector("[data-serial]")?.addEventListener("click", () => go("#/serial/" + encodeURIComponent(v.name)));
   const c = document.getElementById("d-cpu") as HTMLInputElement | null;
   const m = document.getElementById("d-mem") as HTMLInputElement | null;
   if (c) c.value = String(v.cpu);
@@ -615,7 +613,7 @@ async function refreshSnapshots(): Promise<void> {
               "</button></div>"
           )
           .join("")
-      : '<p class="card-d">' + t("d_no_snap") + "</p>";
+      : emptyLine("camera", t("d_no_snap"));
     box.querySelectorAll("[data-revert]").forEach((b) => {
       b.addEventListener("click", () => revertSnapshot(b.getAttribute("data-revert") || ""));
     });
@@ -623,7 +621,7 @@ async function refreshSnapshots(): Promise<void> {
       b.addEventListener("click", () => delSnapshot(b.getAttribute("data-snapdel") || ""));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("d_snap_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("d_snap_na") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -700,13 +698,15 @@ function pushT(a: TimedVal[], t: number, v: number, winMs: number): void {
 async function loadHistory(): Promise<void> {
   if (!DETAIL) return;
   const D = DETAIL;
+  // Range clicked again meanwhile (Live → 24h → 1h…): only the latest request paints.
+  const range = D.range;
   const hint = document.getElementById("d-hist-hint");
   const setHint = (txt: string) => {
     if (hint && (!DETAIL || DETAIL.name === D.name)) hint.textContent = txt;
   };
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(D.name) + "/history?range=" + D.range)) as { points: HistPoint[] };
-    if (!DETAIL || DETAIL.name !== D.name) return;
+    if (DETAIL !== D || D.range !== range) return;
     const pts = j.points || [];
     const winMs = D.winSec * 1000;
     D.h = { cpu: [], mem: [], rx: [], tx: [], rd: [], wr: [] };
@@ -731,6 +731,7 @@ async function loadHistory(): Promise<void> {
     }
     paintCharts();
   } catch {
+    if (DETAIL !== D || D.range !== range) return;
     setHint("· " + t("hist_off"));
     /* no history: live fills in */
   }
@@ -756,7 +757,7 @@ async function pollJob(id: string, label: string, done: () => void): Promise<voi
           const warn = Array.isArray(res.warnings) ? (res.warnings as string[]).join("; ") : "";
           const extra = warn || (typeof res.file === "string" ? res.file : "");
           toast(label + " OK", extra);
-        } else toast(label + ": failed", j.job.error, false);
+        } else toast(label + " : " + t("job_failed"), j.job.error, false);
         done();
         return;
       }
@@ -798,7 +799,7 @@ async function refreshBackups(): Promise<void> {
               "</button></div>"
           )
           .join("")
-      : '<p class="card-d">' + t("bk_none") + "</p>";
+      : emptyLine("database", t("bk_none"));
     box.querySelectorAll("[data-restore]").forEach((el) => {
       el.addEventListener("click", () => restoreBackup(el.getAttribute("data-restore") || ""));
     });
@@ -806,7 +807,7 @@ async function refreshBackups(): Promise<void> {
       el.addEventListener("click", () => delBackup(el.getAttribute("data-bkdel") || ""));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("bk_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("bk_na") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -882,12 +883,12 @@ async function refreshSched(): Promise<void> {
               "</button></div>"
           )
           .join("")
-      : '<p class="card-d">' + t("sched_none") + "</p>";
+      : emptyLine("calendar-clock", t("sched_none"));
     box.querySelectorAll("[data-schedel]").forEach((el) => {
       el.addEventListener("click", () => delSchedEntry(Number(el.getAttribute("data-schedel"))));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("sched_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("sched_na") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -1014,11 +1015,9 @@ function ingestSample(d: StatsSample): void {
   if (!D || !d.ok) return;
   const s = d.stats;
   const tm = d.t;
-  let cpuPct: number | null = null;
-  if (D.prev) {
-    const dt = (tm - D.prev.t) / 1000;
-    if (dt > 0) cpuPct = Math.max(0, Math.min(100, ((s.cpuTimeNs - D.prev.cpu) / (dt * 1e6) / Math.max(s.vcpus, 1)) * 100));
-  }
+  // cpu.time is in ns: busy seconds = Δns / 1e9 (was / 1e6 → ×1000, any
+  // VM above 0.1 % showed pegged at 100 %).
+  const cpuPct = D.prev ? cpuPercent(D.prev.cpu, s.cpuTimeNs, (tm - D.prev.t) / 1000, s.vcpus) : null;
   D.prev = { t: tm, cpu: s.cpuTimeNs };
   const memMiB = Math.round(s.memCurrentKib / 1024);
   const memMaxMiB = Math.round(s.memMaxKib / 1024) || 1;
@@ -1211,7 +1210,7 @@ function paintCharts(): void {
     netG.innerHTML = chartSVG(
       "net",
       [S(D.h.rx, "#6ee7b7", "rx"), S(D.h.tx, "#7dd3fc", "tx")],
-      { fmt: (v) => fmtRate(v, true), windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }
+      { fmt: (v) => fmtRateTxt(v, true), windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }
     );
   setTxt("#d-rx-v", fmtRate(rxK, true));
   setTxt("#d-tx-v", fmtRate(txK, true));
@@ -1222,18 +1221,19 @@ function paintCharts(): void {
     diskG.innerHTML = chartSVG(
       "disk",
       [S(D.h.rd, "#6ee7b7", t("d_read")), S(D.h.wr, "#7dd3fc", t("d_write"))],
-      { fmt: (v) => fmtRate(v, false), windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }
+      { fmt: (v) => fmtRateTxt(v, false), windowSec: D.winSec, nowLabel: t("chart_now"), emptyLabel: t("chart_empty") }
     );
   setTxt("#d-rd-v", fmtRate(rdK, false));
   setTxt("#d-wr-v", fmtRate(wrK, false));
 }
+/** Value tiles: unit in <small>. Chart axes use the plain-text variant
+ *  (chartSVG escapes labels: markup showed up as literal "<small>"). */
 function fmtRate(v: number, bits: boolean): string {
-  if (bits) {
-    if (v >= 1000) return (v / 1000).toFixed(1) + " <small>Mbit/s</small>";
-    return v.toFixed(0) + " <small>kbit/s</small>";
-  }
-  if (v >= 1024) return (v / 1024).toFixed(1) + " <small>Mo/s</small>";
-  return v.toFixed(0) + " <small>Ko/s</small>";
+  return rateHtml(v, bits, lang());
+}
+
+function fmtRateTxt(v: number, bits: boolean): string {
+  return rateText(v, bits, lang());
 }
 
 function setTxt(sel: string, html: string): void {

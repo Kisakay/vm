@@ -61,6 +61,10 @@ function paintStatic(): void {
   if (navM) navM.textContent = t("nav_manage");
   const navF = document.getElementById("nav-follow");
   if (navF) navF.textContent = t("nav_follow");
+  // Icon-only on phones: the accessible name must not depend on visible text.
+  document.getElementById("palbtn")?.setAttribute("aria-label", t("search_btn"));
+  document.getElementById("theme-btn")?.setAttribute("aria-label", t("set_theme"));
+  document.getElementById("lang-btn")?.setAttribute("aria-label", lang() === "fr" ? "Switch to English" : "Switch to French");
   const pal = document.getElementById("pal-input") as HTMLInputElement | null;
   if (pal) pal.placeholder = t("pal_ph");
   const dc = document.getElementById("del-cancel");

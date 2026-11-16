@@ -1,5 +1,6 @@
 import { $, ic, esc } from "./utils.js";
 import { t } from "./i18n/index.js";
+import { parseJsonArray, vmStateKind } from "./format.js";
 
 /** Hides the loading screen (static overlay). Idempotent. */
 export function hideSplash(): void {
@@ -24,10 +25,15 @@ export function toast(title: string, desc = "", ok = true): void {
   while (box.children.length >= 4) box.firstChild?.remove();
   const el = document.createElement("div");
   el.className = "toast " + (ok ? "ok" : "err");
+  // Errors interrupt assistive tech, successes are announced politely.
+  el.setAttribute("role", ok ? "status" : "alert");
+  // Title AND description are text: server messages embed VM names, ISO
+  // names, emails… never trust them as markup.
   el.innerHTML =
+    '<span class="toast-ic">' +
     ic(ok ? "check" : "x") +
-    '<div style="min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">' +
-    title +
+    '</span><div class="toast-body"><div class="toast-t">' +
+    esc(title) +
     "</div>" +
     (desc ? "<small>" + esc(desc) + "</small>" : "") +
     "</div>";
@@ -47,7 +53,7 @@ export interface ActEntry {
 
 export function logA(text: string, ok = true): void {
   try {
-    const a = JSON.parse(localStorage.getItem("vm_acts") || "[]") as ActEntry[];
+    const a = parseJsonArray<ActEntry>(localStorage.getItem("vm_acts"));
     a.unshift({ t: Date.now(), text, ok });
     localStorage.setItem("vm_acts", JSON.stringify(a.slice(0, 30)));
   } catch {
@@ -57,7 +63,9 @@ export function logA(text: string, ok = true): void {
 
 export function getActs(): ActEntry[] {
   try {
-    return JSON.parse(localStorage.getItem("vm_acts") || "[]") as ActEntry[];
+    return parseJsonArray<ActEntry>(localStorage.getItem("vm_acts")).filter(
+      (a) => a && typeof a.text === "string" && Number.isFinite(a.t)
+    );
   } catch {
     return [];
   }
@@ -80,6 +88,28 @@ export function skelRows(n = 3, h = 44): string {
   let s = "";
   for (let i = 0; i < n; i++) s += '<div class="skel" style="height:' + h + 'px"></div>';
   return '<div style="display:grid;gap:10px" aria-hidden="true">' + s + "</div>";
+}
+
+const STATE_KEY = { run: "st_running", pause: "st_paused", busy: "st_shutting", crash: "st_crashed", off: "st_stopped" } as const;
+
+/** VM state badge: coloured dot + localized label (raw libvirt state in the tooltip). */
+export function stateBadge(state: string): string {
+  const k = vmStateKind(state);
+  return (
+    '<span class="badge badge-state s-' + k + '" title="' + esc(state || "") + '">' + esc(t(STATE_KEY[k])) + "</span>"
+  );
+}
+
+/** Compact empty state inside a card (lists: snapshots, networks, audit…). */
+export function emptyLine(icon: string, title: string, sub = ""): string {
+  return (
+    '<div class="empty-inline">' + ic(icon) + "<div><b>" + esc(title) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div></div>"
+  );
+}
+
+/** Inline error box (fetch failures inside a card). */
+export function errLine(text: string): string {
+  return '<div class="err-inline" role="alert">' + ic("ban") + "<span>" + esc(text) + "</span></div>";
 }
 
 /** Expiry badge (VM or pending): empty when no date. */

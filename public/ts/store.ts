@@ -1,6 +1,6 @@
 import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile, PendingVm } from "./types.js";
 import { t } from "./i18n/index.js";
-import { acctAvatar } from "./utils.js";
+import { acctAvatar, esc } from "./utils.js";
 
 /** Mutable global app state (kept here to avoid import cycles). */
 
@@ -86,7 +86,9 @@ export function paintHvSelect(): void {
   const sel = document.getElementById("hv-sel") as HTMLSelectElement | null;
   const wrap = document.getElementById("hv-wrap");
   if (!sel) return;
-  sel.innerHTML = HVS.map((h) => '<option value="' + h.name + '"' + (h.name === HV ? " selected" : "") + ">" + h.name + "</option>").join("");
+  sel.innerHTML = HVS.map(
+    (h) => '<option value="' + esc(h.name) + '"' + (h.name === HV ? " selected" : "") + ">" + esc(h.name) + "</option>"
+  ).join("");
   if (wrap) wrap.style.display = HVS.length > 1 ? "" : "none";
 }
 

@@ -439,12 +439,25 @@ function mountColorPop(id: string, get: () => string, set: (hex: string) => void
       render();
     }
   });
-  document.addEventListener("pointerdown", (e) => {
+  // Self-removing document listeners: re-rendering the appearance tab used
+  // to stack a new pair per colour picker (detached pickers never freed).
+  const onDown = (e: PointerEvent) => {
+    if (!root.isConnected) return off();
     if (!pop.hidden && !root.contains(e.target as Node)) pop.hidden = true;
-  });
-  document.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Escape") pop.hidden = true;
-  });
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (!root.isConnected) return off();
+    if (e.key === "Escape" && !pop.hidden) {
+      e.stopPropagation();
+      pop.hidden = true;
+    }
+  };
+  const off = (): void => {
+    document.removeEventListener("pointerdown", onDown);
+    document.removeEventListener("keydown", onKey);
+  };
+  document.addEventListener("pointerdown", onDown);
+  document.addEventListener("keydown", onKey);
   render();
 }
 

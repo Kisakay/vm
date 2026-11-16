@@ -23,6 +23,21 @@ export function go(h: string): void {
 
 let renderer: () => void = () => {};
 
+// View generation: bumped on every full route render. Async view code
+// captures `viewAlive()` before awaiting and checks it afterwards, so a late
+// response never paints (or subscribes) over the view the user moved to.
+let viewSeq = 0;
+
+export function bumpView(): number {
+  return ++viewSeq;
+}
+
+/** Returns a predicate that stays true while the current view is displayed. */
+export function viewAlive(): () => boolean {
+  const id = viewSeq;
+  return () => id === viewSeq;
+}
+
 export function setRenderer(fn: () => void): void {
   renderer = fn;
 }

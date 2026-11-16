@@ -37,6 +37,9 @@ export function statsConnect(name: string, onData: StatsHandler): Disconnect {
       const tk = (await api("/api/vms/" + encodeURIComponent(name) + "/stats-ticket", { method: "POST" })) as {
         path: string;
       };
+      // Disconnected while the ticket was in flight (user left the VM page):
+      // opening the socket now would leak a stream nobody can close.
+      if (stop) return;
       const proto = location.protocol === "https:" ? "wss://" : "ws://";
       ws = new WebSocket(proto + location.host + tk.path);
       ws.onmessage = (ev: MessageEvent) => {
@@ -53,7 +56,7 @@ export function statsConnect(name: string, onData: StatsHandler): Disconnect {
         if (stop) return;
         fails++;
         if (fails >= 2) toHttp();
-        else setTimeout(wsOnce, 1500);
+        else setTimeout(() => void wsOnce(), 1500);
       };
       ws.onerror = () => {
         try {
@@ -63,7 +66,7 @@ export function statsConnect(name: string, onData: StatsHandler): Disconnect {
         }
       };
     } catch {
-      toHttp();
+      if (!stop) toHttp();
     }
   }
 

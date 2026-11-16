@@ -101,7 +101,9 @@ export function bindDropMenu(id: string, onPick: (value: string) => void): void 
       e.preventDefault();
       if (!isOpen()) {
         setOpen(true);
-        focusFirst();
+        // With a filter, setOpen() already focused it: keep it there so the
+        // user can type right away (focusFirst() used to steal the focus).
+        if (!filter) focusFirst();
       } else if (e.key === "Enter" || e.key === " ") {
         pickHl();
       } else {
@@ -112,6 +114,10 @@ export function bindDropMenu(id: string, onPick: (value: string) => void): void 
       e.preventDefault();
       focusIdx(hl() - 1);
       items()[hl()]?.focus();
+    } else if (e.key === "Escape" && isOpen()) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
     }
   });
   list.addEventListener("click", (e) => {
@@ -131,8 +137,12 @@ export function bindDropMenu(id: string, onPick: (value: string) => void): void 
       e.preventDefault();
       pickHl();
     } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
       btn.focus();
+    } else if (e.key === "Tab") {
+      setOpen(false);
     }
   });
   // Options must be keyboard-focusable (roving via .hl + tabindex).
@@ -144,13 +154,23 @@ export function bindDropMenu(id: string, onPick: (value: string) => void): void 
       focusIdx(0);
       (items()[0] as HTMLElement | undefined)?.focus();
     } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
       btn.focus();
     }
   });
-  document.addEventListener("pointerdown", (e) => {
+  // One document listener per bound menu: it removes itself once the menu
+  // left the DOM (each wizard step / re-render used to stack a new one that
+  // kept the detached menu alive forever).
+  const onDocDown = (e: PointerEvent) => {
+    if (!root.isConnected) {
+      document.removeEventListener("pointerdown", onDocDown);
+      return;
+    }
     if (isOpen() && !root.contains(e.target as Node)) setOpen(false);
-  });
+  };
+  document.addEventListener("pointerdown", onDocDown);
 }
 
 /** Button label = HTML of the selected option (without the check). */
