@@ -2,8 +2,9 @@
 //!
 //! Port of `src/config.ts`. Access through [`cfg()`] (process-wide, immutable).
 //! Numeric variables that fail to parse fall back to their default instead of
-//! becoming `NaN` (the Bun version silently propagated `NaN`, e.g. a typo in
-//! `STATS_INTERVAL_MS` turned the metrics timer into a busy loop).
+//! becoming `NaN` (the Bun version silently propagated `NaN`: a typo such as
+//! `STATS_INTERVAL_MS=10s` made `NaN > 0` false and disabled metric recording
+//! without any log line).
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
