@@ -1,3 +1,4 @@
+import { serverCmd } from "./server-cmd.js";
 // E2E uuid naming: display in the API, uuid on the libvirt side.
 // Usage: bun tests/e2e-uuid-naming.ts (from the repo root)
 import { spawn, execSync } from "node:child_process";
@@ -41,7 +42,7 @@ let userId = "";
   addUserKey(u.id, "e2e", parsed.type, parsed.b64, parsed.fingerprint);
 }
 
-const srv = spawn("bun", ["run", VM + "/src/server.ts"], {
+const srv = spawn(...serverCmd(VM), {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-uuid:" + process.env.PATH,

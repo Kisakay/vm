@@ -1,3 +1,4 @@
+import { serverCmd } from "./server-cmd.js";
 // E2E cloud-init : validation, mkisofs seed, overlay backing, --import, migration guard, cleanup.
 // Usage: bun tests/e2e-cloud.ts (from the repo root, local mode + fakebin-cloud)
 import { spawn, execSync } from "node:child_process";
@@ -21,7 +22,7 @@ const ok = (c: boolean, label: string) => {
   if (!c) fails++;
 };
 
-const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
+const srv = spawn(...serverCmd(VM_SRC), {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-cloud:" + process.env.PATH,
@@ -253,7 +254,7 @@ const RPORT = 13567;
 const RISO = T + "/remoteiso";
 const RDB = T + "/users-r.db";
 execSync(`mkdir -p ${RISO} && touch ${T}/ssh-id_hv ${T}/kh`);
-const srv2 = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
+const srv2 = spawn(...serverCmd(VM_SRC), {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-cloud:" + process.env.PATH,

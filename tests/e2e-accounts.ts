@@ -1,3 +1,4 @@
+import { serverCmd } from "./server-cmd.js";
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 import { spawn, execSync } from "node:child_process";
 import { createHmac } from "node:crypto";
@@ -14,7 +15,7 @@ execSync(`rm -rf ${T}; mkdir -p ${T} ${SSH_DIR} ${STATE}`);
 execSync(`ssh-keygen -t ed25519 -N "" -f ${T}/fakehost -C fake >/dev/null 2>&1`);
 const pub = (await (await import("node:fs")).readFileSync(`${T}/fakehost.pub`, "utf8")).trim().split(/\s+/);
 writeFileSync(`${T}/publine`, `fakehv ${pub[0]} ${pub[1]}\n`);
-const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
+const srv = spawn(...serverCmd(VM_SRC), {
   env: {
     ...process.env, PATH: VM_SRC + "/tests/fakebin-hv:" + process.env.PATH,
     PORT: String(HTTP_PORT), HOST: "127.0.0.1", VM_API_KEY: "d".repeat(40),

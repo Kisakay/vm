@@ -1,9 +1,10 @@
+import { serverCmd } from "./server-cmd.js";
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 import { spawn, execSync } from "node:child_process";
 const T = "/tmp/e2e-claim-" + process.pid;
 const USERS_DB = T + "/users.db";
 execSync(`rm -rf ${T}; mkdir -p ${T}`);
-const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
+const srv = spawn(...serverCmd(VM_SRC), {
   env: {
     ...process.env, PORT: "13565", HOST: "127.0.0.1", VM_API_KEY: "e".repeat(40),
     USERS_DB_FILE: USERS_DB, AUDIT_FILE: "", AVATAR_DIR: T + "/avatars",

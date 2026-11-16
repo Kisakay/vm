@@ -1,3 +1,4 @@
+import { serverCmd } from "./server-cmd.js";
 // E2E SSH → serial proxy: real server + fake virsh + ssh2 client.
 // Usage: bun tests/e2e-ssh-serial.ts (from the repo root)
 import { spawn, execSync } from "node:child_process";
@@ -43,7 +44,7 @@ const E2E_UUID_UNUSED = "123e4567-e89b-42d3-a456-426614174001";
 }
 
 // Starts src/server.ts with fake virsh + SSH proxy enabled.
-const srv = spawn("bun", ["run", VM + "/src/server.ts"], {
+const srv = spawn(...serverCmd(VM), {
   env: {
     ...process.env,
     PATH: VM_SRC + "/tests/fakebin-serial:" + process.env.PATH,

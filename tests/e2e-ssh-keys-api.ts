@@ -1,3 +1,4 @@
+import { serverCmd } from "./server-cmd.js";
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 import { spawn } from "node:child_process";
 import { unlinkSync } from "node:fs";
@@ -11,7 +12,7 @@ try { unlinkSync(USERS_DB); } catch {}
   const u = createUser("keys-api@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
 }
-const srv = spawn("bun", ["run", VM_SRC + "/src/server.ts"], {
+const srv = spawn(...serverCmd(VM_SRC), {
   env: { ...process.env, PORT: String(HTTP_PORT), HOST: "127.0.0.1", VM_API_KEY: "b".repeat(40), USERS_DB_FILE: USERS_DB, AUDIT_FILE: "" },
   stdio: ["ignore", "pipe", "pipe"],
 });
