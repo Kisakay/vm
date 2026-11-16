@@ -5,6 +5,7 @@ import { view, skelCards, skelRows, statCard, kv, toast } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
 import { onLiveVms, onLiveHost } from "../live.js";
+import { viewAlive } from "../nav.js";
 import type { HostStats, VM } from "../types.js";
 
 export async function vDashboard(): Promise<void> {
@@ -41,7 +42,8 @@ export async function vDashboard(): Promise<void> {
       '<div class="card-c" id="d-acts"></div></div>' +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("server") +
-      "Infos</h2></div>" +
+      t("dash_infos") +
+      "</h2></div>" +
       '<div class="card-c" id="d-hv"></div>' +
       '<div class="card-f"><button class="btn btn-outline btn-sm needs-admin" data-go="#/create">' +
       ic("plus") +
@@ -55,8 +57,12 @@ export async function vDashboard(): Promise<void> {
     // No host stats for user accounts (backend 403): hide the card.
     document.getElementById("d-host")?.closest(".card")?.remove();
   }
+  const alive = viewAlive();
   try {
     await Promise.all([fetchVMs(), fetchISOs()]);
+    // Navigated away during the fetch: subscribing now would leak live
+    // handlers (and HTTP fallback polling of host stats) into the next view.
+    if (!alive()) return;
     paintDashStats();
     const acts = getActs();
     const box = document.getElementById("d-acts");
@@ -98,6 +104,7 @@ export async function vDashboard(): Promise<void> {
       void paintGlobalResources();
     }
   } catch (e) {
+    if (!alive()) return;
     view('<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>");
   }
 }
@@ -226,7 +233,9 @@ export function paintHostData(j: HostStats): void {
     html += "</div>";
     if (j.uptime) {
       html +=
-        '<p class="card-d" style="margin-top:10px">uptime ' +
+        '<p class="card-d" style="margin-top:10px">' +
+        t("dash_uptime") +
+        " " +
         fmtDur(j.uptime.sec || 0) +
         (j.uptime.kernel ? ' · <span class="mono">' + esc(j.uptime.kernel) + "</span>" : "") +
         "</p>";

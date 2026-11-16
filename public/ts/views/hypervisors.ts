@@ -183,6 +183,11 @@ function toggleAdv(name: string): void {
     if (ADV_NAME === name) void paintAdv(name);
   });
   ADV_TIMER = window.setInterval(() => {
+    // Page left: stop instead of ticking forever on a vanished panel.
+    if (!document.getElementById("hvadv-box-" + name)) {
+      stopAdv();
+      return;
+    }
     if (!document.hidden && ADV_NAME === name) void paintAdv(name);
   }, 5000);
 }
