@@ -1,6 +1,10 @@
 { lib, pkgs, config, ... }:
 let
   cfg = config.services.kisavm;
+  # `package` may be a built derivation or (legacy) a raw repo checkout such
+  # as `inputs.kisavm`: the latter is compiled with ./package.nix.
+  pkg = if lib.isDerivation cfg.package then cfg.package
+        else pkgs.callPackage ./package.nix { src = cfg.package; };
   json = pkgs.formats.json { };
   hypervisorsJson = json.generate "hypervisors.json" cfg.hypervisors;
   # First node = the one whose NICs the repair walks (single-host deployments).
@@ -19,15 +23,17 @@ let
     HV_SSH="''${HV_SSH:-${if hv0 == null then "" else hv0.ssh}}"
     HV_KEY="''${HV_KEY:-${cfg.dataDir}/ssh/id_hv}"
     HV_KNOWN_HOSTS="''${HV_KNOWN_HOSTS:-${cfg.dataDir}/ssh/known_hosts_hv}"
-  '' + builtins.readFile "${cfg.package}/nixos/iface-repair.sh");
+  '' + builtins.readFile "${pkg}/nixos/iface-repair.sh");
 in
 {
   options.services.kisavm = {
     enable = lib.mkEnableOption "KisaVM - QEMU/KVM dashboard";
 
     package = lib.mkOption {
-      type = lib.types.path;
-      description = "Server source (KisaVM repo checkout). E.g. inputs.kisavm";
+      type = lib.types.either lib.types.package lib.types.path;
+      default = pkgs.callPackage ./package.nix { };
+      defaultText = lib.literalExpression "pkgs.callPackage ./package.nix { }";
+      description = "KisaVM package (Rust server + built frontend), or a repo checkout (e.g. inputs.kisavm) that is built with nixos/package.nix.";
     };
 
     user = lib.mkOption {
@@ -167,7 +173,7 @@ in
 
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "vm" ''
-        exec ${pkgs.bash}/bin/bash ${cfg.package}/bin/vm "$@"
+        exec ${pkgs.bash}/bin/bash ${pkg}/bin/vm "$@"
       '')
     ] ++ lib.optionals (cfg.hostIface != "") [ ifaceRepair ]
       ++ lib.optionals cfg.manageLibvirtd [ pkgs.libvirt pkgs.virt-manager pkgs.qemu_kvm ];
@@ -190,9 +196,12 @@ in
           install -m 0600 -o ${cfg.user} -g ${cfg.user} "${cfg.apiKeyFile}" "$DIR/api.key"
         ''}
         if [ ! -s "$DIR/api.key" ]; then
-          ${pkgs.bun}/bin/bun "${cfg.package}/scripts/genkey.ts" --out "$DIR/api.key" >/dev/null || {
+          # (The Bun era called `genkey.ts --out …`, an option genkey.ts never
+          # had: the key landed in /data/api.key and activation aborted.)
+          rm -f "$DIR/api.key"
+          ${pkg}/bin/kisavm genkey "$DIR/api.key" >/dev/null || {
             KEY="vm_$(${pkgs.openssl}/bin/openssl rand -hex 32)"
-            printf '%s' "$KEY" > "$DIR/api.key"
+            printf '%s\n' "$KEY" > "$DIR/api.key"
           }
           chmod 600 "$DIR/api.key"
           chown ${cfg.user}:${cfg.user} "$DIR/api.key"
@@ -204,6 +213,15 @@ in
           chown ${cfg.user}:${cfg.user} "$DIR/ssh/id_hv" "$DIR/ssh/id_hv.pub"
           echo "[kisavm] SSH keypair generated: sudo cat $DIR/ssh/id_hv.pub (add it to the hypervisor authorized_keys)" >&2
         fi
+        ${lib.optionalString (cfg.serialSsh != null) ''
+          # Host key of the SSH → serial proxy (was never generated: the
+          # proxy always started disabled with "host key missing").
+          if [ ! -f "$DIR/ssh/serial_host_ed25519" ]; then
+            ${pkgs.openssh}/bin/ssh-keygen -t ed25519 -N "" -f "$DIR/ssh/serial_host_ed25519" -C "kisavm-serial@$(hostname)" >/dev/null
+            chmod 600 "$DIR/ssh/serial_host_ed25519"
+            chown ${cfg.user}:${cfg.user} "$DIR/ssh/serial_host_ed25519" "$DIR/ssh/serial_host_ed25519.pub"
+          fi
+        ''}
         # known_hosts: keyscan every remote host (TOFU on activation, verified afterwards).
         ${lib.concatMapStringsSep "\n" (h:
           let m = builtins.match ".*@([^:/]+).*" (if h.ssh != "" then h.ssh else h.uri);
@@ -254,9 +272,14 @@ in
       description = "KisaVM - QEMU/KVM VM dashboard";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ] ++ lib.optionals cfg.manageLibvirtd [ "libvirtd.service" ];
+      # External tools spawned by the server (virsh, ssh, qemu-img, `script`
+      # for the serial PTY, seed ISO builder, ISO downloaders). Without an
+      # explicit path the unit only had coreutils/findutils/grep/sed.
+      path = with pkgs; [ libvirt openssh qemu-utils util-linux cdrkit curl aria2 coreutils ];
       environment =
         {
           HOST = cfg.host;
+          KISAVM_ROOT = "${pkg}";
           PORT = toString cfg.port;
           VM_API_KEY_FILE = "${cfg.dataDir}/api.key";
           USERS_DB_FILE = "${cfg.dataDir}/users.db";
@@ -293,8 +316,8 @@ in
         Type = "simple";
         User = cfg.user;
         Group = cfg.user;
-        WorkingDirectory = cfg.package;
-        ExecStart = "${pkgs.bun}/bin/bun ${cfg.package}/src/server.ts";
+        WorkingDirectory = pkg;
+        ExecStart = "${pkg}/bin/kisavm serve";
         Restart = "on-failure";
         RestartSec = "3s";
         # File-based secrets (never in the store / Nix env):
