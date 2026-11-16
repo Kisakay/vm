@@ -170,7 +170,7 @@ impl Config {
             .into_iter()
             .map(|h| h.to_ascii_lowercase())
             .collect(),
-            users_db: env_or("USERS_DB_FILE", "./data/users.db"),
+            users_db: env_or("USERS_DB_FILE", &default_users_db()),
             serial_ssh_port: env_num("SERIAL_SSH_PORT", 0u16),
             serial_ssh_host: env_or("SERIAL_SSH_HOST", "127.0.0.1"),
             serial_ssh_host_key_file: env_or("SERIAL_SSH_HOST_KEY_FILE", ""),
@@ -206,6 +206,16 @@ fn default_root() -> PathBuf {
         return built;
     }
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// `./data/users.db`; unit tests use a per-process temp path so that
+/// `cargo test` never creates `server/data/users.db` in the tree.
+fn default_users_db() -> String {
+    if cfg!(test) {
+        std::env::temp_dir().join(format!("kisavm-test-{}", std::process::id())).join("users.db").to_string_lossy().into_owned()
+    } else {
+        "./data/users.db".into()
+    }
 }
 
 static CFG: OnceLock<Config> = OnceLock::new();
