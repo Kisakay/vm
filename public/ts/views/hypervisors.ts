@@ -227,7 +227,7 @@ function paintHvs(list: Hypervisor[]): void {
       t("hv_add") +
       "</button></div>" +
       '<div id="hv-new" style="margin-top:8px"></div></div></div>' +
-      '<div class="card" style="margin-top:14px"><div class="card-c"><table class="tbl"><tr><th>' +
+      '<div class="card" style="margin-top:14px"><div class="card-c"><div class="tblwrap"><table class="tbl"><tr><th>' +
       t("hv_name") +
       "</th><th>" +
       t("hv_uri") +
@@ -321,7 +321,7 @@ function paintHvs(list: Hypervisor[]): void {
             "</button></div></td></tr>"
         )
         .join("") +
-      "</table>" +
+      "</table></div>" +
       '<div style="margin-top:10px"><button class="btn btn-outline btn-sm" id="hv-reload">' +
       ic("refresh-cw") +
       t("hv_reload") +

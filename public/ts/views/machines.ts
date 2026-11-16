@@ -1,7 +1,7 @@
 import { ic, esc, mib, osIcon } from "../utils.js";
 import { VM_CACHE, PENDING_CACHE, SELECT, MACH_Q, MACH_VIEW, MACH_SORT, MACH_OWNER, ROLE, EMAIL, setMachQuery, setMachView, setMachSort, setMachOwner } from "../store.js";
 import { fetchVMs, api } from "../api.js";
-import { view, toast, expiryBadge, emptyInner } from "../ui.js";
+import { view, toast, expiryBadge, emptyInner, stateBadge, skelCards } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
 import { onLiveVms } from "../live.js";
 import { go, viewAlive } from "../nav.js";
@@ -34,7 +34,9 @@ export async function vMachines(): Promise<void> {
       ic("plus") +
       t("create") +
       "</button></div>" +
-      '<div id="cards"></div>'
+      '<div id="cards" class="grid" aria-busy="true">' +
+      skelCards(3) +
+      "</div>"
   );
   const q = document.getElementById("q");
   q?.addEventListener("input", () => {
@@ -267,11 +269,9 @@ export function paintCards(): void {
       '<span class="mono" style="overflow:hidden;text-overflow:ellipsis">' +
       esc(v.name) +
       "</span></h2>" +
-      '<div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge' +
-      (running ? " badge-ok" : "") +
-      '">' +
-      (running ? t("st_running") : t("st_stopped")) +
-      '</span><span class="badge">' +
+      '<div style="margin-top:9px;display:flex;gap:7px;flex-wrap:wrap">' +
+      stateBadge(v.state) +
+      '<span class="badge">' +
       esc(os.label) +
       "</span>" +
       expiryBadge(v.expiresAt) +
@@ -392,11 +392,9 @@ export function paintTable(): void {
         '<b class="mono">' +
         esc(v.name) +
         "</b></span></td>" +
-        '<td><span class="badge' +
-        (running ? " badge-ok" : "") +
-        '">' +
-        (running ? t("st_running") : t("st_stopped")) +
-        '</span> <span class="badge">' +
+        "<td>" +
+        stateBadge(v.state) +
+        ' <span class="badge">' +
         esc(os.label) +
         "</span></td>" +
         '<td class="mono">' +
@@ -435,10 +433,9 @@ export function paintTable(): void {
     })
     .join("");
   const card = document.createElement("div");
-  card.className = "card";
-  card.style.overflow = "hidden";
+  card.className = "card mach-tbl";
   card.innerHTML =
-    '<table class="tbl"><tr><th><input type="checkbox" class="chk" id="sel-all"></th>' +
+    '<div class="tblwrap"><table class="tbl"><tr><th><input type="checkbox" class="chk" id="sel-all"></th>' +
     th("name", t("col_vm")) +
     th("state", t("col_state")) +
     th("cpu", t("col_cpu")) +
@@ -458,7 +455,7 @@ export function paintTable(): void {
             "</button>"
         ) +
         "</div></td></tr>") +
-    "</table>";
+    "</table></div>";
   box.appendChild(card);
   box.querySelectorAll("[data-sort]").forEach((h) => {
     h.addEventListener("click", () => {

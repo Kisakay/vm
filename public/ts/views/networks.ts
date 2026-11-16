@@ -1,6 +1,6 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
-import { view, toast, logA, skelRows } from "../ui.js";
+import { view, toast, logA, skelRows, emptyLine, errLine } from "../ui.js";
 import { t } from "../i18n/index.js";
 import type { VirtNet } from "../types.js";
 
@@ -35,7 +35,7 @@ async function refreshNets(): Promise<void> {
     const j = (await api("/api/networks")) as { networks: VirtNet[] };
     const list = j.networks || [];
     box.innerHTML = list.length
-      ? '<div class="tbl-scroll"><table class="tbl"><tr><th>' +
+      ? '<div class="tblwrap"><table class="tbl"><tr><th>' +
         t("net_col_name") +
         "</th><th>" +
         t("col_state") +
@@ -57,8 +57,8 @@ async function refreshNets(): Promise<void> {
               "</td>" +
               '<td style="white-space:nowrap;text-align:right">' +
               (on
-                ? '<button class="btn btn-ghost btn-sm needs-admin" data-nact="destroy" data-net="' + esc(n.name) + '">' + ic("power") + "</button>"
-                : '<button class="btn btn-ghost btn-sm needs-admin" data-nact="start" data-net="' + esc(n.name) + '">' + ic("play") + "</button>") +
+                ? '<button class="btn btn-ghost btn-sm needs-admin" data-nact="destroy" data-net="' + esc(n.name) + '" title="' + esc(t("stop")) + '" aria-label="' + esc(t("stop") + " " + n.name) + '">' + ic("power") + "</button>"
+                : '<button class="btn btn-ghost btn-sm needs-admin" data-nact="start" data-net="' + esc(n.name) + '" title="' + esc(t("start")) + '" aria-label="' + esc(t("start") + " " + n.name) + '">' + ic("play") + "</button>") +
               '<button class="btn btn-ghost btn-sm needs-admin" data-nact="' +
               (n.autostart ? "noautostart" : "autostart") +
               '" data-net="' +
@@ -70,12 +70,12 @@ async function refreshNets(): Promise<void> {
           })
           .join("") +
         "</table></div>"
-      : '<p class="card-d">' + t("net_none") + "</p>";
+      : emptyLine("network", t("net_none"));
     box.querySelectorAll("[data-nact]").forEach((b) => {
       b.addEventListener("click", () => netAct(b.getAttribute("data-net") || "", b.getAttribute("data-nact") || ""));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("msg_err") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 

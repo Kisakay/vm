@@ -1,6 +1,6 @@
 import { ic, esc } from "../utils.js";
 import { api } from "../api.js";
-import { view, skelRows } from "../ui.js";
+import { view, skelRows, emptyLine, errLine } from "../ui.js";
 import { t } from "../i18n/index.js";
 import type { AuditEntry } from "../types.js";
 import { localStamp } from "../format.js";
@@ -45,7 +45,7 @@ export async function refreshAudit(): Promise<void> {
     const j = (await api("/api/audit?limit=" + AUDIT_LIMIT)) as { entries: AuditEntry[] };
     const list = j.entries || [];
     box.innerHTML = list.length
-      ? '<div class="tbl-scroll"><table class="tbl"><tr><th>' +
+      ? '<div class="tblwrap"><table class="tbl"><tr><th>' +
         t("audit_th_time") +
         "</th><th>" +
         t("audit_th_action") +
@@ -71,8 +71,8 @@ export async function refreshAudit(): Promise<void> {
           )
           .join("") +
         "</table></div>"
-      : '<p class="card-d">' + t("audit_none") + "</p>";
+      : emptyLine("scroll-text", t("audit_none"));
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("audit_fail") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("audit_fail") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }

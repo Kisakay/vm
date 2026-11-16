@@ -1,7 +1,7 @@
 import { ic, esc, input, osIcon } from "../utils.js";
 import { VM_CACHE, ENV_INFO, DETAIL_MODE, DETAIL_TAB, setDetailMode, setDetailTab } from "../store.js";
 import { api, fetchVMs } from "../api.js";
-import { view, toast, logA, skelRows, expiryBadge } from "../ui.js";
+import { view, toast, logA, skelRows, expiryBadge, stateBadge, emptyLine, errLine } from "../ui.js";
 import { t, fmtB, memU, dowShort, lang } from "../i18n/index.js";
 import { cpuPercent, rateHtml, rateText, displayLabel } from "../format.js";
 import { chartSVG } from "../charts.js";
@@ -159,7 +159,6 @@ async function copySshCmd(): Promise<void> {
 function vmHead(name: string): string {
   const v = vmByName(name);
   if (!v) return "";
-  const running = /running/i.test(v.state);
   const os = v.os || { family: "other", label: "?" };
   const gl = displayLabel(v.graphics);
   const g = gl ? '<span class="badge">' + esc(gl) + "</span>" : "";
@@ -173,13 +172,9 @@ function vmHead(name: string): string {
     '<span class="mono">' +
     esc(v.name) +
     "</span></h2>" +
-    '<div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap"><span class="badge' +
-    (running ? " badge-ok" : "") +
-    '">' +
-    (running ? t("st_running") : t("st_stopped")) +
-    " · " +
-    esc(v.state) +
-    '</span><span class="badge">' +
+    '<div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap">' +
+    stateBadge(v.state) +
+    '<span class="badge">' +
     esc(os.label) +
     "</span>" +
     expiryBadge(v.expiresAt) +
@@ -376,7 +371,7 @@ function paintDetail(): void {
     '</h2><p class="card-d">' +
     t("sched_hint") +
     "</p></div>" +
-    '<div class="card-c"><div id="sched-list"></div>'
+    '<div class="card-c"><div id="sched-list">' + skelRows(1, 36) + '</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end" class="needs-admin">'
     + '<label style="display:grid;gap:4px;font-size:12px;color:var(--mut)">' + t("sched_what")
     + '<select id="sched-action" class="inp mono" style="width:130px"><option value="start">' +
@@ -618,7 +613,7 @@ async function refreshSnapshots(): Promise<void> {
               "</button></div>"
           )
           .join("")
-      : '<p class="card-d">' + t("d_no_snap") + "</p>";
+      : emptyLine("camera", t("d_no_snap"));
     box.querySelectorAll("[data-revert]").forEach((b) => {
       b.addEventListener("click", () => revertSnapshot(b.getAttribute("data-revert") || ""));
     });
@@ -626,7 +621,7 @@ async function refreshSnapshots(): Promise<void> {
       b.addEventListener("click", () => delSnapshot(b.getAttribute("data-snapdel") || ""));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("d_snap_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("d_snap_na") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -804,7 +799,7 @@ async function refreshBackups(): Promise<void> {
               "</button></div>"
           )
           .join("")
-      : '<p class="card-d">' + t("bk_none") + "</p>";
+      : emptyLine("database", t("bk_none"));
     box.querySelectorAll("[data-restore]").forEach((el) => {
       el.addEventListener("click", () => restoreBackup(el.getAttribute("data-restore") || ""));
     });
@@ -812,7 +807,7 @@ async function refreshBackups(): Promise<void> {
       el.addEventListener("click", () => delBackup(el.getAttribute("data-bkdel") || ""));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("bk_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("bk_na") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -888,12 +883,12 @@ async function refreshSched(): Promise<void> {
               "</button></div>"
           )
           .join("")
-      : '<p class="card-d">' + t("sched_none") + "</p>";
+      : emptyLine("calendar-clock", t("sched_none"));
     box.querySelectorAll("[data-schedel]").forEach((el) => {
       el.addEventListener("click", () => delSchedEntry(Number(el.getAttribute("data-schedel"))));
     });
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("sched_na") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("sched_na") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 

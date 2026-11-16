@@ -1,6 +1,6 @@
 import { $, ic, esc } from "./utils.js";
 import { t } from "./i18n/index.js";
-import { parseJsonArray } from "./format.js";
+import { parseJsonArray, vmStateKind } from "./format.js";
 
 /** Hides the loading screen (static overlay). Idempotent. */
 export function hideSplash(): void {
@@ -88,6 +88,28 @@ export function skelRows(n = 3, h = 44): string {
   let s = "";
   for (let i = 0; i < n; i++) s += '<div class="skel" style="height:' + h + 'px"></div>';
   return '<div style="display:grid;gap:10px" aria-hidden="true">' + s + "</div>";
+}
+
+const STATE_KEY = { run: "st_running", pause: "st_paused", busy: "st_shutting", crash: "st_crashed", off: "st_stopped" } as const;
+
+/** VM state badge: coloured dot + localized label (raw libvirt state in the tooltip). */
+export function stateBadge(state: string): string {
+  const k = vmStateKind(state);
+  return (
+    '<span class="badge badge-state s-' + k + '" title="' + esc(state || "") + '">' + esc(t(STATE_KEY[k])) + "</span>"
+  );
+}
+
+/** Compact empty state inside a card (lists: snapshots, networks, audit…). */
+export function emptyLine(icon: string, title: string, sub = ""): string {
+  return (
+    '<div class="empty-inline">' + ic(icon) + "<div><b>" + esc(title) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div></div>"
+  );
+}
+
+/** Inline error box (fetch failures inside a card). */
+export function errLine(text: string): string {
+  return '<div class="err-inline" role="alert">' + ic("ban") + "<span>" + esc(text) + "</span></div>";
 }
 
 /** Expiry badge (VM or pending): empty when no date. */

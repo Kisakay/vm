@@ -1,5 +1,5 @@
 // Pure helpers behind front bug fixes.
-import { cpuPercent, rateText, rateHtml, displayLabel, localStamp, parseJsonArray } from "./format.js";
+import { cpuPercent, rateText, rateHtml, displayLabel, localStamp, parseJsonArray, vmStateKind } from "./format.js";
 import { bumpView, viewAlive } from "./nav.js";
 
 let fails = 0;
@@ -51,6 +51,13 @@ eq(parseJsonArray("{}"), [], "JSON object → []");
 eq(parseJsonArray("[1,2]"), [1, 2], "array kept");
 eq(parseJsonArray("{oops"), [], "invalid JSON → []");
 eq(parseJsonArray(null), [], "absent → []");
+
+// UI - VM state badges.
+eq(
+  ["running", "shut off", "paused", "pmsuspended", "in shutdown", "crashed", "idle", "", "nostate"].map(vmStateKind),
+  ["run", "off", "pause", "pause", "busy", "crash", "run", "off", "off"],
+  "libvirt states → badge type"
+);
 
 // F-14 - view generation token.
 bumpView();

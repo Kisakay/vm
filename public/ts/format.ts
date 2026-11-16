@@ -52,6 +52,18 @@ export function displayLabel(g: { type: string; port: number } | null | undefine
   return Number.isInteger(n) && n >= 5900 ? g.type + " :" + (n - 5900) : g.type;
 }
 
+export type VmStateKind = "run" | "pause" | "busy" | "crash" | "off";
+
+/** libvirt domain state ("running", "shut off", "in shutdown", "paused"…) → badge kind. */
+export function vmStateKind(state: string | null | undefined): VmStateKind {
+  const s = String(state || "").toLowerCase();
+  if (/crash/.test(s)) return "crash";
+  if (/in shutdown|shutting/.test(s)) return "busy";
+  if (/paus|pmsuspend|suspend/.test(s)) return "pause";
+  if (/running|idle|blocked/.test(s)) return "run";
+  return "off";
+}
+
 /** ISO-8601 timestamp (UTC "Z" from the backend) → local "YYYY-MM-DD HH:MM:SS". */
 export function localStamp(iso: string | undefined | null): string {
   if (!iso) return "";

@@ -1,7 +1,7 @@
 import { ic, esc } from "../utils.js";
 import { VM_CACHE, ISO_CACHE, ENV_INFO, ROLE, HVS, HV } from "../store.js";
 import { api, fetchVMs, fetchISOs } from "../api.js";
-import { view, skelCards, skelRows, statCard, kv, toast } from "../ui.js";
+import { view, skelCards, skelRows, statCard, kv, toast, emptyLine, errLine } from "../ui.js";
 import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
 import { onLiveVms, onLiveHost } from "../live.js";
@@ -16,7 +16,7 @@ export async function vDashboard(): Promise<void> {
       '<div class="card needs-admin" id="d-global-card"><div class="card-h"><div style="display:flex;align-items:center;gap:10px"><h2 class="card-t">' +
       ic("server") +
       t("d_global") +
-      ' <span style="color:var(--faint);font-weight:400;font-size:12px">· ' +
+      ' <span class="card-hint">· ' +
       t("d_global_hint") +
       '</span></h2><span style="flex:1"></span><button class="btn btn-ghost btn-sm" id="d-global-rf" title="' +
       t("msg_refresh") +
@@ -29,7 +29,7 @@ export async function vDashboard(): Promise<void> {
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("gauge") +
       t("hv_title") +
-      ' <span style="color:var(--faint);font-weight:400;font-size:12px">· ' +
+      ' <span class="card-hint">· ' +
       t("hv_live") +
       "</span></h2></div>" +
       '<div class="card-c" id="d-host">' +
@@ -39,12 +39,16 @@ export async function vDashboard(): Promise<void> {
       ic("activity") +
       t("act_title") +
       "</h2></div>" +
-      '<div class="card-c" id="d-acts"></div></div>' +
+      '<div class="card-c" id="d-acts">' +
+      skelRows(3, 22) +
+      "</div></div>" +
       '<div class="card"><div class="card-h"><h2 class="card-t">' +
       ic("server") +
       t("dash_infos") +
       "</h2></div>" +
-      '<div class="card-c" id="d-hv"></div>' +
+      '<div class="card-c" id="d-hv">' +
+      skelRows(4, 22) +
+      "</div>" +
       '<div class="card-f"><button class="btn btn-outline btn-sm needs-admin" data-go="#/create">' +
       ic("plus") +
       t("quick_create") +
@@ -83,7 +87,7 @@ export async function vDashboard(): Promise<void> {
                 "</time></div>"
             )
             .join("")
-        : '<p class="card-d">' + t("act_none") + "</p>";
+        : emptyLine("activity", t("act_none"));
     }
     const hv = document.getElementById("d-hv");
     if (hv) {
@@ -155,7 +159,7 @@ export async function paintHost(): Promise<void> {
   try {
     paintHostData((await api("/api/host/stats")) as HostStats);
   } catch (e) {
-    box.innerHTML = '<p class="card-d">' + t("hv_unreach") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</p>";
+    box.innerHTML = errLine(t("hv_unreach") + " : " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -184,7 +188,7 @@ export function paintHostData(j: HostStats): void {
     const cores = String((j.info && (j.info.CPU || j.info["CPU(s)"])) || "?");
     let html =
       alertHtml +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 22px">' +
+      '<div class="host-grid">' +
       bar(t("hv_cpu") + " · " + esc(cores) + " " + t("hv_cores"), cpu.toFixed(1) + " %", cpu) +
       bar(
         t("hv_mem"),
