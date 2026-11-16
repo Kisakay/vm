@@ -2,7 +2,7 @@ import { api, fetchVMs, fetchISOs } from "./api.js";
 import { toast, logA } from "./ui.js";
 import { ic, esc } from "./utils.js";
 import { SELECT, VM_CACHE, clearSelection } from "./store.js";
-import { renderCurrent } from "./nav.js";
+import { renderCurrent, go } from "./nav.js";
 import { t, tr } from "./i18n/index.js";
 
 let DEL_TARGETS: string[] = [];
@@ -43,15 +43,21 @@ export async function bulkAct(action: string, label: string): Promise<void> {
   for (const b of ["bulk-start", "bulk-stop", "bulk-del"]) document.getElementById(b)?.classList.add("busy");
   let ok = 0;
   let ko = 0;
-  for (const n of names) {
-    if (await act(n, action, true)) ok++;
-    else ko++;
+  try {
+    for (const n of names) {
+      if (await act(n, action, true)) ok++;
+      else ko++;
+    }
+    clearSelection();
+    toast(label + " : " + ok + " ok" + (ko ? " / " + ko + " " + t("msg_bulk_ko") : ""), names.join(", "), !ko);
+    await fetchVMs();
+  } catch (e) {
+    // fetchVMs() can fail (network, 5xx): report it, never leave the bar stuck "busy".
+    toast(t("msg_upd_fail"), e instanceof Error ? e.message : String(e), false);
+  } finally {
+    bar?.classList.remove("busy");
+    for (const b of ["bulk-start", "bulk-stop", "bulk-del"]) document.getElementById(b)?.classList.remove("busy");
   }
-  clearSelection();
-  toast(label + " : " + ok + " ok" + (ko ? " / " + ko + " " + t("msg_bulk_ko") : ""), names.join(", "), !ko);
-  await fetchVMs();
-  bar?.classList.remove("busy");
-  for (const b of ["bulk-start", "bulk-stop", "bulk-del"]) document.getElementById(b)?.classList.remove("busy");
   renderCurrent();
 }
 
@@ -171,13 +177,40 @@ export async function fetchConsole(name: string): Promise<ConsoleLink> {
   return (await api("/api/vms/" + encodeURIComponent(name) + "/console", { method: "POST" })) as ConsoleLink;
 }
 
+/**
+ * Opens a blank tab synchronously, inside the user gesture (never popup-blocked
+ * even when the ticket request takes a while). `window.open(…, "noopener")`
+ * always returns null, so the opener link is severed by hand instead.
+ */
+export function openBlankTab(): Window | null {
+  const w = window.open("about:blank", "_blank");
+  if (w) {
+    try {
+      w.opener = null;
+    } catch {
+      /* cross-origin already */
+    }
+  }
+  return w;
+}
+
 export async function openConsole(name: string): Promise<void> {
+  const tab = openBlankTab();
   try {
     const j = await fetchConsole(name);
     toast(t("msg_console_ok") + " (" + j.client + ")", t("msg_console_open") + " " + j.expiresIn + "s " + t("msg_console_open2"));
     logA("console → " + name);
-    window.open(j.url, "_blank", "noopener");
+    if (tab && !tab.closed) tab.location.href = j.url;
+    else if (!window.open(j.url, "_blank", "noopener")) {
+      // noopener → null even on success: only warn when no tab could be pre-opened.
+      if (!tab) toast(t("msg_console_fail"), t("msg_console_popup"), false);
+    }
   } catch (e) {
+    try {
+      tab?.close();
+    } catch {
+      /* already closed */
+    }
     toast(t("msg_console_fail"), e instanceof Error ? e.message : String(e), false);
   }
 }
@@ -203,18 +236,15 @@ export function bindConsoleLink(el: HTMLAnchorElement, name: string): void {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (fresh()) return; // real and fresh href: the browser navigates (new tab)
     e.preventDefault();
-    const tab = window.open("about:blank", "_blank", "noopener");
+    const tab = openBlankTab();
     try {
       const j = await fetchConsole(name);
       el.href = j.url;
       at = Date.now();
       toast(t("msg_console_ok") + " (" + j.client + ")", t("msg_console_open") + " " + j.expiresIn + "s " + t("msg_console_open2"));
       logA("console → " + name);
-      if (tab) tab.location.href = j.url;
-      else {
-        const retry = window.open(j.url, "_blank", "noopener");
-        if (!retry) toast(t("msg_console_fail"), t("msg_console_popup"), false);
-      }
+      if (tab && !tab.closed) tab.location.href = j.url;
+      else toast(t("msg_console_fail"), t("msg_console_popup"), false);
     } catch (err) {
       try { tab?.close(); } catch {}
       toast(t("msg_console_fail"), err instanceof Error ? err.message : String(err), false);
@@ -251,8 +281,14 @@ export async function confirmDelete(): Promise<void> {
   if (ok) toast(ok + " " + t("msg_deleted"), DEL_TARGETS.join(", "), !ko);
   logA("delete " + DEL_TARGETS.join(", ") + (ko ? " (" + ko + " " + t("msg_bulk_ko") + ")" : ""), !ko);
   clearSelection();
-  await fetchVMs();
-  location.hash = "#/machines";
+  try {
+    await fetchVMs();
+  } catch {
+    /* the list view refetches anyway */
+  }
+  // go(), not location.hash=: from the machines list the hash is unchanged,
+  // no hashchange would fire and the deleted VMs stayed on screen.
+  go("#/machines");
 }
 
 export async function refresh(): Promise<void> {

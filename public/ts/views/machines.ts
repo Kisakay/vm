@@ -4,7 +4,8 @@ import { fetchVMs, api } from "../api.js";
 import { view, toast, expiryBadge, emptyInner } from "../ui.js";
 import { t, memU } from "../i18n/index.js";
 import { onLiveVms } from "../live.js";
-import { go } from "../nav.js";
+import { go, viewAlive } from "../nav.js";
+import { displayLabel } from "../format.js";
 import { askAct, openConsole } from "../actions.js";
 import type { VM, PendingVm } from "../types.js";
 
@@ -61,12 +62,17 @@ export async function vMachines(): Promise<void> {
     paintMachines();
   });
   paintViewSeg();
+  const alive = viewAlive();
   try {
     await fetchVMs();
+    // Left the list meanwhile: no paint, and above all no live subscription
+    // leaking into the next view (clearLiveSubs already ran for it).
+    if (!alive()) return;
     paintMachines();
     // Live updates (global WS channel, HTTP fallback): no polling here.
     onLiveVms(() => paintMachines());
   } catch (e) {
+    if (!alive()) return;
     const box = document.getElementById("cards");
     if (box) box.innerHTML = '<div class="card empty">' + t("msg_err") + " : " + esc(e instanceof Error ? e.message : String(e)) + "</div>";
   }
@@ -233,7 +239,7 @@ export function paintCards(): void {
         "monitor",
         t("none_vm"),
         t("none_vm_d"),
-        '<button class="btn btn-default btn-sm needs-admin" data-empty-create">' +
+        '<button class="btn btn-default btn-sm needs-admin" data-empty-create>' +
           ic("plus") +
           t("create") +
           "</button>"
@@ -303,10 +309,8 @@ export function paintCards(): void {
           t("start") +
           "</button>") +
       "</div>";
-    el.querySelector("[data-open]")?.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      go("#/vm/" + encodeURIComponent(v.name));
-    });
+    // [data-open] is wired once in bindCards (a 2nd handler here navigated twice:
+    // double route() → two detail renders racing, one stats socket leaked).
     el.addEventListener("click", (ev) => {
       const tgt = ev.target as HTMLElement;
       if (tgt.closest("button") || tgt.closest("input")) return;
@@ -374,10 +378,8 @@ export function paintTable(): void {
     .map((v) => {
       const running = /running/i.test(v.state);
       const os = v.os || { family: "other", label: "?" };
-      const g =
-        v.graphics && v.graphics.type !== "?"
-          ? '<span class="badge">' + esc(v.graphics.type) + " :" + (v.graphics.port - 5900) + "</span>"
-          : "";
+      const gl = displayLabel(v.graphics);
+      const g = gl ? '<span class="badge">' + esc(gl) + "</span>" : "";
       return (
         "<tr><td>" +
         '<input type="checkbox" class="chk" data-sel="' +
@@ -450,7 +452,7 @@ export function paintTable(): void {
           "monitor",
           t("none_vm"),
           t("none_vm_d"),
-          '<button class="btn btn-default btn-sm needs-admin" data-empty-create">' +
+          '<button class="btn btn-default btn-sm needs-admin" data-empty-create>' +
             ic("plus") +
             t("create") +
             "</button>"
