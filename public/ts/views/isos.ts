@@ -229,7 +229,7 @@ export function uploadIso(file: File): void {
       refreshIsosView();
     } else {
       const err = (j && j.error) || "HTTP " + xhr.status;
-      stat.textContent = "Failed: " + err;
+      stat.textContent = t("job_failed") + " : " + err;
       toast("Upload", err, false);
     }
     setTimeout(() => {

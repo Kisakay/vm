@@ -35,8 +35,8 @@ async function refreshNets(): Promise<void> {
     const j = (await api("/api/networks")) as { networks: VirtNet[] };
     const list = j.networks || [];
     box.innerHTML = list.length
-      ? '<table class="tbl"><tr><th>' +
-        t("col_vm") +
+      ? '<div class="tbl-scroll"><table class="tbl"><tr><th>' +
+        t("net_col_name") +
         "</th><th>" +
         t("col_state") +
         "</th><th>Autostart</th><th></th></tr>" +
@@ -69,7 +69,7 @@ async function refreshNets(): Promise<void> {
             );
           })
           .join("") +
-        "</table>"
+        "</table></div>"
       : '<p class="card-d">' + t("net_none") + "</p>";
     box.querySelectorAll("[data-nact]").forEach((b) => {
       b.addEventListener("click", () => netAct(b.getAttribute("data-net") || "", b.getAttribute("data-nact") || ""));
