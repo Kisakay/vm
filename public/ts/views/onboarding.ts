@@ -77,7 +77,7 @@ function paintStep(box: HTMLElement, step: number, st: ObState): void {
       '<div style="text-align:left;margin-top:8px"><label class="lbl">Email</label>' +
       '<input id="ob-email" class="inp mono" type="email" autocomplete="email"></div>' +
       '<div style="text-align:left;margin-top:8px"><label class="lbl">' +
-      t("acct_new") +
+      t("login_password") +
       '</label><input id="ob-pw" type="password" class="inp mono" autocomplete="new-password"></div>' +
       '<div id="ob-err" class="err"></div>' +
       '<button class="btn btn-default" id="ob-go1" style="margin-top:12px">' +

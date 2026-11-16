@@ -1,7 +1,7 @@
 # KisaVM package: Rust server (server/) + prebuilt frontend (dist/js) +
 # static assets (public/), laid out like a repo checkout so the module can
 # keep using ${pkg}/public, ${pkg}/bin/vm and ${pkg}/nixos/iface-repair.sh.
-{ lib, rustPlatform, bun, src ? ../. }:
+{ lib, rustPlatform, bun, pkg-config, sqlite, src ? ../. }:
 
 let
   manifest = (lib.importTOML ../server/Cargo.toml).package;
@@ -15,7 +15,9 @@ rustPlatform.buildRustPackage {
   buildAndTestSubdir = "server";
   cargoLock.lockFile = ../server/Cargo.lock;
 
-  nativeBuildInputs = [ bun ];
+  nativeBuildInputs = [ bun pkg-config ];
+  # The Nix sandbox links libsqlite3-sys against the system sqlite.
+  buildInputs = [ sqlite ];
 
   # Frontend: TypeScript → ES modules, no bundler, no network (Bun.Transpiler).
   preBuild = ''
