@@ -125,12 +125,6 @@ pub fn keys() -> &'static Keys {
     })
 }
 
-/// Install keys explicitly (tests). Ignored if already loaded.
-#[cfg(test)]
-pub fn set_keys_for_test(admin: &str, extra: Vec<(Role, [u8; 32])>, totp: &str) {
-    let _ = KEYS.set(Keys { admin_hash: sha256(admin.as_bytes()), extra, totp_secret: totp.into(), source: "test", key_len: admin.len() });
-}
-
 pub fn bearer_of(h: &HeaderMap) -> Option<String> {
     let v = h.get("authorization")?.to_str().ok()?.trim();
     let (scheme, tok) = v.split_once(char::is_whitespace)?;

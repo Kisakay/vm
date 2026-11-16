@@ -2,7 +2,7 @@
 
 ## Manual run
 
-Requirements: the `kisavm` binary (`bun run build`, or `nix build`) plus a prepared host (see [host-setup](host-setup.md)). Runtime tools on the panel host: `virsh`, `ssh`, `qemu-img`, `script` (util-linux, serial console), `genisoimage` (cloud-init seeds), `aria2c` (torrent ISOs only).
+Requirements: the `kisavm` binary (`cargo build --release` in `server/`, or `nix build` - the panel is embedded, nothing else to copy) plus a prepared host (see [host-setup](host-setup.md)). Runtime tools on the panel host: `virsh`, `ssh`, `qemu-img`, `script` (util-linux, serial console), `genisoimage` (cloud-init seeds), `aria2c` (torrent ISOs only).
 
 ```bash
 kisavm genkey ./data/api.key   # chmod 600, refuses to overwrite; prints the vm_... key
@@ -11,7 +11,7 @@ kisavm serve                   # listens on http://127.0.0.1:13501
 
 Open `http://127.0.0.1:13501`: the first visit runs the onboarding (admin account, then hypervisor). The API key is for scripts and the `vm` CLI (`Authorization: Bearer …`). `/health` exposes `{version, mode, hypervisors, console, totpRequired, serialSsh}`.
 
-The binary looks for its assets (`public/`, `dist/js/`) in `$KISAVM_ROOT`, then next to itself (`<prefix>/bin/kisavm` → `<prefix>/public`), then in the source tree it was built from.
+The panel (HTML, CSS, compiled JS, xterm.js, SPICE client) is embedded in the binary; only noVNC is read from `NOVNC_DIR`.
 
 Remote hypervisor:
 
@@ -64,8 +64,8 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` / `SMTP_TLS` | empty | invite/reset relay (`ssl` 465 / `starttls` 587 / `off` 25) |
 | `INVITE_TTL_DAYS` / `RESET_TTL_HOURS` | `7` / `24` | validity of invite / reset links (single-use, hashed) |
 | `TRUSTED_PROXIES` | `1` | reverse-proxy hops whose `X-Forwarded-For` is trusted (only when the TCP peer is loopback/private); `0` = always use the socket address |
-| `KISAVM_ROOT` / `PUBLIC_DIR` / `JS_DIR` | auto | asset root, or explicit `public/` and built `dist/js` folders |
-| `TEST_STATUS_FILE` | `/var/lib/kisavm/test-status.json` | output of the round-the-clock test runner (`tests/run-all.ts`) shown to admins |
+| `PUBLIC_DIR` / `JS_DIR` | empty (embedded) | development only: serve `public/` or compiled JS from disk instead of the embedded copy |
+| `TEST_STATUS_FILE` | `/var/lib/kisavm/test-status.json` | output of the round-the-clock test runner (`scripts/run-all.sh`) shown to admins |
 
 Invalid numbers fall back to their default (1.x silently turned `STATS_INTERVAL_MS=10s` into "metrics disabled").
 

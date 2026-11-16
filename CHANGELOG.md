@@ -4,9 +4,9 @@
 
 ### Highlights
 
-- **New server in Rust** (`server/`, axum + tokio, ~18 k lines) replacing the Bun/TypeScript backend: one static binary, `kisavm serve | genkey | totp-secret | version`. Same HTTP API, same WebSocket protocols, same data files.
+- **New server in Rust** (`server/`, axum + tokio, ~18 k lines) replacing the Bun/TypeScript backend: one self-contained binary with the panel embedded (TypeScript compiled by oxc in `build.rs`), `kisavm serve | genkey | totp-secret | send-mail | version`. No Bun or Node at build or run time. Same HTTP API, same WebSocket protocols, same data files.
 - **139 defects fixed**, including an SSH console authentication bypass, command execution through node settings, cross-tenant backup/ISO access and SSRF through redirects.
-- **Tests**: 324 Rust unit tests, frontend unit tests, and the existing end-to-end suites now run against the Rust binary (`bun run test:e2e`).
+- **Tests**: 327 Rust unit tests and 11 integration tests (`cargo test`) - the former TypeScript end-to-end suites ported to Rust: real binary, fake virsh, WebSocket consoles, real SSH client, 1.x database schema.
 - **Panel**: refreshed design tokens, focus rings, state badges, skeletons and empty states, accessible ⌘K palette and menus, phone layout down to 360 px, 31 UI defects fixed (XSS, leaked timers/sockets, races on fast navigation, CPU % ×1000, misplaced grid, truncated login card…).
 - **Packaging**: `flake.nix` (package, NixOS module, dev shell), `nixos/package.nix`; the module runs the binary, generates the serial-proxy host key and gives the service the tools it needs in `PATH`.
 
@@ -34,8 +34,8 @@
 
 ### Removed
 
-- `src/*.ts` (Bun server), `scripts/genkey.ts`, `scripts/totp.ts`, `tests/lib.test.ts` (ported to Rust tests). `tests/support/` keeps the 1.x DB/lib/SMTP code as e2e fixtures.
-- Runtime dependencies `ssh2` / `@noble/post-quantum` (now dev-only, used by the e2e SSH client).
+- All TypeScript outside the panel: `src/*.ts` (Bun server), `scripts/*.ts` (build, genkey, TOTP, sprite → `build.rs`, `kisavm` subcommands, `scripts/sprite.sh`), `tests/*.ts` (→ `server/tests/*.rs`, `scripts/run-all.sh`).
+- `vendor/ssh2` and every JavaScript dependency except the panel's dev tooling (TypeScript, for `bun run typecheck`).
 
 ## 1.4.x
 

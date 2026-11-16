@@ -20,7 +20,7 @@
 <p align="center">
 </p>
 
-A single **Rust binary** (axum + tokio) drives `virsh` on local or remote (`qemu+ssh://`) hypervisors, keeps its state in SQLite and serves a **dependency-free TypeScript panel**. No bundler, no CDN, nothing leaves your network.
+A single **Rust binary** (axum + tokio) drives `virsh` on local or remote (`qemu+ssh://`) hypervisors, keeps its state in SQLite and serves a **dependency-free TypeScript panel** compiled into the binary at build time. One file to deploy, no bundler, no CDN, nothing leaves your network.
 
 ## Features
 
@@ -39,12 +39,12 @@ A single **Rust binary** (axum + tokio) drives `virsh` on local or remote (`qemu
 
 ## Quick start
 
-Requirements: a recent stable Rust toolchain, [Bun](https://bun.sh) (frontend build only), `virsh` on the panel host, and a prepared hypervisor ([host setup](docs/host-setup.md)).
+Requirements: a recent stable Rust toolchain, `virsh` on the panel host, and a prepared hypervisor ([host setup](docs/host-setup.md)). That is all: `cargo build` also compiles the panel (TypeScript → JS with [oxc](https://oxc.rs), in `server/build.rs`) and embeds it.
 
 ```bash
-bun run build                         # frontend → dist/js, server → server/target/release/kisavm
-bun run genkey                        # writes ./data/api.key (chmod 600) and prints the vm_… key
-server/target/release/kisavm serve    # http://127.0.0.1:13501
+cd server && cargo build --release      # → target/release/kisavm (panel embedded)
+./target/release/kisavm genkey ../data/api.key   # chmod 600, prints the vm_… key
+VM_API_KEY_FILE=../data/api.key ./target/release/kisavm serve   # http://127.0.0.1:13501
 ```
 
 On first launch the panel opens a 3-step onboarding (admin account → hypervisor → done).
@@ -66,18 +66,18 @@ With Nix: `nix build` produces the binary with its assets, `nix develop` gives a
 ## Development
 
 ```bash
-bun install               # dev tools only (TypeScript, ssh2 client for e2e)
-bun run dev               # build the frontend + debug server, then serve
-bun run watch:front       # rebuild dist/js on every save (reload the page, no server restart)
+cd server
+cargo run -- serve        # debug server; edits to public/ are picked up by the next build
+cargo test                # unit tests + integration tests (real binary, fake virsh, real SSH client,
+                          # FR/EN i18n parity, frontend import/selector checks)
+cargo clippy
+PUBLIC_DIR=../public cargo run -- serve   # serve HTML/CSS from disk while styling (no rebuild)
 
-bun run test              # cargo test + frontend unit tests
-bun run test:e2e          # API / WebSocket / SSH end-to-end suites against the real binary (fake virsh)
-bun run typecheck         # strict tsc on the frontend, must stay green
-bun run check:i18n        # FR/EN key parity
-(cd server && cargo clippy)
+# Frontend type checking and its helper unit tests (optional, needs Bun):
+bun install && bun run typecheck && bun run test:front
 ```
 
-Layout: `server/` (Rust crate), `public/` (HTML, CSS and the TypeScript sources in `public/ts`), `scripts/build-front.ts` (TS → ES modules in `dist/js`, no bundling), `tests/` (e2e suites + fake `virsh` binaries), `nixos/` (package + module), `bin/vm` (shell CLI).
+Layout: `server/` (Rust crate; `build.rs` compiles and embeds the panel, `tests/` holds the integration tests), `public/` (HTML, CSS and the panel's TypeScript in `public/ts` - the only TypeScript left), `tests/fakebin-*` (fake `virsh`/`qemu-img`/`ssh` used by the integration tests), `scripts/` (`run-all.sh` round-the-clock test runner, `sprite.sh` icon sprite), `nixos/` (package + module), `bin/vm` (shell CLI).
 
 ## License
 

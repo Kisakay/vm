@@ -1,6 +1,6 @@
 # Architecture
 
-KisaVM 2.x is one Rust binary (`server/`, axum 0.8 + tokio) plus a static TypeScript panel (`public/`, compiled to `dist/js`). The server never talks to libvirt through bindings: every hypervisor operation is a `virsh` (or `ssh`, `qemu-img`…) child process, locally or against `qemu+ssh://` URIs. That keeps the panel host free of libvirt daemons and lets one panel drive several nodes.
+KisaVM 2.x is one Rust binary (`server/`, axum 0.8 + tokio) plus a TypeScript panel (`public/`) that `server/build.rs` compiles and embeds into that binary. The server never talks to libvirt through bindings: every hypervisor operation is a `virsh` (or `ssh`, `qemu-img`…) child process, locally or against `qemu+ssh://` URIs. That keeps the panel host free of libvirt daemons and lets one panel drive several nodes.
 
 ```
 browser ──HTTP/WS──▶ kisavm ──spawn──▶ virsh -c qemu+ssh://node/system ──▶ libvirtd (node)
@@ -27,7 +27,7 @@ browser ──HTTP/WS──▶ kisavm ──spawn──▶ virsh -c qemu+ssh://n
 
 ## Request flow
 
-1. `http::entry` receives every request (axum fallback), adds `nosniff`/`Referrer-Policy`, and routes static paths: `/` (index with version-stamped assets), `/js/*` (from `dist/js`), `/css`, `/xterm`, `/spice`, `/console` (noVNC), `/docs`, `/health`, `/r/<token>` (short recovery links).
+1. `http::entry` receives every request (axum fallback), adds `nosniff`/`Referrer-Policy`, and routes static paths: `/` (index with version-stamped assets), `/js/*` (compiled panel), `/css`, `/xterm`, `/spice`, `/console` (noVNC), `/docs`, `/health`, `/r/<token>` (short recovery links).
 2. WebSocket paths (`/websockify`, `/ws/serial`, `/ws/stats`, `/ws/live`) authenticate with a ticket minted by an authenticated POST (browsers cannot send headers on a WebSocket). Serial/stats/live tickets are single-use and taken atomically; console tokens live 90 s and allow reconnects.
 3. `/api/*` goes through `handle_api`:
    - public endpoints first (OpenAPI document, login / set-password / reset, onboarding, avatars by opaque id);
@@ -59,19 +59,19 @@ Every spawned command has a timeout and is killed on drop, so a dead node cannot
 | `audit.jsonl` | one JSON object per action | 5 MB rotation to `.old` |
 | `ssh/` | node keys, `known_hosts`, serial proxy host key | never in the database |
 
-The schemas are those of KisaVM 1.x: a 1.x data directory works unchanged (the e2e suites even seed their databases with the 1.x TypeScript code kept in `tests/support/`).
+The schemas are those of KisaVM 1.x: a 1.x data directory works unchanged (the integration tests seed their databases with a frozen copy of the 1.x schema, `server/tests/fixtures/users-1x.sql`).
 
 ## Frontend
 
-`public/ts` is plain TypeScript with ES modules: a hash router, one module per view, an `api()` helper that adds the bearer and `?hv=`, and live updates over `/ws/live`. `scripts/build-front.ts` transpiles each file to `dist/js/<same path>.js` with `Bun.Transpiler` (no bundling, imports untouched). `index.html` is served with the app version stamped into asset URLs and a `<meta name="app-version">`, which the panel compares with `/health` to detect a stale cached shell.
+`public/ts` is plain TypeScript with ES modules: a hash router, one module per view, an `api()` helper that adds the bearer and `?hv=`, and live updates over `/ws/live`. At build time, `server/build.rs` transpiles each file to `js/<same path>.js` with [oxc](https://oxc.rs) (types stripped, ES2022, no bundling, imports untouched; a TypeScript syntax error fails `cargo build`) and embeds it, with everything else under `public/`, through `include_bytes!` (`src/assets.rs`). `PUBLIC_DIR` / `JS_DIR` serve from disk instead, for styling sessions without rebuilding. `index.html` is served with the app version stamped into asset URLs and a `<meta name="app-version">`, which the panel compares with `/health` to detect a stale cached shell.
 
 ## Tests
 
 | Layer | Where | Run |
 |---|---|---|
 | Unit (server) | `#[cfg(test)]` in every module: parsers, auth, rate limiting, tickets, DB (in-memory and migration tests), routes via `Ctx`, mail building, SSRF guard, scheduler, WebSocket bridge | `cd server && cargo test` |
+| Integration | `server/tests/*.rs`: start the real binary with fake `virsh`/`qemu-img`/`ssh` (`tests/fakebin-*`) in `PATH` on a free port, then drive the HTTP API, WebSockets (consoles, serial) and the SSH proxy with a real SSH client (russh); `check_front.rs` checks FR/EN i18n parity and that every module and DOM id the panel needs is served | `cd server && cargo test` |
 | Unit (frontend) | `public/ts/*.test.ts` | `bun run test:front` |
-| End-to-end | `tests/e2e-*.ts`: start the real binary with fake `virsh`/`genisoimage` in `PATH`, then drive the HTTP API, WebSockets and the SSH proxy (real SSH client) | `bun run test:e2e` |
-| Static | `tsc --noEmit`, i18n parity, `cargo clippy` | `bun run typecheck`, `bun run check:i18n` |
+| Static | `tsc --noEmit` on the panel, `cargo clippy` | `bun run typecheck` |
 
-`tests/run-all.ts` chains all of them for the round-the-clock test timer and mails on failure.
+`scripts/run-all.sh` chains them for the round-the-clock test timer, writes `TEST_STATUS_FILE` (shown to admins) and mails failures through `kisavm send-mail`.
