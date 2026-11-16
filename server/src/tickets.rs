@@ -1,0 +1,161 @@
+//! Short-lived tokens/tickets for WebSockets (console, serial, stats, live).
+//!
+//! The browser cannot set headers on a WebSocket, so a POST mints a random
+//! ticket that the `ws://…?ticket=` upgrade consumes. Expired entries are
+//! purged by [`purge_all`] (called every minute from the housekeeping task).
+
+use crate::types::Role;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// 32 random bytes, hex.
+pub fn random_token() -> String {
+    use rand::RngExt;
+    let mut b = [0u8; 32];
+    rand::rng().fill(&mut b);
+    hex::encode(b)
+}
+
+pub struct TicketMap<T: Clone> {
+    inner: Mutex<HashMap<String, (T, i64)>>,
+    /// Hard cap: a flood of ticket requests cannot grow memory unbounded.
+    cap: usize,
+}
+
+impl<T: Clone> TicketMap<T> {
+    pub fn new(cap: usize) -> Self {
+        TicketMap { inner: Mutex::new(HashMap::new()), cap }
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, (T, i64)>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Store `v` for `ttl_ms`, return the new random ticket.
+    pub fn issue(&self, v: T, ttl_ms: i64) -> String {
+        let t = random_token();
+        self.insert(t.clone(), v, ttl_ms);
+        t
+    }
+    pub fn insert(&self, key: String, v: T, ttl_ms: i64) {
+        let now = now_ms();
+        let mut m = self.lock();
+        if m.len() >= self.cap {
+            m.retain(|_, (_, exp)| *exp >= now);
+            if m.len() >= self.cap {
+                // Evict the entry closest to expiry.
+                if let Some(k) = m.iter().min_by_key(|(_, (_, e))| *e).map(|(k, _)| k.clone()) {
+                    m.remove(&k);
+                }
+            }
+        }
+        m.insert(key, (v, now + ttl_ms));
+    }
+    /// Valid (non-expired) value, ticket kept (console tokens: reconnects).
+    pub fn peek(&self, key: &str) -> Option<T> {
+        let now = now_ms();
+        let mut m = self.lock();
+        match m.get(key) {
+            Some((v, exp)) if *exp >= now => Some(v.clone()),
+            Some(_) => {
+                m.remove(key);
+                None
+            }
+            None => None,
+        }
+    }
+    /// Single-use: valid value removed atomically (no double upgrade race).
+    pub fn take(&self, key: &str) -> Option<T> {
+        let now = now_ms();
+        let mut m = self.lock();
+        match m.remove(key) {
+            Some((v, exp)) if exp >= now => Some(v),
+            _ => None,
+        }
+    }
+    pub fn purge(&self) {
+        let now = now_ms();
+        self.lock().retain(|_, (_, exp)| *exp >= now);
+    }
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ConsoleTarget {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct VmTicket {
+    /// Display name as requested (checked against `?name=`).
+    pub name: String,
+    /// Hypervisor name.
+    pub hv: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveTicket {
+    pub role: Role,
+    pub user_id: Option<String>,
+    pub hv: String,
+}
+
+pub static CONSOLE: LazyLock<TicketMap<ConsoleTarget>> = LazyLock::new(|| TicketMap::new(10_000));
+pub static STATS: LazyLock<TicketMap<VmTicket>> = LazyLock::new(|| TicketMap::new(10_000));
+pub static SERIAL: LazyLock<TicketMap<VmTicket>> = LazyLock::new(|| TicketMap::new(10_000));
+pub static LIVE: LazyLock<TicketMap<LiveTicket>> = LazyLock::new(|| TicketMap::new(10_000));
+
+pub fn purge_all() {
+    CONSOLE.purge();
+    STATS.purge();
+    SERIAL.purge();
+    LIVE.purge();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_is_single_use() {
+        let m: TicketMap<u8> = TicketMap::new(10);
+        let t = m.issue(7, 60_000);
+        assert_eq!(t.len(), 64);
+        assert_eq!(m.take(&t), Some(7));
+        assert_eq!(m.take(&t), None);
+    }
+
+    #[test]
+    fn peek_keeps_and_expiry_drops() {
+        let m: TicketMap<u8> = TicketMap::new(10);
+        let t = m.issue(1, 60_000);
+        assert_eq!(m.peek(&t), Some(1));
+        assert_eq!(m.peek(&t), Some(1));
+        m.insert("old".into(), 2, -1);
+        assert_eq!(m.peek("old"), None);
+        assert_eq!(m.take("old"), None);
+    }
+
+    #[test]
+    fn cap_is_enforced() {
+        let m: TicketMap<u32> = TicketMap::new(3);
+        for i in 0..10 {
+            m.issue(i, 60_000);
+        }
+        assert!(m.len() <= 3);
+    }
+
+    #[test]
+    fn purge_removes_expired() {
+        let m: TicketMap<u8> = TicketMap::new(10);
+        m.insert("a".into(), 1, -5);
+        m.insert("b".into(), 1, 60_000);
+        m.purge();
+        assert_eq!(m.len(), 1);
+    }
+}
