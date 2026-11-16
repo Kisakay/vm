@@ -1,5 +1,6 @@
 import { $, ic, esc } from "./utils.js";
 import { t } from "./i18n/index.js";
+import { parseJsonArray } from "./format.js";
 
 /** Hides the loading screen (static overlay). Idempotent. */
 export function hideSplash(): void {
@@ -24,10 +25,15 @@ export function toast(title: string, desc = "", ok = true): void {
   while (box.children.length >= 4) box.firstChild?.remove();
   const el = document.createElement("div");
   el.className = "toast " + (ok ? "ok" : "err");
+  // Errors interrupt assistive tech, successes are announced politely.
+  el.setAttribute("role", ok ? "status" : "alert");
+  // Title AND description are text: server messages embed VM names, ISO
+  // names, emails… never trust them as markup.
   el.innerHTML =
+    '<span class="toast-ic">' +
     ic(ok ? "check" : "x") +
-    '<div style="min-width:0"><div style="font-weight:600;overflow-wrap:anywhere">' +
-    title +
+    '</span><div class="toast-body"><div class="toast-t">' +
+    esc(title) +
     "</div>" +
     (desc ? "<small>" + esc(desc) + "</small>" : "") +
     "</div>";
@@ -47,7 +53,7 @@ export interface ActEntry {
 
 export function logA(text: string, ok = true): void {
   try {
-    const a = JSON.parse(localStorage.getItem("vm_acts") || "[]") as ActEntry[];
+    const a = parseJsonArray<ActEntry>(localStorage.getItem("vm_acts"));
     a.unshift({ t: Date.now(), text, ok });
     localStorage.setItem("vm_acts", JSON.stringify(a.slice(0, 30)));
   } catch {
@@ -57,7 +63,9 @@ export function logA(text: string, ok = true): void {
 
 export function getActs(): ActEntry[] {
   try {
-    return JSON.parse(localStorage.getItem("vm_acts") || "[]") as ActEntry[];
+    return parseJsonArray<ActEntry>(localStorage.getItem("vm_acts")).filter(
+      (a) => a && typeof a.text === "string" && Number.isFinite(a.t)
+    );
   } catch {
     return [];
   }
