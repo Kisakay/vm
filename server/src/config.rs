@@ -198,14 +198,18 @@ impl Config {
     }
 }
 
-/// Repository root: `$KISAVM_ROOT`, else the parent of `server/` at build
-/// time when it still exists (dev), else the current directory.
+/// Asset root (holds `public/` and `dist/js`): `$KISAVM_ROOT`, else next to
+/// the executable (`<prefix>/bin/kisavm` → `<prefix>`, the Nix package
+/// layout), else the source tree it was built from (dev), else the current
+/// directory.
 fn default_root() -> PathBuf {
+    let exe_prefix = std::env::current_exe().ok().and_then(|e| e.parent()?.parent().map(PathBuf::from));
     let built = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    if built.join("public/index.html").exists() {
-        return built;
-    }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    exe_prefix
+        .into_iter()
+        .chain(std::iter::once(built))
+        .find(|p| p.join("public/index.html").exists())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
 }
 
 /// `./data/users.db`; unit tests use a per-process temp path so that

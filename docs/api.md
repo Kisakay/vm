@@ -53,7 +53,35 @@ Accounts (admin): `PUT /api/users/:id/vms {vms:[{vm, quota?}]}` (desired state),
 
 </details>
 
+### Errors
+
+Every failure is `{"ok": false, "error": "…"}` with a meaningful status: `400` validation / malformed JSON, `401` missing or wrong credentials, `403` role or ownership, `404` unknown VM/route, `409` conflict (name taken, a disk job already running on the VM), `413` JSON body over 1 MiB, `429` IP banned (10 failures/min → 5 min), `502` upstream failure (SMTP), `500` virsh/ssh failure (message passed through).
+
+### WebSockets
+
+Browsers cannot send `Authorization` on a WebSocket, so each channel starts with an authenticated POST that returns a short-lived ticket:
+
+| Ticket | Socket | Payload |
+|---|---|---|
+| `POST /api/vms/:name/console` → `url` with `token` (90 s, view-only links 10 min; reconnects allowed) | `/websockify?token=` | raw VNC/SPICE bytes (subprotocol `binary`) |
+| `POST /api/vms/:name/serial-ticket` → `path` (60 s, single use) | `/ws/serial?name=&ticket=` | serial console, text frames; `Ctrl+]` detaches |
+| `POST /api/vms/:name/stats-ticket` (60 s, single use) | `/ws/stats?name=&ticket=` | VM counters every 2 s |
+| `POST /api/live-ticket` (60 s, single use) | `/ws/live?ticket=` | inventory every 10 s, host stats every 5 s (admins), filtered by role |
+
+Serial console over SSH (when `SERIAL_SSH_PORT` is set): `ssh -p 2222 <vm-uuid>@panel-host`, authenticated by a public key registered on an account that owns the VM.
+
 ## CLI
+
+Server binary:
+
+```bash
+kisavm serve                      # default when no subcommand is given
+kisavm genkey ./data/api.key      # new vm_… API key, chmod 600, never overwrites
+kisavm totp-secret ./data/totp.key  # base32 secret + otpauth:// URL for TOTP_FILE
+kisavm version
+```
+
+`vm` shell helper (installed system-wide by the NixOS module):
 
 ```bash
 ./bin/vm list

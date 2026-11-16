@@ -2,14 +2,16 @@
 
 ## Manual run
 
-Requirements: **Bun** plus a prepared host (see [host-setup](host-setup.md)).
+Requirements: the `kisavm` binary (`bun run build`, or `nix build`) plus a prepared host (see [host-setup](host-setup.md)). Runtime tools on the panel host: `virsh`, `ssh`, `qemu-img`, `script` (util-linux, serial console), `genisoimage` (cloud-init seeds), `aria2c` (torrent ISOs only).
 
 ```bash
-bun run genkey        # writes ./data/api.key (chmod 600), prints the vm_... key
-bun run src/server.ts     # listens on http://127.0.0.1:13501
+kisavm genkey ./data/api.key   # chmod 600, refuses to overwrite; prints the vm_... key
+kisavm serve                   # listens on http://127.0.0.1:13501
 ```
 
-Open `http://127.0.0.1:13501` and paste the key (kept in `sessionStorage`, never in the URL). `/health` exposes `{mode, host}`.
+Open `http://127.0.0.1:13501`: the first visit runs the onboarding (admin account, then hypervisor). The API key is for scripts and the `vm` CLI (`Authorization: Bearer …`). `/health` exposes `{version, mode, hypervisors, console, totpRequired, serialSsh}`.
+
+The binary looks for its assets (`public/`, `dist/js/`) in `$KISAVM_ROOT`, then next to itself (`<prefix>/bin/kisavm` → `<prefix>/public`), then in the source tree it was built from.
 
 Remote hypervisor:
 
@@ -19,7 +21,7 @@ export LIBVIRT_URI="qemu+ssh://root@192.168.50.10/system"
 export REMOTE_SSH="root@192.168.50.10"
 export SSH_KEY_FILE="$HOME/.ssh/id_hv"
 export SSH_KNOWN_HOSTS_FILE="$HOME/.ssh/known_hosts_hv"
-bun run src/server.ts
+kisavm serve
 ```
 
 Multi-hypervisor (single panel, several daemons, `?hv=<name>` per request):
@@ -61,6 +63,11 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 | `SERIAL_SSH_PORT` / `SERIAL_SSH_HOST` / `SERIAL_SSH_HOST_KEY_FILE` / `SERIAL_SSH_PUBLIC` | `0` (off) | SSH → serial proxy (`ssh <vm-uuid>@host`) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` / `SMTP_TLS` | empty | invite/reset relay (`ssl` 465 / `starttls` 587 / `off` 25) |
 | `INVITE_TTL_DAYS` / `RESET_TTL_HOURS` | `7` / `24` | validity of invite / reset links (single-use, hashed) |
+| `TRUSTED_PROXIES` | `1` | reverse-proxy hops whose `X-Forwarded-For` is trusted (only when the TCP peer is loopback/private); `0` = always use the socket address |
+| `KISAVM_ROOT` / `PUBLIC_DIR` / `JS_DIR` | auto | asset root, or explicit `public/` and built `dist/js` folders |
+| `TEST_STATUS_FILE` | `/var/lib/kisavm/test-status.json` | output of the round-the-clock test runner (`tests/run-all.ts`) shown to admins |
+
+Invalid numbers fall back to their default (1.x silently turned `STATS_INTERVAL_MS=10s` into "metrics disabled").
 
 </details>
 
@@ -69,14 +76,13 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 Module: **`nixos/module.nix`** → `services.kisavm` (fully declarative, runs from the store, 600 secrets outside the store generated on activation).
 
 ```nix
-# flake.nix: inputs.kisavm.url = "github:…/kisavm";
+# flake.nix: inputs.kisavm.url = "git+ssh://git@your-forge/k/vm";
 { config, inputs, ... }:
 {
-  imports = [ inputs.kisavm.nixosModules.default ];
+  imports = [ inputs.kisavm.nixosModules.default ];   # package defaults to the flake build
 
   services.kisavm = {
     enable = true;
-    package = inputs.kisavm;
     appUrl = "https://vm.example.com";
     manageLibvirtd = false;   # true when panel + hypervisor share one machine
 
@@ -95,7 +101,11 @@ Module: **`nixos/module.nix`** → `services.kisavm` (fully declarative, runs fr
 
   services.nginx.virtualHosts."vm.example.com" = {
     forceSSL = true; enableACME = true;
-    locations."/".proxyPass = "http://127.0.0.1:13501";
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:13501";
+      proxyWebsockets = true;   # consoles, serial terminal, live channel
+      extraConfig = "client_max_body_size 0;";   # streamed ISO uploads
+    };
   };
 }
 ```
@@ -112,7 +122,7 @@ sudo cat /var/lib/kisavm/ssh/id_hv.pub      # add to every hypervisor's authoriz
 <details>
 <summary>Module options</summary>
 
-`package`, `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`, `hostIface`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
+`package` (a built derivation - the flake default - or, as in 1.x, a raw checkout that is compiled with `nixos/package.nix`), `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`, `hostIface`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
 
 `hostIface` deserves a word: it names the hypervisor's physical LAN interface.
 Set it when that NIC is a USB adapter - the kernel renames it on every port
@@ -152,8 +162,20 @@ TOTP codes keep working (same secrets); only the authenticator-app label changes
 
 ## Security notes
 
-- Key = `vm_` + 64 hex chars from `crypto.randomBytes(32)` (256 bits). The server refuses to boot without one.
-- Constant-time comparison on SHA-256 hash, uniform `401`, 10 failures/min/IP → 5 min ban (`429`).
+- Key = `vm_` + 64 hex chars from the OS CSPRNG (256 bits). The server refuses to boot without one (or with one shorter than 32 chars).
+- Constant-time comparison on SHA-256 hash, uniform `401`, 10 failures/min/IP → 5 min ban (`429`). The client IP comes from the socket, or from `X-Forwarded-For` only through `TRUSTED_PROXIES` hops of a local proxy, so the ban cannot be dodged with a forged header.
+- TOTP codes (API key and accounts) are single-use: a code cannot be replayed within its 30 s window.
+- Passwords: argon2id (hashes from 1.x - argon2id or bcrypt - keep working). Password, email or role changes revoke the account's other sessions.
+- Serial SSH proxy: public-key auth with signature verification, access re-checked every 30 s (account active, key registered, VM still owned).
 - Key never logged, never in URL: `Authorization: Bearer …` header only (+ `X-TOTP` when TOTP is on). `600` key files, gitignored, never in the Nix store.
 - Roles: `reader` = GET only; `user` scoped to owned VMs (backend choke-point).
-- Rotation: `bun run genkey --force`, then `systemctl restart kisavm`.
+- Rotation: delete the key file, `kisavm genkey <file>`, then `systemctl restart kisavm` (on NixOS: remove `/var/lib/kisavm/api.key` and re-run `nixos-rebuild switch`).
+
+## Upgrading from 1.x (Bun)
+
+2.0 replaces the Bun server with the `kisavm` binary; data stays where it is.
+
+- `users.db`, `stats.db`, `schedules.json`, the audit log, avatars and SSH keys are read as-is (same schemas; missing columns/indexes are added on start). Existing sessions stay valid across the switch.
+- NixOS: `package = inputs.kisavm;` keeps working (the checkout is compiled), or drop the line when importing `nixosModules.default`. The unit now runs `kisavm serve` and has `qemu-img`, `script`, `genisoimage`, `curl`, `aria2c` in its `PATH`.
+- Manual installs: replace `bun run src/server.ts` with `kisavm serve`, and `bun run genkey` / `scripts/totp.ts` with `kisavm genkey` / `kisavm totp-secret`.
+- Behaviour changes worth knowing are listed in [CHANGELOG.md](../CHANGELOG.md#behaviour-changes).

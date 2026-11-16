@@ -1,0 +1,42 @@
+# Changelog
+
+## 2.0.0 - Rust server
+
+### Highlights
+
+- **New server in Rust** (`server/`, axum + tokio, ~18 k lines) replacing the Bun/TypeScript backend: one static binary, `kisavm serve | genkey | totp-secret | version`. Same HTTP API, same WebSocket protocols, same data files.
+- **139 defects fixed**, including an SSH console authentication bypass, command execution through node settings, cross-tenant backup/ISO access and SSRF through redirects.
+- **Tests**: 324 Rust unit tests, frontend unit tests, and the existing end-to-end suites now run against the Rust binary (`bun run test:e2e`).
+- **Panel**: refreshed design tokens, focus rings, state badges, skeletons and empty states, accessible ⌘K palette and menus, phone layout down to 360 px, 31 UI defects fixed (XSS, leaked timers/sockets, races on fast navigation, CPU % ×1000, misplaced grid, truncated login card…).
+- **Packaging**: `flake.nix` (package, NixOS module, dev shell), `nixos/package.nix`; the module runs the binary, generates the serial-proxy host key and gives the service the tools it needs in `PATH`.
+
+### Security
+
+- SSH serial proxy: signatures verified (russh), post-quantum `mlkem768x25519-sha256` key exchange, access re-checked every 30 s, per-node VM lookup.
+- Client IP for rate limiting no longer trusts a forged `X-Forwarded-For` (`TRUSTED_PROXIES`).
+- TOTP codes are single-use; password / reset / email changes revoke other sessions; last-admin lockout prevented.
+- Node URIs and `ssh` fields validated against libvirt transport parameters and option injection.
+- Downloads: SSRF guard on every redirect hop and for torrents, no proxy bypass, checksum verified before publishing cloud images.
+- Ownership checks on every per-VM route (backups, pending setup ISO, inventory by uuid).
+
+### Behaviour changes
+
+- Malformed JSON bodies get `400 invalid JSON body` (1.x treated them as `{}`); JSON bodies are limited to 1 MiB (ISO uploads still stream without limit).
+- `409` while a backup / restore / snapshot job holds a VM (start, reboot, backup, restore, revert, migrate, reinstall, delete, resize).
+- `POST /api/vms/define` returns `409` if the domain or display name already exists (1.x overwrote it).
+- An expiry date of "today" is refused (it was already expired).
+- Disabling yourself or the last active admin returns `400`.
+- `email-request` returns `502` when SMTP is configured but sending fails (the code is no longer leaked to the requester).
+- Account emails reject `<>(),;:"[]\`.
+- User sessions finishing a pending setup must pick an ISO from the ISO library directories.
+- The ISO/cloud-image downloader ignores proxy environment variables.
+- Partial downloads are named `<file>.<job>.part`.
+
+### Removed
+
+- `src/*.ts` (Bun server), `scripts/genkey.ts`, `scripts/totp.ts`, `tests/lib.test.ts` (ported to Rust tests). `tests/support/` keeps the 1.x DB/lib/SMTP code as e2e fixtures.
+- Runtime dependencies `ssh2` / `@noble/post-quantum` (now dev-only, used by the e2e SSH client).
+
+## 1.4.x
+
+See the git history.
