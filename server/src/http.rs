@@ -282,8 +282,8 @@ async fn handle_api_inner(r: Req) -> Result<Response, ApiError> {
             "defaults": d0.map(|d| serde_json::json!({ "name": d.name, "uri": d.uri, "ssh": d.ssh, "pool": d.pool })),
         })));
     }
-    if let Some(id) = p.strip_prefix("/api/avatar/") {
-        if r.method == Method::GET && !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if let Some(id) = p.strip_prefix("/api/avatar/")
+        && r.method == Method::GET && !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()) {
             let d = udb().ok_or_else(|| bad("accounts disabled", 503))?;
             let u = d.get_user_by_id(id)?;
             let f = u.and_then(|u| crate::avatars::file_of(&u.id, &u.avatar));
@@ -292,7 +292,6 @@ async fn handle_api_inner(r: Req) -> Result<Response, ApiError> {
             let ct = mime_of(&f.to_string_lossy());
             return Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=3600")], bytes).into_response());
         }
-    }
 
     if !auth::is_authorized(&r.headers, &r.ip) {
         if auth::is_banned(&r.ip) {

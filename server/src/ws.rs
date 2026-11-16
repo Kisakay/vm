@@ -461,13 +461,11 @@ pub async fn live(socket: WebSocket, t: LiveTicket) {
                         return None;
                     }
                 }
-                if vms {
-                    if let Ok(p) = crate::vms::vms_payload(&hv, t.role, t.user_id.as_deref()).await {
-                        if !send_to(&mut tx, Message::Text(vms_frame(p).into())).await {
+                if vms
+                    && let Ok(p) = crate::vms::vms_payload(&hv, t.role, t.user_id.as_deref()).await
+                        && !send_to(&mut tx, Message::Text(vms_frame(p).into())).await {
                             return None;
                         }
-                    }
-                }
                 n += 1;
                 tokio::time::sleep(LIVE_EVERY).await;
             }

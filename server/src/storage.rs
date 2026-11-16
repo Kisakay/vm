@@ -136,11 +136,10 @@ pub async fn resolve_pool(hv: &Hv, requested: Option<&str>) -> Result<PoolPick, 
         }
         return Ok(PoolPick { pool: want, auto: false });
     }
-    if req.is_none() {
-        if let Some(p) = pools.iter().find(|p| active(&p.state)) {
+    if req.is_none()
+        && let Some(p) = pools.iter().find(|p| active(&p.state)) {
             return Ok(PoolPick { pool: p.name.clone(), auto: true });
         }
-    }
     let names: Vec<&str> = pools.iter().map(|p| p.name.as_str()).collect();
     let avail = if names.is_empty() { "(none)".to_string() } else { names.join(", ") };
     Err(format!("pool '{want}' not found on hypervisor (pools: {avail})"))

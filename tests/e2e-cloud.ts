@@ -37,18 +37,19 @@ const srv = spawn(...serverCmd(VM_SRC), {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+process.on("exit", () => { try { srv.kill("SIGKILL"); } catch {} });
 await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("startup timeout")), 15000);
   let out = "";
   const done = () => { clearTimeout(to); resolve(); };
-  srv.stderr.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
-  srv.stdout.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
+  srv.stderr.on("data", (d: Buffer) => { out += d.toString(); if (/KisaVM on|KisaVM \S+ on http/.test(out)) done(); });
+  srv.stdout.on("data", (d: Buffer) => { out += d.toString(); if (/KisaVM on|KisaVM \S+ on http/.test(out)) done(); });
   srv.on("exit", (c) => reject(new Error("server exit=" + c)));
 });
 ok(true, "server started (local + fakebin-cloud)");
 
 // Accounts for the pending setup (separate connection, as in prod).
-const { openUsersDb: openUdb, createUser: mkUser, setUserPassword: setPw } = await import(VM_SRC + "/src/users.ts");
+const { openUsersDb: openUdb, createUser: mkUser, setUserPassword: setPw } = await import(VM_SRC + "/tests/support/users.ts");
 openUdb(USERS_DB);
 const U1 = mkUser("owner@ex.com");
 await setPw(U1.id, await Bun.password.hash("GoodPassword123"));
@@ -229,7 +230,7 @@ ok((li1c.pending?.length ?? 0) === 0, "pending consumed");
 ok(li1c.vms?.some((v: any) => v.name === "web-pend" && v.description === "test srv" && v.expiresAt === "2099-01-01"), "VM created with meta");
 execSync(`mkdir -p ${STATE}/running && touch ${STATE}/running/${setupOk.id}`);
 // 12. Expiration: stale pending cancelled, expired VM shut down (30 s loop).
-const { createPending: mkPend } = await import(VM_SRC + "/src/users.ts");
+const { createPending: mkPend } = await import(VM_SRC + "/tests/support/users.ts");
 mkPend({ id: "pend-exp", display: "web-exp", description: "", expiresAt: "2000-01-01", owner: U1.id, cpu: 1, mem: 2, disk: 20, pool: "default", quota: null });
 let gone = false;
 for (let i = 0; i < 20 && !gone; i++) {
@@ -238,7 +239,7 @@ for (let i = 0; i < 20 && !gone; i++) {
   gone = !(chk.pending ?? []).some((p: any) => p.display === "web-exp");
 }
 ok(gone, "stale pending auto-cancelled");
-const { setVmMeta: setMeta } = await import(VM_SRC + "/src/users.ts");
+const { setVmMeta: setMeta } = await import(VM_SRC + "/tests/support/users.ts");
 setMeta(setupOk.id, { expiresAt: "2000-01-01" });
 let off = false;
 for (let i = 0; i < 20 && !off; i++) {
@@ -274,12 +275,13 @@ const srv2 = spawn(...serverCmd(VM_SRC), {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+process.on("exit", () => { try { srv2.kill("SIGKILL"); } catch {} });
 await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("remote startup timeout")), 15000);
   let out = "";
   const done = () => { clearTimeout(to); resolve(); };
-  srv2.stderr.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
-  srv2.stdout.on("data", (d: Buffer) => { out += d.toString(); if (out.includes("KisaVM on")) done(); });
+  srv2.stderr.on("data", (d: Buffer) => { out += d.toString(); if (/KisaVM on|KisaVM \S+ on http/.test(out)) done(); });
+  srv2.stdout.on("data", (d: Buffer) => { out += d.toString(); if (/KisaVM on|KisaVM \S+ on http/.test(out)) done(); });
   srv2.on("exit", (c) => reject(new Error("remote server exit=" + c)));
 });
 ok(true, "remote server started");

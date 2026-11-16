@@ -32,8 +32,8 @@ const ok = (c: boolean, label: string) => {
 const E2E_UUID = "123e4567-e89b-42d3-a456-426614174000";
 const E2E_UUID_UNUSED = "123e4567-e89b-42d3-a456-426614174001";
 {
-  const { openUsersDb, createUser, setUserPassword, assignVm, addUserKey } = await import(VM + "/src/users.ts");
-  const { parseSshPubkey } = await import(VM + "/src/lib.ts");
+  const { openUsersDb, createUser, setUserPassword, assignVm, addUserKey } = await import(VM + "/tests/support/users.ts");
+  const { parseSshPubkey } = await import(VM + "/tests/support/lib.ts");
   openUsersDb(USERS_DB);
   const u = createUser("ssh-tester@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
@@ -59,16 +59,19 @@ const srv = spawn(...serverCmd(VM), {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+process.on("exit", () => { try { srv.kill("SIGKILL"); } catch {} });
 let ready = false;
 await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("server startup timeout")), 15000);
+  let errBuf = "";
   srv.stderr.on("data", (d: Buffer) => {
     const s = d.toString();
+    errBuf += s;
     process.stderr.write("[srv] " + s);
     if (s.includes("[ssh-serial] serial proxy on")) { ready = true; clearTimeout(to); resolve(); }
   });
   srv.stdout.on("data", (d: Buffer) => process.stdout.write("[srv-out] " + d.toString()));
-  srv.on("exit", (c) => { if (!ready) { clearTimeout(to); reject(new Error("server exit=" + c)); } });
+  srv.on("exit", (c) => { if (!ready) { clearTimeout(to); reject(new Error("server exit=" + c + "\n" + (typeof errBuf === "string" ? errBuf : ""))); } });
 });
 ok(ready, "server started with SSH proxy");
 

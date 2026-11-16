@@ -1,24 +1,27 @@
 {
   "name": "kisavm",
-  "version": "1.4.12",
-  "description": "libvirt VM manager, Bun backend + modular TypeScript frontend, 100% local",
+  "version": "2.0.0",
+  "description": "libvirt VM manager, Rust (axum) server + modular TypeScript frontend, 100% local",
   "type": "module",
   "scripts": {
-    "start": "bun run src/server.ts",
+    "build": "bun run build:front && (cd server && cargo build --release)",
     "build:front": "bun run scripts/build-front.ts",
     "watch:front": "bun run scripts/build-front.ts --watch",
-    "genkey": "bun run scripts/genkey.ts",
-    "test": "bun run tests/lib.test.ts && bun run public/ts/charts.test.ts && bun run public/ts/views/isos.test.ts && bun run public/ts/ui-theme.test.ts && bun run public/ts/qr.test.ts && bun run public/ts/ui.test.ts && bun run public/ts/format.test.ts",
+    "start": "bun run build:front && (cd server && cargo build --release) && server/target/release/kisavm serve",
+    "dev": "bun run build:front && (cd server && cargo build) && server/target/debug/kisavm serve",
+    "genkey": "(cd server && cargo build --quiet) && server/target/debug/kisavm genkey",
+    "test": "(cd server && cargo test) && bun run test:front",
+    "test:front": "bun run public/ts/charts.test.ts && bun run public/ts/views/isos.test.ts && bun run public/ts/ui-theme.test.ts && bun run public/ts/qr.test.ts && bun run public/ts/ui.test.ts && bun run public/ts/format.test.ts",
+    "test:e2e": "(cd server && cargo build) && bun run build:front && for t in accounts claim-admin ssh-keys-api ssh-serial uuid-naming cloud; do bun tests/e2e-$t.ts || exit 1; done",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
+    "check:i18n": "bun tests/check-i18n2.ts",
     "sprite": "bun run scripts/sprite.ts"
-  },
-  "dependencies": {
-    "@noble/post-quantum": "0.7.1",
-    "ssh2": "file:./vendor/ssh2"
   },
   "devDependencies": {
     "@types/ssh2": "^1.15.6",
     "bun-types": "^1.4.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "@noble/post-quantum": "0.7.1",
+    "ssh2": "file:./vendor/ssh2"
   }
 }

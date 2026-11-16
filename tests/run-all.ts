@@ -4,13 +4,14 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { hostname, tmpdir } from "node:os";
-import { smtpConfigFromEnv, sendMail } from "../src/smtp.js";
+import { smtpConfigFromEnv, sendMail } from "./support/smtp.js";
 
 const VM_SRC = (process.env.VM_SRC ?? new URL("..", import.meta.url).pathname).replace(/\/+$/, "");
 const PROD = (process.env.PROD ?? "http://127.0.0.1:13501").replace(/\/+$/, "");
 const STATUS_FILE = process.env.STATUS_FILE ?? "/var/lib/kisavm/test-status.json";
 const BUN_BIN = process.env.BUN_BIN ?? process.execPath;
 const TSC_BIN = process.env.TSC_BIN ?? "tsc";
+const CARGO_BIN = process.env.CARGO_BIN ?? "cargo";
 const MAIL_TO = process.env.TESTS_MAIL_TO ?? "";
 const AUDIT_FILE = process.env.AUDIT_FILE ?? "/var/lib/kisavm/audit.log";
 const SUITE_TIMEOUT_MS = Number(process.env.SUITE_TIMEOUT_MS ?? 300_000);
@@ -99,12 +100,14 @@ async function typecheckSuite(envBase: Record<string, string | undefined>): Prom
 }
 async function main(): Promise<number> {
   const envBase = { VM_SRC };
-  results.push(await runSuite("unit", [BUN_BIN, "run", "tests/lib.test.ts"], envBase, VM_SRC));
+  // Rust server unit tests (+ the front helpers' unit tests).
+  results.push(await runSuite("unit:server", [CARGO_BIN, "test", "--quiet", "--manifest-path", VM_SRC + "/server/Cargo.toml"], envBase, VM_SRC));
+  results.push(await runSuite("unit:front", [BUN_BIN, "run", "test:front"], envBase, VM_SRC));
   results.push(await typecheckSuite(envBase));
   results.push(await runSuite("i18n", [BUN_BIN, "tests/check-i18n2.ts"], envBase, VM_SRC));
   results.push(await runSuite("front", [BUN_BIN, "tests/check-front.ts"], { ...envBase, PORT: prodPort() }, VM_SRC));
   results.push(await smokeOnboarding());
-  for (const f of ["tests/e2e-accounts.ts", "tests/e2e-claim-admin.ts", "tests/e2e-ssh-keys-api.ts", "tests/e2e-ssh-serial.ts", "tests/e2e-uuid-naming.ts"]) {
+  for (const f of ["tests/e2e-accounts.ts", "tests/e2e-claim-admin.ts", "tests/e2e-ssh-keys-api.ts", "tests/e2e-ssh-serial.ts", "tests/e2e-uuid-naming.ts", "tests/e2e-cloud.ts"]) {
     results.push(await runSuite("e2e:" + f.split("/").pop()!.replace(/\.ts$/, ""), [BUN_BIN, f], envBase, VM_SRC));
   }
   const failed = results.filter((r) => !r.ok);

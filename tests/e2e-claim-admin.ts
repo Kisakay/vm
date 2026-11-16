@@ -12,6 +12,7 @@ const srv = spawn(...serverCmd(VM_SRC), {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+process.on("exit", () => { try { srv.kill("SIGKILL"); } catch {} });
 await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("timeout")), 30000);
   srv.stderr.on("data", () => {});

@@ -151,12 +151,11 @@ pub async fn list_vms(hv: &Hv) -> Result<Vec<serde_json::Value>, ApiError> {
 }
 
 fn with_meta(mut v: serde_json::Value) -> serde_json::Value {
-    if let (Some(d), Some(uuid)) = (udb(), v["uuid"].as_str().map(str::to_string)) {
-        if let Ok(m) = d.get_vm_meta(&uuid) {
+    if let (Some(d), Some(uuid)) = (udb(), v["uuid"].as_str().map(str::to_string))
+        && let Ok(m) = d.get_vm_meta(&uuid) {
             v["description"] = m.description.into();
             v["expiresAt"] = m.expires_at.into();
         }
-    }
     v
 }
 

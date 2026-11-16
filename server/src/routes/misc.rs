@@ -39,12 +39,11 @@ pub async fn handle(c: &Ctx) -> Handled {
         let status: serde_json::Value = serde_json::from_str(&raw).map_err(|_| bad("unreadable status file", 500))?;
         return done(&json!({ "ok": true, "status": status }));
     }
-    if let Some(id) = c.path.strip_prefix("/api/jobs/") {
-        if c.method == axum::http::Method::GET && valid_job_id(id) {
+    if let Some(id) = c.path.strip_prefix("/api/jobs/")
+        && c.method == axum::http::Method::GET && valid_job_id(id) {
             let job = crate::jobs::job_json(id).ok_or_else(|| bad("unknown job", 404))?;
             return done(&json!({ "ok": true, "job": job }));
         }
-    }
     Ok(None)
 }
 

@@ -3,15 +3,25 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": false,
     "exactOptionalPropertyTypes": false,
     "skipLibCheck": true,
-    "types": ["bun-types"],
+    "types": [
+      "bun-types"
+    ],
     "noEmit": true,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "tests/lib.test.ts", "public/ts/**/*.ts"]
+  "include": [
+    "scripts/**/*.ts",
+    "public/ts/**/*.ts",
+    "tests/support/**/*.ts"
+  ]
 }

@@ -17,9 +17,10 @@ lettre = { version = "0.11.23", default-features = false, features = ["tokio1", 
 libc = "0.2.191"
 rand = "0.10.4"
 regex = "1.13.1"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 russh = { version = "0.65.1", default-features = false, features = ["ring", "rsa"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"

@@ -35,7 +35,7 @@ use config::cfg;
 use std::net::SocketAddr;
 
 fn usage() -> ! {
-    eprintln!("usage: kisavm [serve|genkey [file]|version]");
+    eprintln!("usage: kisavm [serve | genkey [file] | totp-secret [file] | version]");
     std::process::exit(2)
 }
 
@@ -64,15 +64,36 @@ fn genkey(file: Option<String>) {
     println!("{key}");
 }
 
+/// `kisavm totp-secret [file]`: new base32 TOTP secret for the API key
+/// second factor (written chmod 600 when a file is given) + otpauth URL.
+fn totp_secret(file: Option<String>) {
+    let secret = parse::new_totp_secret();
+    if let Some(path) = file {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let res = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).and_then(|mut f| writeln!(f, "{secret}"));
+        if let Err(e) = res {
+            eprintln!("cannot write {path}: {e} (refusing to overwrite an existing secret)");
+            std::process::exit(1);
+        }
+        eprintln!("TOTP secret written to {path} - set TOTP_FILE={path}");
+    }
+    println!("secret: {secret}");
+    println!("url:    otpauth://totp/kisavm?secret={secret}&issuer=kisavm&digits=6&period=30");
+}
+
 fn main() {
     tracing_subscriber::fmt().with_target(false).with_writer(std::io::stderr).init();
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         None | Some("serve") => {}
         Some("genkey") => return genkey(args.next()),
+        Some("totp-secret") => return totp_secret(args.next()),
         Some("version" | "--version" | "-V") => return println!("kisavm {}", cfg().app_version),
         _ => usage(),
     }
+    // Single crypto backend (ring) for reqwest, lettre and russh.
+    audit::tls_init();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     rt.block_on(serve());
 }

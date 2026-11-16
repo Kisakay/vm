@@ -48,11 +48,10 @@ pub fn audit(action: &str, target: &str, detail: &str, ip: Option<&str>) {
 
 pub fn audit_to(file: &str, action: &str, target: &str, detail: &str, ip: Option<&str>) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if let Ok(md) = std::fs::metadata(file) {
-        if md.len() > ROTATE_BYTES {
+    if let Ok(md) = std::fs::metadata(file)
+        && md.len() > ROTATE_BYTES {
             let _ = std::fs::rename(file, format!("{file}.old"));
         }
-    }
     let mut entry = serde_json::json!({ "t": iso_now(), "action": action, "target": target, "detail": detail });
     if let Some(ip) = ip {
         entry["ip"] = serde_json::Value::String(ip.to_string());
@@ -79,7 +78,14 @@ pub fn read_tail(file: &str, limit: usize) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Install ring as the process-wide rustls provider (idempotent). Must run
+/// before any reqwest client is built (`rustls-no-provider` feature).
+pub fn tls_init() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 pub static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    tls_init();
     reqwest::Client::builder()
         .user_agent(concat!("KisaVM/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(10))

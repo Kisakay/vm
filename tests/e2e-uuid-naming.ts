@@ -32,8 +32,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 // User account + panel SSH key.
 let userId = "";
 {
-  const { openUsersDb, createUser, setUserPassword, addUserKey } = await import(VM + "/src/users.ts");
-  const { parseSshPubkey } = await import(VM + "/src/lib.ts");
+  const { openUsersDb, createUser, setUserPassword, addUserKey } = await import(VM + "/tests/support/users.ts");
+  const { parseSshPubkey } = await import(VM + "/tests/support/lib.ts");
   openUsersDb(USERS_DB);
   const u = createUser("uuid-tester@example.com");
   setUserPassword(u.id, await Bun.password.hash("GoodPassword123"));
@@ -58,13 +58,16 @@ const srv = spawn(...serverCmd(VM), {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+process.on("exit", () => { try { srv.kill("SIGKILL"); } catch {} });
 await new Promise<void>((resolve, reject) => {
   const to = setTimeout(() => reject(new Error("startup timeout")), 15000);
+  let errBuf = "";
   srv.stderr.on("data", (d: Buffer) => {
     const s = d.toString();
+    errBuf += s;
     if (s.includes("[ssh-serial] serial proxy on")) { clearTimeout(to); resolve(); }
   });
-  srv.on("exit", (c) => reject(new Error("server exit=" + c)));
+  srv.on("exit", (c) => reject(new Error("server exit=" + c + "\n" + (typeof errBuf === "string" ? errBuf : ""))));
 });
 ok(true, "server started");
 

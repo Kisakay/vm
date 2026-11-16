@@ -59,11 +59,10 @@ pub async fn handle(c: &Ctx) -> Handled {
         return done(&json!({ "ok": true, "pending": mine }));
     }
 
-    if let Some(tail) = p.strip_prefix("/api/vms/pending/") {
-        if !tail.is_empty() {
+    if let Some(tail) = p.strip_prefix("/api/vms/pending/")
+        && !tail.is_empty() {
             return pending_routes(c, tail).await.map(Some);
         }
-    }
 
     if p == "/api/vms/define" && m == Method::POST {
         return define_route(c).await.map(Some);
@@ -112,11 +111,10 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         if d.resolve_vm_id(&display)?.is_some() {
             return Err(bad(format!("name '{display}' already in use"), 409));
         }
-        if let Some(pd) = d.get_pending_by_display(&display)? {
-            if Some(pd.id.as_str()) != pending {
+        if let Some(pd) = d.get_pending_by_display(&display)?
+            && Some(pd.id.as_str()) != pending {
                 return Err(bad(format!("name '{display}' already reserved (pending setup)"), 409));
             }
-        }
     }
     let hv = &c.hv;
     // Safety net: unmapped same-name libvirt domain (created outside the panel).
@@ -177,12 +175,11 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
             return Err(bad(format!("vol-create-as ({pool}): {}", mk.err), 500));
         }
         let del_vol = || async { virsh(hv, &["vol-delete", &vol, "--pool", &pool]).await };
-        if let Some(d) = db {
-            if d.set_vm_name(&vm_id, &display).is_err() {
+        if let Some(d) = db
+            && d.set_vm_name(&vm_id, &display).is_err() {
                 del_vol().await;
                 return Err(bad(format!("name '{display}' already in use"), 409));
             }
-        }
         let mut seed = String::new();
         if let Some(co) = &cloud {
             let (ud, md) = match user_data(co) {
@@ -258,12 +255,11 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         return Err(bad(format!("qemu-img: {}", mk.err), 500));
     }
     let rm_disk = || async { run(&s(&["rm", "-f", &disk_path])).await };
-    if let Some(d) = db {
-        if d.set_vm_name(&vm_id, &display).is_err() {
+    if let Some(d) = db
+        && d.set_vm_name(&vm_id, &display).is_err() {
             rm_disk().await;
             return Err(bad(format!("name '{display}' already in use"), 409));
         }
-    }
     let mut seed = String::new();
     if let Some(co) = &cloud {
         let prep = match user_data(co) {
@@ -420,12 +416,11 @@ async fn define_route(c: &Ctx) -> Result<Response, ApiError> {
     define_xml(hv, &xml).await.map_err(|e| bad(e, 500))?;
     c.audit("define", &format!("{}{dname}", c.t), &format!("XML imported{}", if clean.stripped { " (VNC passwd removed)" } else { "" }));
     notify("vm.define", json!({ "hv": hv.name, "vm": dname }));
-    if let Some(d) = udb() {
-        if d.set_vm_name(&dname, &disp).is_err() {
+    if let Some(d) = udb()
+        && d.set_vm_name(&dname, &disp).is_err() {
             let _ = virsh(hv, &["undefine", &dname]).await;
             return Err(bad(format!("name '{disp}' already in use"), 409));
         }
-    }
     apply_owner(&dname, &own, "defined", Some(&c.ip));
     Ok(json(&json!({ "ok": true, "id": dname, "message": format!("VM '{disp}' defined from XML") })))
 }
@@ -941,11 +936,10 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
     }
     let specs = format!("{vcpus}c/{mem}M/{disk}G");
     let t = format!("{}{dname}", c.t);
-    if let Some(u) = (!owner.is_empty()).then(|| d.get_user_by_id(&owner).ok().flatten()).flatten() {
-        if let Err(e) = send_pending_mail(&u.email, dname, &specs, &pid).await {
+    if let Some(u) = (!owner.is_empty()).then(|| d.get_user_by_id(&owner).ok().flatten()).flatten()
+        && let Err(e) = send_pending_mail(&u.email, dname, &specs, &pid).await {
             c.audit("reinstall", &t, &format!("setup mail failed: {e}"));
         }
-    }
     c.audit("reinstall", &t, &format!("destroyed, pending setup reserved ({specs})"));
     notify("vm.reinstall", json!({ "hv": hv.name, "vm": dname, "pending": pid }));
     Ok(json(&json!({

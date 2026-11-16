@@ -163,8 +163,8 @@ pub async fn handle(c: &Ctx) -> Handled {
     if c.post("/api/networks") {
         return create_network(c).await;
     }
-    if c.method == Method::POST {
-        if let Some(p) = seg("/api/networks/:net/:action", &c.path) {
+    if c.method == Method::POST
+        && let Some(p) = seg("/api/networks/:net/:action", &c.path) {
             let (net, action) = (&p[0], &p[1]);
             if !valid_name(net) {
                 return Err(bad("invalid network name", 400));
@@ -177,7 +177,6 @@ pub async fn handle(c: &Ctx) -> Handled {
             c.audit(&format!("net-{action}"), &format!("{}{}", c.t, net), "ok");
             return done(&json!({ "ok": true, "message": format!("{action} -> network {net}") }));
         }
-    }
     Ok(None)
 }
 

@@ -235,11 +235,10 @@ pub async fn remote_writable_iso_dir(hv: &Hv) -> Result<String, String> {
         if !mk.ok() {
             continue;
         }
-        if let Ok(w) = ssh_run(hv, &["test", "-w", d]).await {
-            if w.ok() {
+        if let Ok(w) = ssh_run(hv, &["test", "-w", d]).await
+            && w.ok() {
                 return Ok(d.clone());
             }
-        }
     }
     let tried = if cfg().remote_iso_dirs.is_empty() { "(none configured)".to_string() } else { cfg().remote_iso_dirs.join(", ") };
     let user = hv.ssh.split_once('@').map(|(u, _)| u.trim()).filter(|u| !u.is_empty()).unwrap_or("user");

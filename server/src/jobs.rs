@@ -264,7 +264,7 @@ pub fn ip_is_global(ip: IpAddr) -> bool {
 
 pub fn host_allowlisted(host: &str, allow: &[String]) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
-    allow.iter().any(|a| *a == h)
+    allow.contains(&h)
 }
 
 /// Static checks on one URL of a chain (initial URL and every redirect
@@ -277,11 +277,10 @@ pub fn url_allowed(u: &reqwest::Url, allow: &[String]) -> Result<(), String> {
     }
     let Some(host) = u.host_str() else { return Err("URL without host".into()) };
     let bare = host.trim_start_matches('[').trim_end_matches(']');
-    if let Ok(ip) = bare.parse::<IpAddr>() {
-        if !ip_is_global(ip) && !host_allowlisted(bare, allow) {
+    if let Ok(ip) = bare.parse::<IpAddr>()
+        && !ip_is_global(ip) && !host_allowlisted(bare, allow) {
             return Err(format!("{host} is not a public address (SSRF guard - allowlist: FETCH_ALLOW_HOSTS)"));
         }
-    }
     Ok(())
 }
 
@@ -316,6 +315,7 @@ pub const MAX_REDIRECTS: usize = 10;
 pub fn guarded_client(allow: &[String]) -> reqwest::Client {
     let allow_r = allow.to_vec();
     let allow_p = allow.to_vec();
+    crate::audit::tls_init();
     reqwest::Client::builder()
         .user_agent(concat!("KisaVM/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
@@ -624,11 +624,10 @@ pub fn largest_iso(dir: &std::path::Path) -> Option<(std::path::PathBuf, u64)> {
         } else {
             None
         };
-        if let Some(c) = cand {
-            if best.as_ref().is_none_or(|b| c.1 > b.1) {
+        if let Some(c) = cand
+            && best.as_ref().is_none_or(|b| c.1 > b.1) {
                 best = Some(c);
             }
-        }
     }
     best
 }

@@ -25,6 +25,7 @@ const srv = spawn(...serverCmd(VM_SRC), {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+process.on("exit", () => { try { srv.kill("SIGKILL"); } catch {} });
 // Robust boot wait: the "[auth]" log is emitted ~200 ms BEFORE Bun.serve
 // (module init under load), so we poll the port until an HTTP response.
 await new Promise<void>((resolve, reject) => {
@@ -59,7 +60,7 @@ ok((await J("POST", "/api/onboarding/admin", { first_name: "X", last_name: "Y", 
 const dead = await J("POST", "/api/onboarding/hypervisor", { setupToken: ST, name: "default", uri: "qemu+ssh://root@dead.invalid/system", ssh: "root@dead.invalid", pool: "default" }, "");
 ok(dead.ok !== true, "onboarding dead hv rejected (no write)");
 {
-  const { openUsersDb: openDb2, getHypervisor: getHv2 } = await import(VM_SRC + "/src/users.ts");
+  const { openUsersDb: openDb2, getHypervisor: getHv2 } = await import(VM_SRC + "/tests/support/users.ts");
   openDb2(USERS_DB);
   ok(getHv2("legacy")?.uri === "", "legacy intact after rejection (still local)");
 }
