@@ -56,10 +56,10 @@ pub struct Config {
     pub hypervisors_json: String,
     pub api_key_env: String,
     pub api_key_file: String,
-    /// Root of the repository `public/` folder (static assets).
-    pub public_dir: PathBuf,
-    /// Compiled frontend JS (`npm run build:front` → `dist/js`).
-    pub js_dir: PathBuf,
+    /// Serve `public/` from this folder instead of the embedded copy (dev).
+    pub public_dir: Option<PathBuf>,
+    /// Serve `/js/*` from this folder instead of the embedded build (dev).
+    pub js_dir: Option<PathBuf>,
     /// Number of reverse proxies in front of KisaVM whose `X-Forwarded-For`
     /// is trusted (0 = ignore the header, use the socket address).
     pub trusted_proxies: usize,
@@ -123,9 +123,8 @@ impl Config {
         let reset_hours: f64 = env_num("RESET_TTL_HOURS", 24.0);
         let invite_days = if invite_days.is_finite() && invite_days > 0.0 { invite_days } else { 7.0 };
         let reset_hours = if reset_hours.is_finite() && reset_hours > 0.0 { reset_hours } else { 24.0 };
-        let root = env("KISAVM_ROOT").map(PathBuf::from).unwrap_or_else(default_root);
-        let public_dir = env("PUBLIC_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("public"));
-        let js_dir = env("JS_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("dist/js"));
+        let public_dir = env("PUBLIC_DIR").filter(|s| !s.is_empty()).map(PathBuf::from);
+        let js_dir = env("JS_DIR").filter(|s| !s.is_empty()).map(PathBuf::from);
         let serial_public = env_or("SERIAL_SSH_PUBLIC", "").trim().to_string();
         let serial_public = if serial_public.to_ascii_lowercase().starts_with("hg-proxy.soren.com") {
             format!("vm-ssh.soren.com{}", &serial_public["hg-proxy.soren.com".len()..])
@@ -196,20 +195,6 @@ impl Config {
     pub fn reset_ttl_label(&self) -> String {
         ttl_label(self.reset_ttl_ms, false)
     }
-}
-
-/// Asset root (holds `public/` and `dist/js`): `$KISAVM_ROOT`, else next to
-/// the executable (`<prefix>/bin/kisavm` → `<prefix>`, the Nix package
-/// layout), else the source tree it was built from (dev), else the current
-/// directory.
-fn default_root() -> PathBuf {
-    let exe_prefix = std::env::current_exe().ok().and_then(|e| e.parent()?.parent().map(PathBuf::from));
-    let built = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    exe_prefix
-        .into_iter()
-        .chain(std::iter::once(built))
-        .find(|p| p.join("public/index.html").exists())
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
 }
 
 /// `./data/users.db`; unit tests use a per-process temp path so that

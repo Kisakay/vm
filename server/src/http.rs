@@ -73,6 +73,28 @@ pub async fn serve_file(root: &Path, rel_raw: &str) -> Response {
     }
 }
 
+/// Serve an asset of `public/` (`prefix` = its folder, e.g. `"css/"`): from
+/// `disk` when a dev override folder is configured, else the copy embedded
+/// in the binary at build time.
+pub async fn serve_asset(disk: Option<PathBuf>, prefix: &str, rel_raw: &str) -> Response {
+    if let Some(root) = disk {
+        return serve_file(&root, rel_raw).await;
+    }
+    let Some(rel) = pct_decode(rel_raw) else { return bad("invalid path", 400).into_response() };
+    if !safe_rel(&rel) {
+        return bad("invalid path", 400).into_response();
+    }
+    match crate::assets::get(&format!("{prefix}{rel}")) {
+        Some(bytes) => no_store(([(header::CONTENT_TYPE, mime_of(&rel))], bytes).into_response()),
+        None => bad("not found", 404).into_response(),
+    }
+}
+
+/// Dev override for a `public/` sub-folder (`PUBLIC_DIR`).
+fn public_sub(sub: &str) -> Option<PathBuf> {
+    cfg().public_dir.as_ref().map(|p| if sub.is_empty() { p.clone() } else { p.join(sub) })
+}
+
 static INDEX: OnceLock<String> = OnceLock::new();
 
 /// index.html with the version meta + CSS cache-busting (cached).
@@ -89,14 +111,19 @@ pub fn render_index(raw: &str, version: &str) -> String {
 async fn index() -> Response {
     let html = match INDEX.get() {
         Some(h) => h.clone(),
-        None => match tokio::fs::read_to_string(cfg().public_dir.join("index.html")).await {
-            Ok(raw) => {
-                let h = render_index(&raw, &cfg().app_version);
+        None => {
+            let raw = match &cfg().public_dir {
+                Some(dir) => tokio::fs::read_to_string(dir.join("index.html")).await.ok(),
+                None => crate::assets::get("index.html").map(|b| String::from_utf8_lossy(b).into_owned()),
+            };
+            let Some(raw) = raw else { return bad("index.html missing (PUBLIC_DIR?)", 500).into_response() };
+            let h = render_index(&raw, &cfg().app_version);
+            // Dev override: re-read on every request so HTML edits show up.
+            if cfg().public_dir.is_none() {
                 let _ = INDEX.set(h.clone());
-                h
             }
-            Err(_) => return bad("index.html missing (PUBLIC_DIR?)", 500).into_response(),
-        },
+            h
+        }
     };
     let mut r = no_store(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response());
     r.headers_mut().insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
@@ -149,7 +176,7 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
         return health();
     }
     if p == "/docs" || p == "/docs/" {
-        return serve_file(&c.public_dir, "docs.html").await;
+        return serve_asset(public_sub(""), "", "docs.html").await;
     }
     if let Some(rel) = p.strip_prefix("/console/") {
         if c.novnc_dir.is_empty() {
@@ -161,19 +188,19 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
         return serve_file(Path::new(&c.novnc_dir), rel).await;
     }
     if let Some(rel) = p.strip_prefix("/spice/") {
-        return serve_file(&c.public_dir.join("spice"), rel).await;
+        return serve_asset(public_sub("spice"), "spice/", rel).await;
     }
     if let Some(rel) = p.strip_prefix("/css/") {
-        return serve_file(&c.public_dir.join("css"), rel).await;
+        return serve_asset(public_sub("css"), "css/", rel).await;
     }
     if let Some(rel) = p.strip_prefix("/xterm/") {
-        return serve_file(&c.public_dir.join("xterm"), rel).await;
+        return serve_asset(public_sub("xterm"), "xterm/", rel).await;
     }
     if let Some(rel) = p.strip_prefix("/js/") {
         if !rel.ends_with(".js") && !rel.ends_with(".js.map") {
             return bad("not found", 404).into_response();
         }
-        return serve_file(&c.js_dir, rel).await;
+        return serve_asset(c.js_dir.clone(), "js/", rel).await;
     }
     if p == "/websockify" || p == "/websockify/" {
         if c.novnc_dir.is_empty() {

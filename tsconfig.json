@@ -20,8 +20,6 @@
     "allowImportingTsExtensions": false
   },
   "include": [
-    "scripts/**/*.ts",
-    "public/ts/**/*.ts",
-    "tests/support/**/*.ts"
+    "public/ts/**/*.ts"
   ]
 }

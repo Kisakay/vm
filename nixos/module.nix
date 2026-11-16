@@ -279,7 +279,6 @@ in
       environment =
         {
           HOST = cfg.host;
-          KISAVM_ROOT = "${pkg}";
           PORT = toString cfg.port;
           VM_API_KEY_FILE = "${cfg.dataDir}/api.key";
           USERS_DB_FILE = "${cfg.dataDir}/users.db";

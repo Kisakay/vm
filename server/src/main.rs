@@ -1,6 +1,7 @@
 //! KisaVM - multi-host libvirt dashboard. Rust server (axum + tokio).
 
 mod accounts;
+mod assets;
 mod audit;
 mod auth;
 mod avatars;
@@ -35,7 +36,7 @@ use config::cfg;
 use std::net::SocketAddr;
 
 fn usage() -> ! {
-    eprintln!("usage: kisavm [serve | genkey [file] | totp-secret [file] | version]");
+    eprintln!("usage: kisavm [serve | genkey [file] | totp-secret [file] | send-mail <to> <subject> (body on stdin) | version]");
     std::process::exit(2)
 }
 
@@ -82,6 +83,28 @@ fn totp_secret(file: Option<String>) {
     println!("url:    otpauth://totp/kisavm?secret={secret}&issuer=kisavm&digits=6&period=30");
 }
 
+/// `kisavm send-mail <to> <subject>`: send stdin as a text mail through the
+/// configured SMTP relay (`SMTP_*`), e.g. from the test runner.
+fn send_mail_cli(to: &str, subject: &str) {
+    use std::io::Read;
+    let mut body = String::new();
+    if let Err(e) = std::io::stdin().read_to_string(&mut body) {
+        eprintln!("cannot read body from stdin: {e}");
+        std::process::exit(1);
+    }
+    let Some(conf) = smtp::smtp_config_from_env() else {
+        eprintln!("SMTP not configured (SMTP_HOST / SMTP_FROM…)");
+        std::process::exit(1);
+    };
+    audit::tls_init();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    if let Err(e) = rt.block_on(smtp::send_mail(&conf, to, subject, &body, "")) {
+        eprintln!("send failed: {e}");
+        std::process::exit(1);
+    }
+    eprintln!("mail sent to {to}");
+}
+
 fn main() {
     tracing_subscriber::fmt().with_target(false).with_writer(std::io::stderr).init();
     let mut args = std::env::args().skip(1);
@@ -89,6 +112,10 @@ fn main() {
         None | Some("serve") => {}
         Some("genkey") => return genkey(args.next()),
         Some("totp-secret") => return totp_secret(args.next()),
+        Some("send-mail") => {
+            let (Some(to), Some(subject)) = (args.next(), args.next()) else { usage() };
+            return send_mail_cli(&to, &subject);
+        }
         Some("version" | "--version" | "-V") => return println!("kisavm {}", cfg().app_version),
         _ => usage(),
     }
