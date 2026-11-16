@@ -210,9 +210,6 @@ pub fn sess_get_raw(bearer: Option<&str>) -> Option<SessRec> {
     lock(&SESSIONS).get(&sess_hash(b)).cloned()
 }
 
-pub fn sess_get_hash(h: &str) -> Option<SessRec> {
-    lock(&SESSIONS).get(h).cloned()
-}
 
 pub fn sess_del_hash(h: &str) -> bool {
     let had = lock(&SESSIONS).remove(h).is_some();

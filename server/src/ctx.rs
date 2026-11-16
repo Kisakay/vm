@@ -30,6 +30,7 @@ impl Req {
     }
 
     /// Test helper: build a request with a JSON/string body.
+    #[cfg(test)]
     pub fn for_test(method: &str, path: &str, body: &str) -> Req {
         Req::new(
             method.parse().unwrap_or(Method::GET),
@@ -85,11 +86,6 @@ impl Req {
         }
     }
 
-    /// Typed JSON body.
-    pub async fn json_as<T: serde::de::DeserializeOwned>(&self) -> Result<T, ApiError> {
-        let v = self.json().await?;
-        serde_json::from_value(v).map_err(|e| bad(format!("invalid body: {e}"), 400))
-    }
 }
 
 pub struct Ctx {

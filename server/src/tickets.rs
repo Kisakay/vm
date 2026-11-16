@@ -79,6 +79,7 @@ impl<T: Clone> TicketMap<T> {
         let now = now_ms();
         self.lock().retain(|_, (_, exp)| *exp >= now);
     }
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.lock().len()
     }

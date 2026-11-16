@@ -226,6 +226,7 @@ pub fn cfg() -> &'static Config {
 }
 
 /// Install an explicit config (tests / embedding). Returns false if already set.
+#[allow(dead_code)] // embedding / integration tests
 pub fn set_cfg(c: Config) -> bool {
     CFG.set(c).is_ok()
 }

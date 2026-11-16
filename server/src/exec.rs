@@ -227,15 +227,6 @@ pub async fn ssh_run(hv: &Hv, remote_cmd: &[&str]) -> Result<Out, crate::error::
     Ok(run(&c).await)
 }
 
-/// Shell string executed as-is. Only with paths already quoted via [`sq`].
-pub async fn ssh_raw(hv: &Hv, shell: &str) -> Result<Out, crate::error::ApiError> {
-    need_ssh(hv)?;
-    let mut c = ssh_base(hv);
-    c.push(hv.ssh.clone());
-    c.push("--".into());
-    c.push(shell.to_string());
-    Ok(run(&c).await)
-}
 
 /// First of `REMOTE_ISO_DIRS` that is (or becomes) writable on the node.
 pub async fn remote_writable_iso_dir(hv: &Hv) -> Result<String, String> {

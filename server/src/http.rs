@@ -10,7 +10,6 @@ use crate::hv;
 use crate::routes;
 use crate::tickets;
 use crate::types::Role;
-use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{ConnectInfo, FromRequestParts, Request};
 use axum::http::{HeaderValue, Method, StatusCode, header};
@@ -354,8 +353,6 @@ async fn dispatch_routes(c: &Ctx) -> Handled {
     routes::host::handle(c).await
 }
 
-/// Fallback body type alias used by streaming handlers.
-pub type BoxBody = Body;
 
 #[cfg(test)]
 mod tests {

@@ -43,8 +43,6 @@ macro_rules! internal_from {
 }
 internal_from!(anyhow::Error, rusqlite::Error, std::io::Error, serde_json::Error);
 
-/// Result of a handler that always answers.
-pub type ApiResult = Result<Response, ApiError>;
 /// Result of a route group: `Ok(None)` = path not mine, try the next group.
 pub type Handled = Result<Option<Response>, ApiError>;
 
