@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# fake virsh for the serial-err e2e: `virsh console` fails with a message
+# on stderr (like a nonexistent domain or a console already taken).
+if [ "$1" = "console" ]; then
+  echo "error: failed to get domain '${3:-?}'" >&2
+  exit 1
+fi
+echo "fake-virsh: unexpected call: $*" >&2
+exit 1

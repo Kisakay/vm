@@ -33,3 +33,5 @@ tracing-subscriber = "0.3.23"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# WebSocket client of the e2e tests (same version as axum's).
+tokio-tungstenite = "0.29.0"
