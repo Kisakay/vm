@@ -43,7 +43,12 @@ function bindStatic(): void {
     paintMachines();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && Object.keys(SELECT).length) {
+    // Escape closing a dialog / the palette / a dropdown must not also wipe
+    // the machine selection (cancelling "stop 5 VMs?" lost the 5 VMs).
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (document.querySelector("dialog[open]") || document.getElementById("palette")?.classList.contains("open")) return;
+    if ((e.target as Element | null)?.closest?.(".dropmenu, .colorpop")) return;
+    if (Object.keys(SELECT).length) {
       clearSelection();
       paintBulk();
       paintMachines();
