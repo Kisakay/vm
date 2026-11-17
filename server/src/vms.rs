@@ -372,6 +372,11 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
         Media::CloudSeed(seed) => a.extend(["--import".into(), "--disk".into(), format!("path={seed},device=cdrom")]),
     }
     for x in [
+        // Free page reporting: the guest hands RAM it frees back to the host
+        // (Linux guests ≥ 5.7). Without it, every page a guest touched once
+        // stayed allocated on the hypervisor until the VM stopped.
+        "--memballoon",
+        "model=virtio,freePageReporting=on",
         "--os-variant",
         "detect=on,require=off",
         "--graphics",
@@ -594,6 +599,8 @@ mod tests {
         assert_eq!(&a[..11], ["virt-install", "--connect", "qemu+ssh://root@h/system?keyfile=/k", "--name", "0b9e", "--memory", "2048", "--vcpus", "2", "--disk", "vol=default/0b9e.qcow2"]);
         assert_eq!(&a[11..13], ["--cdrom", "/isos/debian 13.iso"], "path with a space stays ONE argument");
         assert!(a.contains(&"vnc,listen=0.0.0.0".to_string()));
+        let mb = a.iter().position(|x| x == "--memballoon").expect("memballoon");
+        assert_eq!(a[mb + 1], "model=virtio,freePageReporting=on", "unused guest RAM goes back to the host");
         assert_eq!(a.last().unwrap(), "--noautoconsole");
         let local = InstallSpec { connect: None, media: Media::CloudSeed("/isos/0b9e-seed.iso".into()), disk: "path=/img/0b9e.qcow2,format=qcow2".into(), ..spec };
         let b = virt_install_args(&local);
