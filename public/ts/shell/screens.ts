@@ -3,9 +3,9 @@
  * forgotten password, invitation/reset link (`#/set-password?token=`),
  * first admin account claim, fatal errors.
  *
- * Layout: a single "faceplate" unit centred on the slate. Its ear carries
- * a LED that mirrors the request: unlit → amber while signing in → green
- * on success, red on failure.
+ * Layout: a single "faceplate" card centred on the slate; its
+ * `data-state` mirrors the request (busy while signing in, run on
+ * success, fault on failure - the card shakes).
  */
 import { h, icon, focusQuiet, prefersReducedMotion, type Child } from "../core/dom.js";
 import { signal, type Signal } from "../core/signal.js";
@@ -14,7 +14,6 @@ import { publicPost, api } from "../core/api.js";
 import { passwordProblem, validEmail } from "../core/validate.js";
 import type { Led } from "../core/inventory.js";
 import type { Role } from "../core/types.js";
-import { led } from "../ui/meter.js";
 import { button } from "../ui/button.js";
 import { textField, type Field } from "../ui/field.js";
 import { form, FieldError } from "../ui/form.js";
@@ -29,14 +28,17 @@ export interface Plate {
   body: HTMLElement;
 }
 
-/** The faceplate: ear with LED + brand, then content. */
+/**
+ * The faceplate: brand, then content. `led` mirrors the form state on
+ * `data-state` (busy / fault / run) - no decorative rack ear: on a
+ * signed-out screen it meant nothing.
+ */
 export function plate(title: string, intro: string | null, ...content: Child[]): Plate {
   const state = signal<Led>("idle");
   const body = h("div", { class: "plate__body" }, h("h1", { class: "plate__title", tabindex: "-1" }, title), intro ? h("p", { class: "plate__intro" }, intro) : null, ...content);
   const el = h(
     "div",
-    { class: "plate" },
-    h("div", { class: "plate__ear", "aria-hidden": "true" }, led(() => state()), h("span", { class: "plate__kind" }, "KVM")),
+    { class: "plate", "data-state": () => state() },
     h("div", { class: "plate__main" }, h("div", { class: "plate__brand" }, brandMark(24), h("span", null, "KisaVM")), body)
   );
   return { el, led: state, body };

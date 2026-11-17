@@ -150,13 +150,22 @@ export function hueOf(seed: string): number {
   return x % 360;
 }
 
+/** Upload counter per account: a new photo gets a new URL (the old one is cached 1 h). */
+const avatarRev = new Map<string, number>();
+
+/** Call after uploading/removing an account's photo, before re-rendering it. */
+export function bumpAvatar(userId: string): void {
+  avatarRev.set(userId, (avatarRev.get(userId) ?? 0) + 1);
+}
+
 /** Account avatar: photo when set, coloured initial otherwise. */
 export function avatar(u: { userId?: string; email?: string | null; name?: string; hasAvatar?: boolean }, size = 28): HTMLElement {
   const label = (u.name || "").trim() || u.email || "?";
   const initial = ((label.match(/[\p{L}\p{N}]/u) || ["?"])[0] || "?").toUpperCase();
   const el = h("span", { class: "avatar", "aria-hidden": "true", vars: { "--size": size + "px", "--hue": hueOf(u.email || label) } }, h("span", { class: "avatar__ini" }, initial));
   if (u.hasAvatar && u.userId) {
-    const img = h("img", { src: "/api/avatar/" + encodeURIComponent(u.userId), alt: "", loading: "lazy", decoding: "async" });
+    const rev = avatarRev.get(u.userId);
+    const img = h("img", { src: "/api/avatar/" + encodeURIComponent(u.userId) + (rev ? "?v=" + rev : ""), alt: "", loading: "lazy", decoding: "async" });
     img.addEventListener("error", () => img.remove());
     el.appendChild(img);
   }
