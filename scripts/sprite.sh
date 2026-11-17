@@ -17,7 +17,7 @@ ICONS=(
   database bell network scroll-text download calendar-clock send user users smartphone tablet pencil box snowflake
 )
 # Distro logos (filled, not stroked): ids b-<slug>.
-BRANDS=(debian ubuntu rockylinux almalinux fedora archlinux centos windows)
+BRANDS=(debian ubuntu rockylinux almalinux fedora archlinux centos windows nixos)
 
 HTML="$(dirname "$0")/../public/index.html"
 CHECK=0
