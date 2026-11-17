@@ -48,6 +48,7 @@
 | POST | `/api/vms/:name/migrate` | `{dest?}` → live job |
 | GET | `/api/vms/:name/xml` | raw dumpxml |
 | DELETE | `/api/vms/:name?deleteStorage=true` | destroy + undefine + disk |
+| * | `/api/containers*` | LXC containers through Incus (503 on a node without Incus) |
 
 Accounts (admin): `PUT /api/users/:id/vms {vms:[{vm, quota?}]}` (desired state), `POST /api/users/:id/enable`, `DELETE` = disable + revoke sessions.
 
@@ -65,6 +66,7 @@ Browsers cannot send `Authorization` on a WebSocket, so each channel starts with
 |---|---|---|
 | `POST /api/vms/:name/console` → `url` with `token` (90 s, view-only links 10 min; reconnects allowed) | `/websockify?token=` | raw VNC/SPICE bytes (subprotocol `binary`) |
 | `POST /api/vms/:name/serial-ticket` → `path` (60 s, single use) | `/ws/serial?name=&ticket=` | serial console, text frames; `Ctrl+]` detaches |
+| `POST /api/containers/:name/shell-ticket` → `path` (60 s, single use) | `/ws/ct-shell?name=&ticket=` | container shell (`incus exec`), text frames; closing the socket ends it |
 | `POST /api/vms/:name/stats-ticket` (60 s, single use) | `/ws/stats?name=&ticket=` | VM counters every 2 s |
 | `POST /api/live-ticket` (60 s, single use) | `/ws/live?ticket=` | inventory every 10 s, host stats every 5 s (admins), filtered by role |
 
