@@ -36,6 +36,11 @@ export function localActivity(): Activity[] {
   return parseJsonArray<Activity>(getItem(ACT_KEY)).filter((a) => a && typeof a.text === "string" && Number.isFinite(a.t));
 }
 
+/** Forgets this browser's activity log (Settings). */
+export function clearActivity(): void {
+  setItem(ACT_KEY, null);
+}
+
 const refresh = () => refreshInventory().catch(() => {});
 
 // --------------------------------------------------------------------- VMs

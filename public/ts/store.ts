@@ -68,6 +68,12 @@ export function displayName(m: Me | null): string {
   return (m.firstName + " " + m.lastName).trim() || m.email || "";
 }
 
+/** Own profile edited in Settings (names, email, avatar): the rail follows. */
+export function patchMe(patch: Partial<Omit<Me, "role" | "userId">>): void {
+  const cur = me.peek();
+  if (cur) me.set({ ...cur, ...patch });
+}
+
 export const env = signal<EnvInfo>({ mode: "?", host: null, console: false, totpRequired: false, serialSsh: null, incus: false });
 
 // ------------------------------------------------------------------ nodes

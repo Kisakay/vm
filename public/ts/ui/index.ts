@@ -11,4 +11,4 @@ export { toast, toastHost } from "./toast.js";
 export { menuButton, tooltip, type MenuEntry, type MenuItem } from "./menu.js";
 export { tabs, type TabDef } from "./tabs.js";
 export { table, type Column } from "./table.js";
-export { section, emptyState, skeleton, callout, facts, codeBlock, copyField, copyText, fileDrop, avatar, kbd } from "./blocks.js";
+export { section, emptyState, skeleton, callout, facts, codeBlock, copyField, copyText, fileDrop, avatar, bumpAvatar, kbd } from "./blocks.js";
