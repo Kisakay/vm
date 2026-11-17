@@ -5,7 +5,10 @@ import { t, tr, fmtB, memU } from "../i18n/index.js";
 import { go, viewAlive } from "../nav.js";
 import { dropMenuHTML, bindDropMenu } from "../dropmenu.js";
 import { brandTile } from "./isos.js";
-import type { IsoFile, PoolInfo } from "../types.js";
+import { HVS, HV, ENV_INFO } from "../store.js";
+import { incusAvailable } from "../containers.js";
+import { newCtWizard, ctWizardBody, bindCtWizard, createCt, saveCtForm, type CtWizard } from "./create-ct.js";
+import type { IsoFile, PoolInfo, CtImage } from "../types.js";
 
 export interface WizardState {
   step: 1 | 2 | 3;
@@ -39,6 +42,15 @@ export interface WizardState {
 }
 
 let WZ: WizardState | null = null;
+/** Wizard path: kind chooser first (when the node has Incus), then VM steps or the container form. */
+let KIND: "pick" | "vm" | "ct" = "vm";
+/** Choice highlighted in the kind chooser. */
+let KIND_PICK: "vm" | "ct" = "vm";
+let CTW: CtWizard = newCtWizard();
+
+function nodeHasIncus(): boolean {
+  return incusAvailable(HVS, HV, ENV_INFO.incus);
+}
 /** True while the wizard is the displayed view (async loads finish late). */
 let wzAlive: () => boolean = () => false;
 
@@ -51,6 +63,10 @@ export function vCreate(): void {
     /* storage unavailable */
   }
   wzAlive = viewAlive();
+  // An ISO preset (ISO page → "create from this ISO") is a VM by definition.
+  KIND = !pre && nodeHasIncus() ? "pick" : "vm";
+  KIND_PICK = "vm";
+  CTW = newCtWizard();
   WZ = { step: 1, name: "", iso: pre || "", isoManual: "", disk: 40, mem: 4, cpu: 2, isos: [], pools: [], pool: "", users: [], owner: "", quota: "", description: "", expiresAt: "", delegate: false, method: "iso", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true, cloudOk: false, cloudPool: "" };
   paintWizard();
   fetchISOs().then((list) => {
@@ -93,6 +109,10 @@ function paintWizard(): void {
   // ISOs / pools / accounts resolve after the user may have left #/create:
   // repainting then replaced the new page (dashboard…) with the wizard.
   if (!WZ || !wzAlive()) return;
+  if (KIND !== "vm") {
+    paintKindOrCt();
+    return;
+  }
   const s = WZ.step;
   // Order: 1 General → 2 Resources → 3 Software (image + possible delegation).
   const titles = [t("w_s1"), t("w_s3"), t("w_s2")];
@@ -107,6 +127,7 @@ function paintWizard(): void {
   if (s === 1) {
     body =
       '<div class="card-c" style="display:grid;gap:14px">' +
+      (nodeHasIncus() ? "" : '<div class="hint" id="w-ct-unavail">' + ic("box") + "<span>" + esc(t("ct_w_unavail")) + "</span></div>") +
       '<div><label class="lbl">' +
       t("w_name") +
       '</label><input id="w-name" class="inp mono" pattern="[a-zA-Z0-9._-]+" placeholder="win10" value="' +
@@ -434,7 +455,7 @@ function paintWizard(): void {
       body +
       '<div class="card-f" style="justify-content:space-between">' +
       '<button class="btn btn-ghost" id="w-back"' +
-      (s === 1 ? " disabled" : "") +
+      (s === 1 && !nodeHasIncus() ? " disabled" : "") +
       ">" +
       ic("arrow-left") +
       t("w_back") +
@@ -445,6 +466,13 @@ function paintWizard(): void {
       "</div></div>"
   );
   if (s === 1) {
+    document.getElementById("w-back")?.addEventListener("click", () => {
+      if (!WZ || !nodeHasIncus()) return;
+      saveStep1Form();
+      KIND = "pick";
+      KIND_PICK = "vm";
+      paintWizard();
+    });
     document.getElementById("w-next")?.addEventListener("click", () => {
       if (!WZ) return;
       const n = input("w-name").value.trim();
@@ -697,8 +725,125 @@ function paintWizard(): void {
   }
 }
 
+/** Kind chooser (first step) or the container form, in the same wizard card. */
+function paintKindOrCt(): void {
+  if (!WZ) return;
+  const users = WZ.users;
+  const opt = (k: "vm" | "ct", icon: string, title: string, sub: string): string =>
+    '<button type="button" role="radio" aria-checked="' +
+    (KIND_PICK === k ? "true" : "false") +
+    '" tabindex="' +
+    (KIND_PICK === k ? "0" : "-1") +
+    '" class="owner-opt' +
+    (KIND_PICK === k ? " on" : "") +
+    '" data-kind="' +
+    k +
+    '">' +
+    '<span class="tile" style="width:38px;height:38px">' +
+    ic(icon) +
+    '</span><span class="owner-meta"><b>' +
+    esc(title) +
+    "</b><small>" +
+    esc(sub) +
+    '</small></span><span class="owner-check">' +
+    ic("check") +
+    "</span></button>";
+  const picking = KIND === "pick";
+  const body = picking
+    ? '<div class="card-c" style="display:grid;gap:12px"><span class="lbl" id="w-kind-l">' +
+      t("ct_w_kind") +
+      '</span><div class="kindpick" role="radiogroup" aria-labelledby="w-kind-l">' +
+      opt("vm", "monitor", t("ct_w_kind_vm"), t("ct_w_kind_vm_d")) +
+      opt("ct", "box", t("ct_w_kind_ct"), t("ct_w_kind_ct_d")) +
+      "</div></div>"
+    : ctWizardBody(CTW, users);
+  view(
+    '<div class="card"><div class="card-h"><h2 class="card-t">' +
+      ic(picking ? "plus" : "box") +
+      esc(picking ? t("w_new") : t("ct_w_title")) +
+      "</h2>" +
+      (picking ? "" : '<p class="card-d">' + esc(t("ct_w_sub")) + "</p>") +
+      "</div>" +
+      body +
+      '<div class="card-f" style="justify-content:space-between">' +
+      '<button class="btn btn-ghost" id="w-back"' +
+      (picking ? " disabled" : "") +
+      ">" +
+      ic("arrow-left") +
+      t("w_back") +
+      "</button>" +
+      (picking
+        ? '<button class="btn btn-default" id="w-next">' + t("w_next") + ic("chevron-right") + "</button>"
+        : '<button class="btn btn-default" id="ct-w-go">' + ic("check") + t("ct_w_go") + "</button>") +
+      "</div></div>"
+  );
+  if (picking) {
+    const radios = Array.from(document.querySelectorAll<HTMLElement>("[data-kind]"));
+    const pick = (k: "vm" | "ct", focus: boolean) => {
+      KIND_PICK = k;
+      radios.forEach((r) => {
+        const on = r.getAttribute("data-kind") === k;
+        r.classList.toggle("on", on);
+        r.setAttribute("aria-checked", on ? "true" : "false");
+        r.tabIndex = on ? 0 : -1;
+        if (on && focus) r.focus();
+      });
+    };
+    radios.forEach((r) => {
+      r.addEventListener("click", () => pick(r.getAttribute("data-kind") === "ct" ? "ct" : "vm", false));
+      r.addEventListener("dblclick", () => nextFromPick());
+      r.addEventListener("keydown", (e) => {
+        const k = (e as KeyboardEvent).key;
+        if (k === "ArrowRight" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowUp") {
+          e.preventDefault();
+          pick(KIND_PICK === "vm" ? "ct" : "vm", true);
+        }
+      });
+    });
+    document.getElementById("w-next")?.addEventListener("click", nextFromPick);
+    return;
+  }
+  document.getElementById("w-back")?.addEventListener("click", () => {
+    saveCtForm(CTW);
+    KIND = "pick";
+    KIND_PICK = "ct";
+    paintWizard();
+  });
+  bindCtWizard(CTW, users, () => void createCt(CTW));
+}
+
+function nextFromPick(): void {
+  KIND = KIND_PICK;
+  paintWizard();
+  if (KIND === "ct" && CTW.images === null) void loadCtImages();
+}
+
+/** Curated image catalog (admin route, best-effort). */
+async function loadCtImages(): Promise<void> {
+  try {
+    const j = (await api("/api/containers/images")) as { images?: CtImage[] };
+    const imgs = (j.images || []).filter((i) => i && typeof i.id === "string" && i.id);
+    CTW.images = imgs;
+    CTW.imagesErr = "";
+    if (!CTW.image && imgs.length) CTW.image = imgs[0].id;
+  } catch (e) {
+    CTW.images = [];
+    CTW.imagesErr = e instanceof Error ? e.message : String(e);
+  }
+  if (KIND !== "ct" || !wzAlive()) return;
+  saveCtForm(CTW);
+  paintWizard();
+}
+
 /** Saves the step-1 text fields before any re-render (async fetch). */
 function saveStep1Form(): void {
+  // Container form / kind chooser displayed: the VM fields are not in the DOM
+  // (reading them would blank the VM name typed before switching path).
+  if (KIND === "ct") {
+    saveCtForm(CTW);
+    return;
+  }
+  if (KIND !== "vm") return;
   if (!WZ || WZ.step !== 1) return;
   const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
   WZ.name = g("w-name");
@@ -709,6 +854,7 @@ function saveStep1Form(): void {
 
 /** Saves the software fields before any re-render (method/distro toggle, async fetch). */
 function saveSoftwareForm(): void {
+  if (KIND !== "vm") return;
   if (!WZ || WZ.step !== 3) return;
   const g = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
   WZ.hostname = g("w-hostname");

@@ -2,6 +2,7 @@ import { api, fetchVMs, fetchISOs } from "./api.js";
 import { toast, logA } from "./ui.js";
 import { ic, esc } from "./utils.js";
 import { SELECT, VM_CACHE, clearSelection } from "./store.js";
+import { ctActionNeedsConfirm, type CtAction } from "./containers.js";
 import { renderCurrent, go } from "./nav.js";
 import { t, tr } from "./i18n/index.js";
 
@@ -69,6 +70,8 @@ export interface ConfirmOpts {
   desc?: string;
   confirm: string;
   danger?: boolean;
+  /** Irreversible action: the confirm button stays disabled until this exact text is typed. */
+  typed?: string;
 }
 
 export function confirmDlg(o: ConfirmOpts): Promise<boolean> {
@@ -95,7 +98,34 @@ export function confirmDlg(o: ConfirmOpts): Promise<boolean> {
     }
     const cancel = document.getElementById("cf-cancel");
     if (cancel) cancel.textContent = t("del_cancel");
+    // Optional typed confirmation (container deletion): reset on every open.
+    const typeWrap = document.getElementById("cf-typewrap");
+    const typed = document.getElementById("cf-typed") as HTMLInputElement | null;
+    const typedLbl = document.getElementById("cf-typed-lbl");
+    const need = o.typed ?? "";
+    if (typeWrap) typeWrap.hidden = !need;
+    if (typedLbl) typedLbl.textContent = need ? tr("cf_type_name", { name: need }) : "";
+    if (typed) {
+      typed.value = "";
+      typed.placeholder = need;
+    }
+    const syncOk = () => {
+      if (ok instanceof HTMLButtonElement) ok.disabled = !!need && (typed?.value ?? "") !== need;
+    };
+    syncOk();
+    const onTyped = (e: Event) => {
+      syncOk();
+      if (e instanceof KeyboardEvent && e.key === "Enter" && ok instanceof HTMLButtonElement && !ok.disabled) {
+        e.preventDefault();
+        done(true);
+      }
+    };
+    typed?.addEventListener("input", onTyped);
+    typed?.addEventListener("keydown", onTyped);
     const done = (v: boolean) => {
+      typed?.removeEventListener("input", onTyped);
+      typed?.removeEventListener("keydown", onTyped);
+      if (ok instanceof HTMLButtonElement) ok.disabled = false;
       ok?.removeEventListener("click", onOk);
       cancel?.removeEventListener("click", onCancel);
       dlg.removeEventListener("cancel", onEsc);
@@ -116,6 +146,7 @@ export function confirmDlg(o: ConfirmOpts): Promise<boolean> {
     dlg.addEventListener("close", onClose);
     try {
       dlg.showModal();
+      if (need) typed?.focus();
     } catch {
       resolve(false);
     }
@@ -300,4 +331,44 @@ export async function refresh(): Promise<void> {
     toast(t("msg_upd_fail"), e instanceof Error ? e.message : String(e), false);
   }
   renderCurrent();
+}
+
+/** Container lifecycle action (POST /api/containers/:name/action) + inventory refresh. */
+export async function ctAct(name: string, action: CtAction): Promise<boolean> {
+  try {
+    await api("/api/containers/" + encodeURIComponent(name) + "/action", {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    });
+    toast(t("ct_act_" + action) + " · " + name);
+    logA("ct " + action + " → " + name);
+    try {
+      await fetchVMs();
+    } catch {
+      /* the live channel repaints anyway */
+    }
+    renderCurrent();
+    return true;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    toast(t("msg_act_fail"), msg, false);
+    logA("ct " + action + " → " + name + " : " + msg, false);
+    return false;
+  }
+}
+
+const CT_CONFIRM: Partial<Record<CtAction, { icon: string; title: string; desc: string; danger?: boolean }>> = {
+  stop: { icon: "power", title: "ct_cf_stop_t", desc: "ct_cf_stop_d" },
+  restart: { icon: "rotate-ccw", title: "ct_cf_restart_t", desc: "ct_cf_restart_d" },
+  freeze: { icon: "snowflake", title: "ct_cf_freeze_t", desc: "ct_cf_freeze_d" },
+  kill: { icon: "ban", title: "ct_cf_kill_t", desc: "ct_cf_kill_d", danger: true },
+};
+
+/** Container action with confirmation for anything that interrupts the workload. */
+export async function askCtAct(name: string, action: CtAction): Promise<void> {
+  const c = CT_CONFIRM[action];
+  if (ctActionNeedsConfirm(action) && c) {
+    if (!(await confirmDlg({ icon: c.icon, title: t(c.title), name, desc: t(c.desc), confirm: t("ct_act_" + action), danger: c.danger }))) return;
+  }
+  await ctAct(name, action);
 }
