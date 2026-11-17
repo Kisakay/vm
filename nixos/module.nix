@@ -169,7 +169,9 @@ in
     # Local hypervisor (optional): libvirtd + qemu + client tools.
     virtualisation.libvirtd.enable = lib.mkIf cfg.manageLibvirtd true;
     virtualisation.libvirtd.qemu.package = lib.mkIf cfg.manageLibvirtd pkgs.qemu_kvm;
-    users.users.${cfg.user}.extraGroups = lib.mkIf cfg.manageLibvirtd [ "libvirtd" "kvm" ];
+    users.users.${cfg.user}.extraGroups = lib.optionals cfg.manageLibvirtd [ "libvirtd" "kvm" ]
+      # Local LXC containers: the Incus socket is group incus-admin.
+      ++ lib.optionals (config.virtualisation.incus.enable or false) [ "incus-admin" ];
 
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "vm" ''
@@ -275,7 +277,8 @@ in
       # External tools spawned by the server (virsh, ssh, qemu-img, `script`
       # for the serial PTY, seed ISO builder, ISO downloaders). Without an
       # explicit path the unit only had coreutils/findutils/grep/sed.
-      path = with pkgs; [ libvirt openssh qemu-utils util-linux cdrkit curl aria2 coreutils ];
+      # `incus` client: containers on a local Incus node (remote nodes run it over ssh).
+      path = with pkgs; [ libvirt openssh qemu-utils util-linux cdrkit curl aria2 coreutils incus.client ];
       environment =
         {
           HOST = cfg.host;
