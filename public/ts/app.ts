@@ -1,4 +1,4 @@
-import { getKey, getBearer, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadPersistedNav, loadSession, setRole, setSession, setEmail, setProfile, setHVs, setHv } from "./store.js";
+import { getKey, getBearer, setEnvInfo, setOnUnauthorized, loadPersistedView, loadPersistedHv, loadPersistedNav, loadSession, getSession, SESSION_KEY, setRole, setSession, setEmail, setProfile, setHVs, setHv } from "./store.js";
 import { api } from "./api.js";
 import { t, paintStatic, toggleLang } from "./i18n/index.js";
 import { showFatal, hideSplash } from "./ui.js";
@@ -84,6 +84,10 @@ async function bootInner(): Promise<void> {
   initRouter();
   initPalette(getBearer);
   setOnUnauthorized(() => logout());
+  // Shared session across tabs: logging out (or in) in one tab updates the others.
+  window.addEventListener("storage", (e) => {
+    if (e.key === SESSION_KEY && e.newValue !== getSession()) location.reload();
+  });
   // Public invitation / reset link: no login required.
   const spm = (location.hash || "").match(/^#\/set-password\?token=([0-9a-f]+)/);
   if (spm) {
@@ -121,7 +125,7 @@ async function bootInner(): Promise<void> {
   } catch {
     /* backend unreachable: login will show the error */
   }
-  if (!getKey() && !sessionStorage.getItem("vm_sess")) {
+  if (!getKey() && !getSession()) {
     // First boot: onboarding instead of login.
     try {
       const ob = (await (await fetch("/api/onboarding")).json()) as { needed?: boolean };

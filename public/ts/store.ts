@@ -260,11 +260,18 @@ export function setEmail(e: string | null): void {
   paintRoleBadge();
 }
 
+/** Account session token: localStorage, so it is shared by every tab and
+ *  survives a browser restart (the server expires it after a period of
+ *  inactivity). It used to live in sessionStorage: each new tab, closed tab
+ *  or browser restart meant logging in again. */
+export const SESSION_KEY = "vm_sess";
+
 export function setSession(s: string | null): void {
   SESSION = s;
   try {
-    if (s) sessionStorage.setItem("vm_sess", s);
-    else sessionStorage.removeItem("vm_sess");
+    if (s) localStorage.setItem(SESSION_KEY, s);
+    else localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY); // legacy location
   } catch {
     /* storage unavailable */
   }
@@ -272,10 +279,19 @@ export function setSession(s: string | null): void {
 
 export function loadSession(): void {
   try {
-    SESSION = sessionStorage.getItem("vm_sess");
+    SESSION = localStorage.getItem(SESSION_KEY);
+    // One-time migration from the 1.x tab-only storage.
+    const legacy = sessionStorage.getItem(SESSION_KEY);
+    if (!SESSION && legacy) setSession(legacy);
+    else if (legacy) sessionStorage.removeItem(SESSION_KEY);
   } catch {
     SESSION = null;
   }
+}
+
+/** Current account session token (memory, then storage). */
+export function getSession(): string | null {
+  return SESSION;
 }
 
 /** Called by api() on 401 - wired at boot by app.ts (avoids an auth↔api cycle). */

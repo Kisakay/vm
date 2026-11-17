@@ -329,6 +329,9 @@ async fn handle_api_inner(r: Req) -> Result<Response, ApiError> {
     let bearer = auth::bearer_of(&r.headers);
     let role = auth::role_of(bearer.as_deref()).ok_or_else(|| bad("unauthorized", 401))?;
     let me = auth::session_of(bearer.as_deref());
+    if let (Some(_), Some(b)) = (&me, bearer.as_deref()) {
+        auth::touch_session(b);
+    }
     let is_user_session = role == Role::User && me.as_ref().is_some_and(|m| m.user_id.is_some());
     if role != Role::Admin && r.method != Method::GET && r.method != Method::HEAD && !is_user_session {
         return Err(bad("read-only role", 403));

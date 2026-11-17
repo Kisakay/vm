@@ -268,7 +268,7 @@ export const en: Dict = {
   t_machines: "Machines",
   t_roadmap: "Roadmap",
   t_settings: "Settings",
-  trust: "Tab session only · TLS · rate-limit",
+  trust: "Session expires after 7 days idle · TLS · rate-limit",
   w_back: "Back",
   w_bad_name: "Invalid name",
   w_cpu: "vCPU",

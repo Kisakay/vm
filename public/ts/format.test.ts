@@ -69,3 +69,14 @@ eq(viewAlive()(), true, "new view alive");
 
 if (fails) throw new Error(fails + " failure(s)");
 console.log("format OK");
+
+// --- Session: only the gateway's "unauthorized" logs out (wrong TOTP in a form must not).
+{
+  const { isSessionGone } = await import("./api.js");
+  const okTest = (c: boolean, l: string) => { console.log((c ? "ok  - " : "FAIL- ") + l); if (!c) process.exit(1); };
+  okTest(isSessionGone(401, "unauthorized"), "401 unauthorized → logout");
+  okTest(isSessionGone(401, null), "401 without body → logout");
+  okTest(!isSessionGone(401, "invalid TOTP code"), "401 invalid TOTP → no logout");
+  okTest(!isSessionGone(403, "invalid current password"), "403 → no logout");
+  okTest(!isSessionGone(500, "unauthorized"), "500 → no logout");
+}

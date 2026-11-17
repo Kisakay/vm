@@ -63,6 +63,7 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 | `SERIAL_SSH_PORT` / `SERIAL_SSH_HOST` / `SERIAL_SSH_HOST_KEY_FILE` / `SERIAL_SSH_PUBLIC` | `0` (off) | SSH → serial proxy (`ssh <vm-uuid>@host`) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` / `SMTP_TLS` | empty | invite/reset relay (`ssl` 465 / `starttls` 587 / `off` 25) |
 | `INVITE_TTL_DAYS` / `RESET_TTL_HOURS` | `7` / `24` | validity of invite / reset links (single-use, hashed) |
+| `SESSION_IDLE_HOURS` / `SESSION_MAX_DAYS` | `168` / `30` | account sessions: expire after this much inactivity (sliding), and at most this many days after login |
 | `TRUSTED_PROXIES` | `1` | reverse-proxy hops whose `X-Forwarded-For` is trusted (only when the TCP peer is loopback/private); `0` = always use the socket address |
 | `PUBLIC_DIR` / `JS_DIR` | empty (embedded) | development only: serve `public/` or compiled JS from disk instead of the embedded copy |
 | `TEST_STATUS_FILE` | `/var/lib/kisavm/test-status.json` | output of the round-the-clock test runner (`scripts/run-all.sh`) shown to admins |

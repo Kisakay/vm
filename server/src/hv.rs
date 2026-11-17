@@ -55,7 +55,10 @@ pub fn parse_hvs_from(raw: &str) -> Vec<Hv> {
                 if !out.is_empty() {
                     return out;
                 }
-                tracing::error!("[hv] HYPERVISORS invalid/empty, legacy fallback");
+                // `[]` is how the NixOS module says "none": not an error.
+                if raw != "[]" {
+                    tracing::error!("[hv] HYPERVISORS has no valid node, legacy fallback");
+                }
             }
             Ok(_) => tracing::error!("[hv] HYPERVISORS is not a JSON array, legacy fallback"),
             Err(e) => tracing::error!("[hv] invalid HYPERVISORS JSON, legacy fallback: {e}"),

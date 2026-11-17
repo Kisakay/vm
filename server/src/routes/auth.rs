@@ -2,7 +2,7 @@
 //! - port of `src/routes/auth.ts`.
 
 use crate::accounts::{hash_password, new_session_token, norm_email, open_user_session, verify_password};
-use crate::auth::{self, SESSION_TTL_MS, SessRec};
+use crate::auth::{self, SessRec};
 use crate::ctx::{Ctx, jstr};
 use crate::db::{Db, is_unique_violation, udb};
 use crate::error::{ApiError, Handled, bad, done};
@@ -76,7 +76,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         if k.totp_on() && c.me.is_some() && !auth::totp_check("api", &k.totp_secret, &jstr(&b, "totp")) {
             auth::note_fail(&c.ip);
             c.audit("login", c.role.as_str(), "invalid TOTP");
-            return Err(bad("invalid TOTP code", 401));
+            return Err(bad("invalid TOTP code", 403));
         }
         let sess = new_session_token();
         let now = now_ms();
@@ -86,7 +86,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
                 role: c.role,
                 user_id: None,
                 email: None,
-                expires: now + SESSION_TTL_MS,
+                expires: now + auth::session_ttl_ms(),
                 created_at: now,
                 ip: c.ip.clone(),
                 client: auth::client_of(&c.headers),
@@ -94,7 +94,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
             },
         );
         c.audit("login", c.role.as_str(), "12h session");
-        return done(&json!({ "ok": true, "session": sess, "role": c.role.as_str(), "needAdminAccount": d.is_some_and(need_admin_db), "expiresIn": SESSION_TTL_MS / 1000 }));
+        return done(&json!({ "ok": true, "session": sess, "role": c.role.as_str(), "needAdminAccount": d.is_some_and(need_admin_db), "expiresIn": auth::session_ttl_ms() / 1000 }));
     }
 
     // First admin account: API key (account-less) only.
@@ -144,7 +144,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         return done(&json!({
             "ok": true, "session": sess, "role": "admin", "user_id": u.id, "email": u.email,
             "first_name": first.trim(), "last_name": last.trim(), "avatar": "",
-            "needAdminAccount": false, "expiresIn": SESSION_TTL_MS / 1000,
+            "needAdminAccount": false, "expiresIn": auth::session_ttl_ms() / 1000,
         }));
     }
 
@@ -202,7 +202,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         let ok = hash.is_some() && verify_password(jstr(&b, "password"), hash).await;
         let Some(u) = u.filter(|_| ok) else {
             auth::note_fail(&c.ip);
-            return Err(bad("invalid password", 401));
+            return Err(bad("invalid password", 403));
         };
         d.set_user_totp(&u.id, None)?;
         d.set_user_totp_pending(&u.id, None)?;
@@ -220,7 +220,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         let ok = hash.is_some() && verify_password(jstr(&b, "current"), hash).await;
         let Some(u) = u.filter(|_| ok) else {
             auth::note_fail(&c.ip);
-            return Err(bad("invalid current password", 401));
+            return Err(bad("invalid current password", 403));
         };
         let new = jstr(&b, "new");
         if let Some(pol) = password_policy(&new) {
@@ -438,7 +438,7 @@ pub(crate) mod tests {
         let u = user_with_pw(&d, "p@ex.com", "user");
         let other = ctx_user(&u, "GET", "/x", "");
         let c = ctx_user(&u, "POST", "/api/auth/password", &json!({"current":"wrong","new":"NewPassword1"}).to_string());
-        assert_eq!(run(&c, &d).await.0, 401);
+        assert_eq!(run(&c, &d).await.0, 403);
         let c = again(&c, "POST", "/api/auth/password", &json!({"current":"GoodPassword123","new":"short"}).to_string());
         assert_eq!(run(&c, &d).await.0, 400);
         let c = again(&c, "POST", "/api/auth/password", &json!({"current":"GoodPassword123","new":"NewPassword1"}).to_string());
@@ -472,7 +472,7 @@ pub(crate) mod tests {
         assert_eq!(run(&en, &d).await.0, 200);
         assert_eq!(d.get_user_by_id(&u.id).unwrap().unwrap().totp_secret.as_deref(), Some(secret2.as_str()));
         let dis = again(&c, "POST", "/api/auth/totp-disable", r#"{"password":"wrong-pass"}"#);
-        assert_eq!(run(&dis, &d).await.0, 401);
+        assert_eq!(run(&dis, &d).await.0, 403);
         let dis = again(&c, "POST", "/api/auth/totp-disable", r#"{"password":"GoodPassword123"}"#);
         assert_eq!(run(&dis, &d).await.0, 200);
         assert!(d.get_user_by_id(&u.id).unwrap().unwrap().totp_secret.is_none());

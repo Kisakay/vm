@@ -21,6 +21,8 @@
 
 ### Behaviour changes
 
+- Account sessions are shared by all tabs, survive a browser restart and expire after 7 days of inactivity (`SESSION_IDLE_HOURS`, sliding, capped at `SESSION_MAX_DAYS` = 30) instead of a fixed 12 h per tab.
+- A wrong current password / TOTP code in the settings returns `403` and no longer logs you out.
 - Malformed JSON bodies get `400 invalid JSON body` (1.x treated them as `{}`); JSON bodies are limited to 1 MiB (ISO uploads still stream without limit).
 - `409` while a backup / restore / snapshot job holds a VM (start, reboot, backup, restore, revert, migrate, reinstall, delete, resize).
 - `POST /api/vms/define` returns `409` if the domain or display name already exists (1.x overwrote it).

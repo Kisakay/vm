@@ -2,7 +2,7 @@ import { ic, input } from "./utils.js";
 import { t } from "./i18n/index.js";
 import { route } from "./router.js";
 import { startLive } from "./live.js";
-import { setRole, setSession, setEmail, setProfile, setNeedAdmin } from "./store.js";
+import { setRole, setSession, getSession, setEmail, setProfile, setNeedAdmin } from "./store.js";
 import type { Role } from "./types.js";
 import { showFatal, hideSplash } from "./ui.js";
 import { toast } from "./ui.js";
@@ -242,7 +242,7 @@ export async function doLogin(e: SubmitEvent): Promise<boolean> {
 }
 
 export function logout(): void {
-  const sess = sessionStorage.getItem("vm_sess");
+  const sess = getSession();
   if (sess) {
     fetch("/api/auth/session", {
       method: "DELETE",
@@ -250,7 +250,7 @@ export function logout(): void {
     }).catch(() => {});
   }
   sessionStorage.removeItem("vm_key");
-  sessionStorage.removeItem("vm_sess");
+  setSession(null);
   setEmail(null);
   setProfile(null);
   setNeedAdmin(false);

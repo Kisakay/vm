@@ -14,7 +14,34 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 
-pub const SESSION_TTL_MS: i64 = 12 * 3600 * 1000;
+/// Idle lifetime of a session (`SESSION_IDLE_HOURS`, default 7 days): every
+/// use pushes the expiry forward ([`touch_session`]). 1.x used a fixed 12 h
+/// that was never renewed, so an active admin was logged out twice a day.
+pub fn session_ttl_ms() -> i64 {
+    cfg().session_idle_hours as i64 * 3_600_000
+}
+
+/// Hard cap after login, whatever the activity (`SESSION_MAX_DAYS`, 30).
+pub fn session_max_ms() -> i64 {
+    cfg().session_max_days as i64 * 86_400_000
+}
+
+/// New expiry for a session in use: now + idle TTL, capped at
+/// `created_at + max`. Returns None when no write is needed (less than a
+/// minute gained - avoids a DB write on every request).
+pub fn slide_expiry(s: &SessRec, now: i64, ttl: i64, max: i64) -> Option<i64> {
+    let target = (now + ttl).min(s.created_at + max);
+    (target > s.expires + 60_000).then_some(target)
+}
+
+/// Extend the idle timeout of the session behind `bearer` (sliding expiry).
+pub fn touch_session(bearer: &str) {
+    let h = sess_hash(bearer);
+    let Some(s) = sess_get_hash(&h) else { return };
+    if let Some(exp) = slide_expiry(&s, now_ms(), session_ttl_ms(), session_max_ms()) {
+        sess_update(&h, |r| r.expires = exp);
+    }
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -205,6 +232,10 @@ pub fn sess_get_raw(bearer: Option<&str>) -> Option<SessRec> {
 }
 
 
+pub fn sess_get_hash(h: &str) -> Option<SessRec> {
+    lock(&SESSIONS).get(h).cloned()
+}
+
 pub fn sess_del_hash(h: &str) -> bool {
     let had = lock(&SESSIONS).remove(h).is_some();
     if let Some(d) = udb() {
@@ -350,11 +381,16 @@ pub fn role_of(bearer: Option<&str>) -> Option<Role> {
 
 // ------------------------------------------------------------ rate limiting
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct FailState {
     n: u32,
     reset_at: i64,
     ban_until: i64,
+    /// Fingerprints of the bearers already counted in this window: the same
+    /// stale session sent by several tabs (each firing parallel requests)
+    /// counts once. 1.x counted each request, so 2–3 tabs left open on an
+    /// expired session banned the IP for 5 min and blocked the next login.
+    seen: Vec<u64>,
 }
 
 static FAILS: LazyLock<Mutex<HashMap<String, FailState>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -398,17 +434,36 @@ pub fn is_banned(ip: &str) -> bool {
 }
 
 pub fn note_fail(ip: &str) {
+    note_fail_for(ip, None);
+}
+
+/// Record a failed attempt; `bearer` (when present) is counted once per
+/// rate-limit window.
+pub fn note_fail_for(ip: &str, bearer: Option<&str>) {
     let now = now_ms();
+    let key = bearer.map(|b| {
+        let d = sha256(b.as_bytes());
+        u64::from_le_bytes(d[..8].try_into().expect("8 bytes"))
+    });
     let mut m = lock(&FAILS);
     if m.len() >= FAILS_CAP {
         m.retain(|_, s| s.reset_at > now || s.ban_until > now);
     }
-    let cur = m.get(ip).copied().filter(|s| s.reset_at > now || s.ban_until > now);
+    let cur = m.get(ip).cloned().filter(|s| s.reset_at > now || s.ban_until > now);
     let mut s = match cur {
         Some(s) if s.reset_at > now => s,
-        Some(s) => FailState { n: 0, reset_at: now + FAIL_WINDOW_MS, ban_until: s.ban_until },
-        None => FailState { n: 0, reset_at: now + FAIL_WINDOW_MS, ban_until: 0 },
+        Some(s) => FailState { n: 0, reset_at: now + FAIL_WINDOW_MS, ban_until: s.ban_until, seen: vec![] },
+        None => FailState { n: 0, reset_at: now + FAIL_WINDOW_MS, ban_until: 0, seen: vec![] },
     };
+    if let Some(k) = key {
+        if s.seen.contains(&k) {
+            m.insert(ip.to_string(), s);
+            return;
+        }
+        if s.seen.len() < 64 {
+            s.seen.push(k);
+        }
+    }
     s.n += 1;
     if s.n >= FAIL_LIMIT {
         s.ban_until = now + BAN_MS;
@@ -432,11 +487,12 @@ pub fn is_authorized(h: &HeaderMap, ip: &str) -> bool {
     if is_banned(ip) {
         return false;
     }
-    if role_of(bearer_of(h).as_deref()).is_some() {
+    let bearer = bearer_of(h);
+    if role_of(bearer.as_deref()).is_some() {
         clear_fails(ip);
         return true;
     }
-    note_fail(ip);
+    note_fail_for(ip, bearer.as_deref());
     false
 }
 
@@ -560,6 +616,42 @@ mod tests {
         assert!(is_banned(ip));
         clear_fails(ip);
         assert!(!is_banned(ip));
+    }
+
+    #[test]
+    fn same_stale_bearer_counts_once() {
+        let ip = "203.0.113.90";
+        clear_fails(ip);
+        for _ in 0..30 {
+            note_fail_for(ip, Some("stale-session-token"));
+        }
+        assert!(!is_banned(ip), "one stale token from many tabs must not ban");
+        for i in 0..9 {
+            note_fail_for(ip, Some(&format!("guess-{i}")));
+        }
+        assert!(is_banned(ip), "distinct guesses still trip the ban");
+        clear_fails(ip);
+    }
+
+    #[test]
+    fn sliding_expiry() {
+        let s = SessRec {
+            role: Role::User,
+            user_id: Some("u".into()),
+            email: None,
+            expires: 1_000_000,
+            created_at: 0,
+            ip: String::new(),
+            client: ClientInfo::default(),
+            label: String::new(),
+        };
+        let h = 3_600_000;
+        // In use: pushed to now + ttl.
+        assert_eq!(slide_expiry(&s, 900_000, 10 * h, 100 * h), Some(900_000 + 10 * h));
+        // Never beyond created_at + max.
+        assert_eq!(slide_expiry(&s, 900_000, 10 * h, 2 * h), Some(2 * h));
+        // Less than a minute gained: no write.
+        assert_eq!(slide_expiry(&s, 1_000_000 - 10 * h + 30_000, 10 * h, 100 * h), None);
     }
 
     #[test]

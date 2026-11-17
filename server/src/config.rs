@@ -63,6 +63,10 @@ pub struct Config {
     /// Number of reverse proxies in front of KisaVM whose `X-Forwarded-For`
     /// is trusted (0 = ignore the header, use the socket address).
     pub trusted_proxies: usize,
+    /// Session idle timeout in hours (sliding).
+    pub session_idle_hours: u64,
+    /// Absolute session lifetime in days.
+    pub session_max_days: u64,
     pub app_version: String,
 }
 
@@ -185,6 +189,8 @@ impl Config {
             public_dir,
             js_dir,
             trusted_proxies: env_num("TRUSTED_PROXIES", 1usize),
+            session_idle_hours: env_num("SESSION_IDLE_HOURS", 168u64).clamp(1, 24 * 90),
+            session_max_days: env_num("SESSION_MAX_DAYS", 30u64).clamp(1, 365),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
         }
     }

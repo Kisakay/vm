@@ -23,10 +23,6 @@ export async function api(path: string, opts: ApiOptions = {}): Promise<any> {
     path += (path.includes("?") ? "&" : "?") + "hv=" + encodeURIComponent(hv);
   }
   const r = await fetch(path, { headers, method: opts.method, body: opts.body ?? undefined });
-  if (r.status === 401) {
-    onUnauthorized();
-    throw new Error("unauthorized");
-  }
   let j: unknown = null;
   try {
     j = await r.json();
@@ -34,8 +30,19 @@ export async function api(path: string, opts: ApiOptions = {}): Promise<any> {
     j = null;
   }
   const o = j as { ok?: boolean; error?: string } | null;
+  // Only the gateway's "unauthorized" means the session/key is gone. Other
+  // 401s (a wrong TOTP code typed in a form…) must not log the user out.
+  if (isSessionGone(r.status, o?.error)) {
+    onUnauthorized();
+    throw new Error("unauthorized");
+  }
   if (!o || !o.ok) throw new Error((o && o.error) || "HTTP " + r.status);
   return o;
+}
+
+/** Does this response mean "your credentials are no longer valid"? */
+export function isSessionGone(status: number, error: string | undefined | null): boolean {
+  return status === 401 && (!error || error === "unauthorized");
 }
 
 export async function fetchVMs(): Promise<VM[]> {

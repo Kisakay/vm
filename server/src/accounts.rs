@@ -2,7 +2,7 @@
 //! `src/accounts-public.ts`) - plus the password hashing shared by every
 //! account route.
 
-use crate::auth::{self, SESSION_TTL_MS, SessRec};
+use crate::auth::{self, SessRec};
 use crate::config::cfg;
 use crate::ctx::{Req, jstr};
 use crate::db::{Db, UserRow, udb};
@@ -89,7 +89,7 @@ pub fn open_user_session(r: &Req, u: &UserRow, role: Role) -> String {
             role,
             user_id: Some(u.id.clone()),
             email: Some(u.email.clone()),
-            expires: now + SESSION_TTL_MS,
+            expires: now + auth::session_ttl_ms(),
             created_at: now,
             ip: r.ip.clone(),
             client: auth::client_of(&r.headers),
@@ -169,7 +169,7 @@ async fn user_login(d: &Db, r: &Req, b: &serde_json::Value) -> Handled {
     done(&json!({
         "ok": true, "session": sess, "role": role.as_str(), "user_id": u.id, "email": u.email,
         "first_name": u.first_name, "last_name": u.last_name, "avatar": u.avatar,
-        "expiresIn": SESSION_TTL_MS / 1000,
+        "expiresIn": auth::session_ttl_ms() / 1000,
     }))
 }
 
@@ -321,7 +321,7 @@ pub(crate) mod tests {
         assert_eq!(st, 200, "{j}");
         assert_eq!(j["role"], "admin");
         assert_eq!(j["user_id"], u.id.as_str());
-        assert_eq!(j["expiresIn"], 43200);
+        assert_eq!(j["expiresIn"], 7 * 24 * 3600); // SESSION_IDLE_HOURS default
         assert_eq!(j["session"].as_str().unwrap().len(), 48);
         assert!(auth::sess_get_raw(j["session"].as_str()).is_some());
         // Same answer for unknown email, wrong password, disabled account.
