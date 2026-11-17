@@ -7,11 +7,14 @@
     "build": "cd server && cargo build --release",
     "dev": "cd server && cargo run -- serve",
     "test": "(cd server && cargo test) && bun run test:front",
-    "test:front": "bun run public/ts/charts.test.ts && bun run public/ts/views/isos.test.ts && bun run public/ts/ui-theme.test.ts && bun run public/ts/qr.test.ts && bun run public/ts/ui.test.ts && bun run public/ts/format.test.ts && bun run public/ts/containers.test.ts",
+    "test:front": "bun test public/ts",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
     "sprite": "scripts/sprite.sh"
   },
   "devDependencies": {
+    "@fontsource/barlow": "^5.3.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "bun-types": "^1.4.3",
     "typescript": "^7.0.2"
   }
