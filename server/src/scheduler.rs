@@ -252,7 +252,8 @@ async fn run_entry(hv: crate::types::Hv, vm: String, e: ScheduleEntry) {
     }
 }
 
-/// Expired pendings cancelled, expired running VMs shut down (once a day).
+/// Expired pendings cancelled, expired running VMs shut down and expired
+/// containers stopped (once a day).
 /// the TS looked expired VMs up on the DEFAULT node only: on any other
 /// node they were never powered off (and `dominfo` was retried every 30 s).
 async fn expiry_pass() {
@@ -273,23 +274,7 @@ async fn expiry_pass() {
         if !is_expired(m.expires_at.as_deref(), &today) || !first(key.clone()) {
             continue;
         }
-        let mut found = false;
-        for hv in hvs() {
-            let st = virsh(&hv, &["dominfo", &m.vm]).await;
-            if !st.ok() {
-                continue;
-            }
-            found = true;
-            let state = crate::vms::parse_dominfo(&st.out).get("State").cloned().unwrap_or_default().to_lowercase();
-            if state != "running" {
-                break;
-            }
-            let r = virsh(&hv, &["shutdown", &m.vm]).await;
-            let dv = vm_disp(&m.vm);
-            audit("expiry", &dv, &if r.ok() { "powered off (expired)".to_string() } else { format!("shutdown failed: {}", r.err) }, None);
-            notify("vm.expired", serde_json::json!({ "vm": dv, "ok": r.ok() }));
-            break;
-        }
+        let found = if crate::incus::is_ct_id(&m.vm) { expire_container(&m.vm).await } else { expire_vm(&m.vm).await };
         if !found {
             // Not found on any node right now (node down?): retry in 10 min,
             // not every tick like the TS.
@@ -300,6 +285,51 @@ async fn expiry_pass() {
             });
         }
     }
+}
+
+/// Expired container: stopped (cleanly) on the node that holds it. False
+/// when no Incus node knows it right now.
+async fn expire_container(id: &str) -> bool {
+    for hv in hvs() {
+        if !crate::incus::available(&hv).await {
+            continue;
+        }
+        let Ok(Some(ct)) = crate::incus::get(&hv, id).await else { continue };
+        let state = crate::incus::map_state(&ct.status);
+        if state != "running" && state != "frozen" {
+            return true;
+        }
+        // A frozen container cannot stop cleanly: thaw it first.
+        if state == "frozen" {
+            let _ = crate::incus::incus(&hv, &["resume", id]).await;
+        }
+        let r = crate::incus::incus(&hv, &["stop", id]).await;
+        let dv = vm_disp(id);
+        audit("expiry", &dv, &if r.ok() { "container stopped (expired)".to_string() } else { format!("incus stop failed: {}", r.msg()) }, None);
+        notify("ct.expired", serde_json::json!({ "hv": hv.name, "container": dv, "id": id, "ok": r.ok() }));
+        return true;
+    }
+    false
+}
+
+/// Expired VM: shut down if running. False when no node knows it.
+async fn expire_vm(vm: &str) -> bool {
+    for hv in hvs() {
+        let st = virsh(&hv, &["dominfo", vm]).await;
+        if !st.ok() {
+            continue;
+        }
+        let state = crate::vms::parse_dominfo(&st.out).get("State").cloned().unwrap_or_default().to_lowercase();
+        if state != "running" {
+            return true;
+        }
+        let r = virsh(&hv, &["shutdown", vm]).await;
+        let dv = vm_disp(vm);
+        audit("expiry", &dv, &if r.ok() { "powered off (expired)".to_string() } else { format!("shutdown failed: {}", r.err) }, None);
+        notify("vm.expired", serde_json::json!({ "vm": dv, "ok": r.ok() }));
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]
