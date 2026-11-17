@@ -334,12 +334,14 @@ pub fn shell_end_message(code: i32, err: &str) -> Option<String> {
     }
 }
 
-/// `/ws/ct-shell` session (`id` = Incus instance name): `incus exec` in a
-/// PTY, killed when the socket closes.
+/// `/ws/ct-shell` session (`id` = Incus instance name): `incus exec` on a
+/// PTY owned by the server, sized and resized by the browser terminal
+/// (control frames, see `pty::parse_resize`), hung up when the socket closes.
 pub async fn ct_shell(socket: WebSocket, id: String, hv: Hv) {
+    use crate::pty::{DEFAULT_COLS, DEFAULT_ROWS, PtyProc, parse_resize};
     let (mut tx, mut rx) = socket.split();
     let disp = crate::db::vm_disp(&id);
-    let mut proc = match SerialProc::spawn(&crate::incus::shell_cmd(&hv, &id)) {
+    let mut proc = match PtyProc::spawn(&crate::incus::shell_cmd(&hv, &id), DEFAULT_COLS, DEFAULT_ROWS) {
         Ok(p) => p,
         Err(e) => {
             let _ = send_to(&mut tx, Message::Text(format!("\r\n[cannot start incus exec: {e}]\r\n").into())).await;
@@ -352,13 +354,44 @@ pub async fn ct_shell(socket: WebSocket, id: String, hv: Hv) {
         proc.terminate().await;
         return;
     }
-    match serial_relay(&mut tx, &mut rx, &mut proc).await {
-        SerialEnd::Client => proc.terminate().await,
-        SerialEnd::Process => {
-            let (code, err) = proc.finish().await;
-            if let Some(m) = shell_end_message(code, &err) {
-                let _ = send_to(&mut tx, Message::Text(m.into())).await;
-            }
+    let mut dec = Utf8Stream::default();
+    let mut buf = vec![0u8; 16 * 1024];
+    let client_left = loop {
+        tokio::select! {
+            m = rx.next() => match m {
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break true,
+                Some(Ok(Message::Text(t))) => {
+                    if let Some((c, r)) = parse_resize(t.as_str()) {
+                        let _ = proc.resize(c, r);
+                    } else if proc.write(t.as_str().as_bytes()).await.is_err() {
+                        break false;
+                    }
+                }
+                Some(Ok(Message::Binary(b))) => {
+                    if proc.write(&b).await.is_err() {
+                        break false;
+                    }
+                }
+                Some(Ok(_)) => {}
+            },
+            r = proc.reader.read(&mut buf) => match r {
+                // EIO = every process on the terminal is gone.
+                Ok(0) | Err(_) => break false,
+                Ok(n) => {
+                    let s = dec.push(&buf[..n]);
+                    if !s.is_empty() && !send_to(&mut tx, Message::Text(s.into())).await {
+                        break true;
+                    }
+                }
+            },
+        }
+    };
+    if client_left {
+        proc.terminate().await;
+    } else {
+        let code = proc.finish().await;
+        if let Some(m) = shell_end_message(code, "") {
+            let _ = send_to(&mut tx, Message::Text(m.into())).await;
         }
     }
     close_with(&mut tx, None).await;

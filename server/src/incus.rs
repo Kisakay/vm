@@ -57,19 +57,21 @@ pub async fn incus(hv: &Hv, args: &[&str]) -> Out {
     incus_t(hv, args, CMD_TIMEOUT).await
 }
 
-/// Command run inside the container by the shell WebSocket.
-pub const SHELL_INNER: &str = "exec bash -l 2>/dev/null || exec sh -l";
+/// Command run inside the container by the shell WebSocket: a login bash
+/// when available, else sh. Bash writes its prompt and the echo of what you
+/// type on **stderr**: the former `exec bash -l 2>/dev/null` therefore gave a
+/// blind shell (no prompt, typed input invisible).
+pub const SHELL_INNER: &str = "if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi";
 
-/// `script -qec '<incus exec … -t -- sh -c …>' /dev/null`: `incus exec`
-/// wants a terminal, `script` gives it a PTY while our side keeps pipes.
-/// Remote nodes: `ssh -t` so the remote `incus` gets a TTY too.
+/// argv for the container shell, run on a PTY owned by the server
+/// (`crate::pty`). Remote nodes: `ssh -t` (our PTY is its stdin) so the
+/// remote `incus exec -t` gets a terminal and window changes are forwarded.
 pub fn shell_cmd(hv: &Hv, id: &str) -> Vec<String> {
-    let mut argv = incus_cmd(hv, &["exec", id, "-t", "--", "sh", "-c", SHELL_INNER]);
+    let mut argv = incus_cmd(hv, &["exec", id, "-t", "--env", "TERM=xterm-256color", "--", "sh", "-c", SHELL_INNER]);
     if hv.remote {
         argv.insert(1, "-t".into());
     }
-    let inner = argv.iter().map(|a| sq(a)).collect::<Vec<_>>().join(" ");
-    vec!["script".into(), "-qec".into(), inner, "/dev/null".into()]
+    argv
 }
 
 // ---------------------------------------------------------------- capability
@@ -706,13 +708,16 @@ mod tests {
     #[test]
     fn shell_argv() {
         let l = shell_cmd(&hv(false), "ct-aaaaaaaaaaaa");
-        assert_eq!(l[0..2], ["script".to_string(), "-qec".to_string()]);
-        assert_eq!(l[2], "'incus' 'exec' 'ct-aaaaaaaaaaaa' '-t' '--' 'sh' '-c' 'exec bash -l 2>/dev/null || exec sh -l'");
-        assert_eq!(l[3], "/dev/null");
+        assert_eq!(l[..8], ["incus", "exec", "ct-aaaaaaaaaaaa", "-t", "--env", "TERM=xterm-256color", "--", "sh"]);
+        assert_eq!(l[9], SHELL_INNER);
+        // bash keeps its stderr: that is where its prompt and the echo go.
+        assert!(!SHELL_INNER.contains("2>/dev/null || exec"), "{SHELL_INNER}");
+        assert!(!l.iter().any(|a| a == "script"), "no script(1): the server owns the PTY");
         let r = shell_cmd(&hv(true), "ct-aaaaaaaaaaaa");
-        assert!(r[2].starts_with("'ssh' '-t' "), "{}", r[2]);
-        // Double quoting: once for `script`'s shell, once for the remote shell.
-        assert!(r[2].contains("''\\''incus'\\'''"), "{}", r[2]);
+        assert_eq!(r[0], "ssh");
+        assert_eq!(r[1], "-t", "remote: ssh allocates a terminal and forwards window changes");
+        let at = r.iter().position(|a| a == "'incus'").expect("remote incus");
+        assert_eq!(r[at..at + 4], ["'incus'", "'exec'", "'ct-aaaaaaaaaaaa'", "'-t'"], "each remote argument quoted on its own");
     }
 
     #[test]

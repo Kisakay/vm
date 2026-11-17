@@ -22,6 +22,7 @@ mod metrics;
 mod onboarding;
 mod openapi;
 mod parse;
+mod pty;
 mod probe;
 mod routes;
 mod scheduler;

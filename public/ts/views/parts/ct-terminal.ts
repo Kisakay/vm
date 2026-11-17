@@ -9,6 +9,7 @@
  * socket and the terminal are released with the scope.
  */
 import type { Scope } from "../../core/scope.js";
+import { resizeFrame } from "./ct-model.js";
 
 /* The vendored UMD globals. */
 interface XTerm {
@@ -16,6 +17,9 @@ interface XTerm {
   open(el: HTMLElement): void;
   write(d: string | Uint8Array): void;
   onData(fn: (d: string) => void): void;
+  onResize(fn: (s: { cols: number; rows: number }) => void): void;
+  readonly cols: number;
+  readonly rows: number;
   focus(): void;
   dispose(): void;
   options: Record<string, unknown>;
@@ -123,7 +127,17 @@ export function attachTerminal(el: HTMLElement, scope: Scope, getTicket: () => P
       tm.onData((d) => {
         if (sock.readyState === WebSocket.OPEN) sock.send(d);
       });
-      sock.onopen = () => alive && onState("open");
+      // The server owns a real PTY: tell it our size now and on every resize
+      // so readline, top or vim draw correctly inside the container.
+      const sendSize = () => {
+        if (sock.readyState === WebSocket.OPEN) sock.send(resizeFrame(tm.cols, tm.rows));
+      };
+      tm.onResize(sendSize);
+      sock.onopen = () => {
+        if (!alive) return;
+        sendSize();
+        onState("open");
+      };
       sock.onmessage = (ev: MessageEvent) => {
         try {
           tm.write(typeof ev.data === "string" ? ev.data : new Uint8Array(ev.data as ArrayBuffer));

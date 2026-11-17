@@ -106,3 +106,11 @@ export function usePct(used: number | null | undefined, total: number | null | u
 export function findContainer(list: readonly Container[], key: string): Container | null {
   return list.find((c) => c.name === key) ?? list.find((c) => c.id === key) ?? null;
 }
+
+/** Control frame telling the shell's PTY the terminal size (server:
+ *  `pty::parse_resize`). The NUL prefix keeps it apart from keystrokes. */
+export function resizeFrame(cols: number, rows: number): string {
+  const c = Math.max(2, Math.min(500, Math.floor(cols) || 80));
+  const r = Math.max(2, Math.min(300, Math.floor(rows) || 24));
+  return "\u0000KISAVM:" + JSON.stringify({ resize: [c, r] });
+}

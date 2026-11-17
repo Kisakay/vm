@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { parseSizeMiB, sizeArg, sizeInput, limitsBody, imageTakesKeys, imageSlug, catalogue, usePct, findContainer } from "./ct-model.js";
+import { parseSizeMiB, sizeArg, sizeInput, limitsBody, imageTakesKeys, imageSlug, catalogue, usePct, findContainer, resizeFrame } from "./ct-model.js";
 import type { Container } from "../../core/types.js";
 
 test("parseSizeMiB: suffixes, decimals, default unit", () => {
@@ -75,4 +75,10 @@ test("findContainer by display name or Incus id", () => {
   expect(findContainer(list, "db")?.id).toBe("ct-bbbbbbbbbbbb");
   expect(findContainer(list, "ct-aaaaaaaaaaaa")?.name).toBe("web");
   expect(findContainer(list, "nope")).toBeNull();
+});
+
+test("resizeFrame matches the server's control format", () => {
+  expect(resizeFrame(120, 40)).toBe('\u0000KISAVM:{"resize":[120,40]}');
+  expect(resizeFrame(0, 99999)).toBe('\u0000KISAVM:{"resize":[80,300]}');
+  expect(resizeFrame(1.9, 3.2)).toBe('\u0000KISAVM:{"resize":[2,3]}');
 });
