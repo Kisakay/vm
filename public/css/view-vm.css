@@ -1,0 +1,508 @@
+/* ------------------------------------------------------------------------
+   #/vm/:name - the VM screen: faceplate (a tall rack unit) + tabs.
+   Blocks: vm, vm-head (faceplate), vm-io, vm-job, vm-chart(s), vm-term,
+   vm-serial, vm-disk, vm-days, vm-danger; helpers vm-row, vm-hint…
+   ------------------------------------------------------------------------ */
+.vm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+  min-width: 0;
+}
+.vm > *,
+.vm .tabs,
+.vm .tabs__body,
+.vm .tabs__panel {
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------ faceplate */
+.vm-head {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  border: 1px solid var(--seam);
+  border-radius: var(--r2);
+  background: var(--granite);
+  min-width: 0;
+}
+.vm-head__ear {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 22px;
+  background: var(--ear);
+  border-right: 1px solid var(--seam);
+  border-radius: var(--r2) 0 0 var(--r2);
+}
+.vm-head__ear .led {
+  width: 14px;
+  height: 14px;
+}
+.vm-head__kind {
+  font-family: var(--font-sign);
+  font-weight: 600;
+  font-size: var(--fs-12);
+  color: var(--lichen-grey);
+}
+.vm-head__body {
+  display: grid;
+  gap: var(--s4);
+  padding: var(--s4) var(--s5);
+  min-width: 0;
+}
+.vm-head__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3) var(--s5);
+}
+.vm-head__id {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 min(320px, 100%);
+}
+.vm-head__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  color: var(--lichen-grey);
+  min-height: 28px;
+}
+.vm-head__state {
+  font-family: var(--font-sign);
+  font-weight: 600;
+  font-size: var(--fs-20);
+  color: var(--chalk);
+}
+.vm-head__state--run {
+  color: var(--run-text);
+}
+.vm-head__state--fault {
+  color: var(--fault-text);
+}
+.vm-head__state--frozen {
+  color: var(--frozen-text);
+}
+.vm-head__state--busy {
+  color: var(--amber-text);
+}
+.vm-head__os {
+  color: var(--chalk);
+}
+.vm-head__owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+}
+.vm-head__owner--none {
+  font-style: italic;
+}
+.vm-head__desc {
+  max-width: 75ch;
+  color: var(--chalk);
+}
+.vm-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  justify-content: flex-end;
+}
+.vm-head__meters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  gap: var(--s3) var(--s5);
+  align-items: center;
+  padding-top: var(--s4);
+  border-top: 1px solid var(--seam);
+}
+.vm-meter {
+  min-width: 0;
+}
+.vm-meter .bar {
+  display: grid;
+  grid-template-columns: 2.6em minmax(0, auto) minmax(0, 1fr);
+  width: 100%;
+}
+.vm-meter .bar__label {
+  font-size: var(--fs-14);
+}
+.vm-meter .bar__readout {
+  font-variant-numeric: tabular-nums;
+}
+
+/* network / disk readouts: two stacked figures */
+.vm-io {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+  font-size: var(--fs-14);
+}
+.vm-io__label {
+  grid-row: span 2;
+  align-self: center;
+  font-family: var(--font-sign);
+  font-weight: 600;
+  color: var(--lichen-grey);
+}
+.vm-io__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.vm-io__k {
+  color: var(--lichen-grey);
+}
+.vm-io b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* running jobs: one line each, busy LED + elapsed time */
+.vm-head__jobs {
+  display: grid;
+  gap: 6px;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--seam);
+}
+.vm-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+}
+.vm-job__what {
+  font-weight: 600;
+  color: var(--amber-text);
+}
+.vm-job__target {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--lichen-grey);
+  overflow-wrap: anywhere;
+}
+.vm-job__time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--lichen-grey);
+}
+.vm-job--busy {
+  padding: 6px 4px 6px 12px;
+  border-radius: var(--r1);
+  background: var(--tint-amber);
+}
+.vm-job--busy .vm-job__what {
+  flex: 1 1 240px;
+  font-weight: 500;
+}
+
+/* --------------------------------------------------------------- tabs */
+.vm .tabs__panel {
+  padding-top: var(--s4);
+}
+.vm-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.vm-tab .sec > * {
+  min-width: 0;
+}
+.vm-hint {
+  margin: 0;
+  color: var(--lichen-grey);
+  font-size: var(--fs-14);
+  max-width: 75ch;
+}
+.vm-hint:empty {
+  display: none;
+}
+.vm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.vm-row-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.vm-stack {
+  display: grid;
+  gap: var(--s4);
+  max-width: 720px;
+}
+.vm-narrow {
+  max-width: 640px;
+}
+.vm-tab .form {
+  max-width: 720px;
+}
+
+/* field + button on one line (snapshot, rename, migrate, disk grow) */
+.vm-inline-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--s3);
+  max-width: 640px;
+}
+.vm-inline-form > .form__actions {
+  grid-column: 2;
+  grid-row: 1;
+  margin-top: calc(var(--fs-14) * 1.5 + 6px);
+}
+.vm-inline-form > :not(.form__actions) {
+  grid-column: 1;
+}
+.vm-form-row {
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  column-gap: var(--s4);
+  align-items: start;
+}
+.vm-form-row > .form__actions,
+.vm-form-row > .form__alert {
+  grid-column: 1 / -1;
+}
+
+/* -------------------------------------------------------------- charts */
+.vm-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s5) var(--s6);
+}
+.vm-chart {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.vm-chart__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.vm-chart__title {
+  font-size: var(--fs-16);
+  color: var(--lichen-grey);
+  margin-right: auto;
+}
+.vm-chart__val {
+  font-family: var(--font-sign);
+  font-weight: 700;
+  font-size: var(--fs-26);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.vm-chart__sub {
+  color: var(--lichen-grey);
+  font-size: var(--fs-14);
+}
+
+/* ------------------------------------------------------------- console */
+.vm-serial__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.vm-serial__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  font-weight: 500;
+}
+.vm-serial__detail {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--fault-text);
+  overflow-wrap: anywhere;
+}
+.vm-term {
+  --term-bg: #121a20;
+  --term-fg: #e6ebee;
+  --term-sel: #37474f;
+  height: min(60vh, 520px);
+  min-height: 240px;
+  padding: 10px;
+  border: 1px solid var(--seam);
+  border-radius: var(--r1);
+  background: var(--term-bg);
+  overflow: hidden;
+}
+.vm-term:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- disks */
+.vm-disks {
+  display: grid;
+}
+.vm-disk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s3) var(--s6);
+  align-items: start;
+  padding: var(--s4) 0;
+  border-top: 1px solid var(--seam);
+}
+.vm-disk:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.vm-disk__id {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.vm-disk__target {
+  font-weight: 600;
+  font-size: var(--fs-16);
+}
+.vm-disk__src {
+  font-size: var(--fs-12);
+  color: var(--lichen-grey);
+  overflow-wrap: anywhere;
+}
+.vm-disk .bar {
+  margin-top: 4px;
+}
+.vm-disk .vm-inline-form {
+  max-width: none;
+}
+
+/* ------------------------------------------------------------ schedule */
+.vm-sched__form {
+  grid-template-columns: repeat(3, minmax(0, 200px));
+  column-gap: var(--s4);
+  align-items: start;
+}
+.vm-sched__form > .vm-days,
+.vm-sched__form > .form__actions,
+.vm-sched__form > .form__alert {
+  grid-column: 1 / -1;
+}
+.vm-sched__keep {
+  display: grid;
+}
+.vm-days {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.vm-days__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.vm .tbl .switch-row {
+  justify-content: flex-start;
+}
+.vm .tbl .switch-row__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------- danger zone */
+.vm-danger .vm-danger__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3) var(--s5);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--seam);
+  border-left: 3px solid var(--fault);
+  border-radius: var(--r1);
+  max-width: 880px;
+}
+.vm-danger__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ responsive */
+@media (max-width: 1099px) {
+  .vm-head__meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vm-io {
+    max-width: 280px;
+  }
+}
+@media (max-width: 719px) {
+  .vm-head {
+    grid-template-columns: 8px minmax(0, 1fr);
+  }
+  .vm-head__ear {
+    padding: 0;
+  }
+  .vm-head__ear > * {
+    display: none;
+  }
+  .vm-head__ear:has(.led--run) {
+    background: var(--run);
+  }
+  .vm-head__ear:has(.led--fault) {
+    background: var(--fault);
+  }
+  .vm-head__ear:has(.led--frozen) {
+    background: var(--frozen);
+  }
+  .vm-head__ear:has(.led--busy) {
+    background: var(--amber);
+  }
+  .vm-head__body {
+    padding: var(--s3) var(--s4);
+  }
+  .vm-head__actions {
+    justify-content: flex-start;
+  }
+  .vm-head__meters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+  }
+  .vm-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vm-inline-form,
+  .vm-form-row,
+  .vm-sched__form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vm-inline-form > .form__actions {
+    grid-column: 1;
+    grid-row: auto;
+    margin-top: 0;
+  }
+  .vm-disk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vm-term {
+    height: 50vh;
+  }
+}
