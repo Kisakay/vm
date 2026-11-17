@@ -102,6 +102,7 @@ async function bootInner(): Promise<void> {
       totpRequired?: boolean;
       serialSsh?: string | null;
       version?: string;
+      incus?: boolean;
     };
     // Version-mix guard: the shell embeds the served version.
     // Shell WITHOUT meta tag = predates versioning → necessarily stale.
@@ -120,7 +121,7 @@ async function bootInner(): Promise<void> {
       );
       return;
     }
-    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired, serialSsh: h.serialSsh || null };
+    const env: EnvInfo = { mode: h.mode, host: h.host || null, console: !!h.console, totpRequired: !!h.totpRequired, serialSsh: h.serialSsh || null, incus: h.incus === true };
     setEnvInfo(env);
   } catch {
     /* backend unreachable: login will show the error */

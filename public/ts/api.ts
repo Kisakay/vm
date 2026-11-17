@@ -1,4 +1,5 @@
-import { getBearer, onUnauthorized, setVmCache, setIsoCache, setPendingCache, HV } from "./store.js";
+import { getBearer, onUnauthorized, setVmCache, setIsoCache, setPendingCache, setCtCache, HV } from "./store.js";
+import { containersOf } from "./containers.js";
 import type { VM, IsoFile, PendingVm } from "./types.js";
 
 export interface ApiOptions {
@@ -50,6 +51,8 @@ export async function fetchVMs(): Promise<VM[]> {
   const vms = (j as { vms: VM[] }).vms;
   setVmCache(vms);
   setPendingCache(((j as { pending?: PendingVm[] }).pending || []) as PendingVm[]);
+  // Containers ride along (absent on a backend/node without Incus → []).
+  setCtCache(containersOf(j));
   return vms;
 }
 

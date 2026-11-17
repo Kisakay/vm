@@ -43,6 +43,57 @@ export interface VM {
   expiresAt?: string | null;
 }
 
+/** Incus / LXC system container (`Container`). */
+export type CtState = "running" | "stopped" | "frozen" | "error" | "unknown";
+
+export interface CtUsage {
+  cpuNs: number;
+  memBytes: number;
+  diskBytes: number;
+  rxBytes: number;
+  txBytes: number;
+  procs: number;
+}
+
+export interface Container {
+  kind: "container";
+  /** Display name (unique across VMs and containers). */
+  name: string;
+  /** Stable Incus instance name (`ct-` + 12 hex). */
+  id: string;
+  state: CtState | string;
+  image: string;
+  os: OsInfo;
+  /** limits.cpu, 0 = unlimited. */
+  cpu: number;
+  /** limits.memory in MiB, 0 = unlimited. */
+  memMiB: number;
+  /** Root disk size in GiB, 0 = pool default. */
+  diskGiB: number;
+  usage: CtUsage | null;
+  ipv4: string[];
+  ipv6: string[];
+  createdAt: string | null;
+  /** Admin only, null when unassigned. */
+  owner?: string | null;
+  description?: string | null;
+  expiresAt?: string | null;
+}
+
+export interface CtImage {
+  id: string;
+  label: string;
+  os: OsInfo | string;
+  /** cloud-init variant available: SSH keys can be injected. */
+  cloud?: boolean;
+}
+
+export interface CtSnapshot {
+  name: string;
+  createdAt: string;
+  stateful: boolean;
+}
+
 export interface PendingVm {
   id: string;
   display: string;
@@ -137,6 +188,8 @@ export interface EnvInfo {
   totpRequired: boolean;
   /** Public endpoint of the SSH→serial proxy (host:port), null when not exposed. */
   serialSsh: string | null;
+  /** /health: the default node has Incus. */
+  incus?: boolean;
 }
 
 export interface Hypervisor {
@@ -148,6 +201,8 @@ export interface Hypervisor {
   active?: number;
   uri?: string;
   ssh?: string;
+  /** Incus answers on this node (containers available). */
+  incus?: boolean;
 }
 
 export type Role = "admin" | "reader" | "user";
@@ -255,5 +310,6 @@ export type RouteName =
   | "hypervisors"
   | "onboarding"
   | "vm"
+  | "ct"
   | "serial"
   | "setup";
