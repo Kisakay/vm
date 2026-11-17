@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 - new panel, LXC containers
+
+- **Panel rewritten from scratch** (identity "Slate"): machines shown as rack units with LEDs and segmented meters, a framework-free core (`h()` DOM builder with no `innerHTML`, signals, per-view cleanup, typed i18n), a component kit, every screen rebuilt and checked at 1280/360 px in both themes. Fixes found on the way: TOTP sign-in never worked in the old panel, the admin-claim screen was unreachable, ISO uploads with spaces in the name failed.
+- **LXC containers through Incus** next to KVM VMs: create, start/stop/freeze, live limits, snapshots, browser shell, ownership and quotas.
+- **Sessions**: sliding 7-day idle expiry shared by tabs; a typo in settings no longer logs you out.
+- **VM memory**: free page reporting for new VMs (freed guest RAM returns to the host).
+
 ## 2.0.0 - Rust server
 
 ### Highlights

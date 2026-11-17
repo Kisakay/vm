@@ -1,6 +1,6 @@
 {
   "name": "kisavm",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "KisaVM panel tooling: TypeScript typecheck + frontend unit tests (the server is Rust, see server/)",
   "type": "module",
   "scripts": {

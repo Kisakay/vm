@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="AGPL-3.0 License" /></a>
-  <a href="server/Cargo.toml"><img src="https://img.shields.io/badge/version-2.0.0-blueviolet.svg" alt="Version" /></a>
+  <a href="server/Cargo.toml"><img src="https://img.shields.io/badge/version-2.1.0-blueviolet.svg" alt="Version" /></a>
   <img src="https://img.shields.io/badge/server-Rust%20%2B%20axum-b7410e?logo=rust" alt="Rust" />
   <img src="https://img.shields.io/badge/frontend-TypeScript%2C%20zero%20deps-3178c6?logo=typescript&logoColor=white" alt="TypeScript" />
   <a href="flake.nix"><img src="https://img.shields.io/badge/NixOS-flake%20%2B%20module-5277C3?logo=nixos&logoColor=white" alt="NixOS module" /></a>
@@ -24,8 +24,9 @@ A single **Rust binary** (axum + tokio) drives `virsh` on local or remote (`qemu
 
 ## Features
 
-- **Multi-hypervisor** panel: node switcher, ⌘K palette, light/dark/custom themes, FR/EN, phone-friendly layout
+- **A panel built like a server rack** ("Slate"): every machine is a rack unit with a status LED and segmented CPU/RAM meters; node switcher, ⌘K palette, light/dark themes, FR/EN, phone layout, keyboard-first
 - **VM lifecycle**: creation wizard (ISO or cloud image + cloud-init), power actions, CPU/RAM, disk resize, autostart, XML import/export, reinstall, live migration
+- **VMs and LXC containers** side by side (KVM via libvirt, containers via Incus), same accounts, quotas and permissions
 - **Web consoles**: noVNC, SPICE and a serial terminal (xterm.js), plus `ssh <vm-uuid>@panel` through a built-in SSH server with post-quantum key exchange (`mlkem768x25519-sha256`)
 - **Live metrics** over WebSocket with SQLite history (Live / 1 h / 24 h / 7 d)
 - **Storage**: snapshots, qcow2 backups with rotation and quotas, scheduled snapshots/backups
