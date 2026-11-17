@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# fake incus for the containers e2e: state = $FAKE_STATE/incus/<instance>/
+# (status, image, cpu, mem, size, created, snaps/<name>). Each call is
+# logged (one line) in $FAKE_STATE/incus.log.
+ST="${FAKE_STATE:-/tmp/kisavm-fake-incus}/incus"
+mkdir -p "$ST"
+printf '%s\n' "$*" | tr '\n' ' ' >> "$ST/../incus.log"
+echo >> "$ST/../incus.log"
+die() { echo "Error: $*" >&2; exit 1; }
+need() { [ -d "$ST/$1" ] || die "Instance not found"; }
+put() { printf '%s' "$3" > "$ST/$1/$2"; }
+get() { cat "$ST/$1/$2" 2>/dev/null; }
+
+ct_json() {
+  local n="$1" st cpu mem size img net=null procs=0 cpu_ns=0 mem_b=0
+  st="$(get "$n" status)"; cpu="$(get "$n" cpu)"; mem="$(get "$n" mem)"; size="$(get "$n" size)"; img="$(get "$n" image)"
+  if [ "$st" = "Running" ]; then
+    net='{"eth0":{"addresses":[{"family":"inet","address":"10.42.0.17","netmask":"24","scope":"global"}],"counters":{"bytes_received":1024,"bytes_sent":2048},"type":"broadcast"},"lo":{"addresses":[{"family":"inet","address":"127.0.0.1","netmask":"8","scope":"local"}],"counters":{"bytes_received":5,"bytes_sent":5},"type":"loopback"}}'
+    procs=12; cpu_ns=5000000; mem_b=52428800
+  fi
+  printf '{"name":"%s","type":"container","status":"%s","created_at":"2026-11-17T08:00:00.5Z",' "$n" "$st"
+  printf '"expanded_config":{"image.os":"Debian","image.description":"%s","limits.cpu":"%s","limits.memory":"%s","volatile.uuid":"x"},' "$img" "$cpu" "$mem"
+  printf '"expanded_devices":{"root":{"path":"/","pool":"default","type":"disk","size":"%s"}},' "$size"
+  printf '"state":{"status":"%s","cpu":{"usage":%s},"memory":{"usage":%s},"disk":{"root":{"usage":1048576}},"network":%s,"processes":%s}}' "$st" "$cpu_ns" "$mem_b" "$net" "$procs"
+}
+
+case "$1" in
+  info) echo "config: {}"; echo "api_version: \"1.0\"" ;;
+  list)
+    sep=""; printf '['
+    for d in "$ST"/*/; do
+      [ -d "$d" ] || continue
+      printf '%s' "$sep"; ct_json "$(basename "$d")"; sep=","
+    done
+    printf ']\n'
+    ;;
+  launch)
+    img="$2"; n="$3"; shift 3
+    [ -n "$n" ] || die "missing name"
+    [ -d "$ST/$n" ] && die "Instance already exists"
+    case "$img" in images:*) ;; *) die "bad image $img" ;; esac
+    mkdir -p "$ST/$n/snaps"
+    put "$n" status Running; put "$n" image "fake ${img#images:}"; put "$n" cpu ""; put "$n" mem ""; put "$n" size ""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -c) case "$2" in
+              limits.cpu=*) put "$n" cpu "${2#limits.cpu=}" ;;
+              limits.memory=*) put "$n" mem "${2#limits.memory=}" ;;
+              cloud-init.user-data=*) printf '%s' "${2#cloud-init.user-data=}" > "$ST/$n/user-data" ;;
+            esac; shift 2 ;;
+        -d) case "$2" in root,size=*) put "$n" size "${2#root,size=}" ;; esac; shift 2 ;;
+        *) die "unexpected launch arg $1" ;;
+      esac
+    done
+    echo "Launching $n"
+    ;;
+  start | restart) need "$2"; put "$2" status Running ;;
+  stop)
+    if [ "$2" = "--force" ]; then n="$3"; else n="$2"; fi
+    need "$n"; put "$n" status Stopped ;;
+  pause) need "$2"; [ "$(get "$2" status)" = "Running" ] || die "The instance isn't running"; put "$2" status Frozen ;;
+  resume) need "$2"; put "$2" status Running ;;
+  config)
+    case "$2" in
+      set) n="$3"; need "$n"; shift 3
+        for kv in "$@"; do
+          case "$kv" in
+            limits.cpu=*) put "$n" cpu "${kv#limits.cpu=}" ;;
+            limits.memory=*) put "$n" mem "${kv#limits.memory=}" ;;
+            *) die "unexpected key $kv" ;;
+          esac
+        done ;;
+      device)
+        [ "$3" = "set" ] || [ "$3" = "override" ] || die "unexpected device op $3"
+        n="$4"; need "$n"; [ "$5" = "root" ] || die "unknown device $5"
+        case "$6" in size=*) put "$n" size "${6#size=}" ;; *) die "bad key $6" ;; esac ;;
+      *) die "unexpected config $2" ;;
+    esac ;;
+  snapshot)
+    op="$2"; n="$3"; s="$4"; need "$n"
+    case "$op" in
+      create) [ -e "$ST/$n/snaps/$s" ] && die "Snapshot already exists"; touch "$ST/$n/snaps/$s" ;;
+      restore) [ -e "$ST/$n/snaps/$s" ] || die "Snapshot not found"; echo restored > "$ST/$n/restored-from-$s" ;;
+      delete) [ -e "$ST/$n/snaps/$s" ] || die "Snapshot not found"; rm -f "$ST/$n/snaps/$s" ;;
+      list) sep=""; printf '['
+        for f in "$ST/$n/snaps"/*; do
+          [ -e "$f" ] || continue
+          printf '%s{"name":"%s","created_at":"2026-11-17T09:00:00.25Z","stateful":false,"expires_at":null}' "$sep" "$(basename "$f")"; sep=","
+        done
+        printf ']\n' ;;
+      *) die "unexpected snapshot op $op" ;;
+    esac ;;
+  delete) [ "$2" = "--force" ] || die "expected --force"; need "$3"; rm -rf "${ST:?}/$3" ;;
+  exec)
+    need "$2"; [ "$3" = "-t" ] && [ "$4" = "--" ] || die "unexpected exec args"
+    cat ;;
+  *) die "fake-incus: unexpected call: $*" ;;
+esac

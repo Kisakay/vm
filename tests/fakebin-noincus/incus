@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# fake incus of a node without Incus: the daemon does not respond.
+echo "Error: The incus daemon doesn't appear to be started (socket path: /var/lib/incus/unix.socket)" >&2
+exit 1

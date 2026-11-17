@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# fake virsh for the containers e2e: no KVM domain.
+if [ "$1" = "list" ]; then exit 0; fi
+echo "error: failed to get domain '${@: -1}'" >&2
+exit 1
