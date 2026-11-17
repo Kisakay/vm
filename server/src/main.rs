@@ -15,6 +15,7 @@ mod host;
 mod http;
 mod hv;
 mod hv_mgmt;
+mod incus;
 mod jobs;
 mod mailer;
 mod metrics;
@@ -152,6 +153,7 @@ async fn serve() {
         hv_mgmt::reload_hvs();
     } else {
         hv_mgmt::write_hv_ssh_config();
+        incus::reprobe_all(hv::hvs());
     }
     if let Err(e) = std::fs::create_dir_all(&c.avatar_dir) {
         tracing::error!("[avatar] directory unavailable: {e}");

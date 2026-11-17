@@ -250,6 +250,8 @@ pub fn reload_hvs() -> Vec<Hv> {
         }
     }
     write_hv_ssh_config();
+    // Incus capability is cached per node: probe the (new) list again.
+    crate::incus::reprobe_all(hv::hvs());
     hv::hvs()
 }
 

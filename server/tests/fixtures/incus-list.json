@@ -1,0 +1,171 @@
+[
+  {
+    "architecture": "x86_64",
+    "config": {
+      "cloud-init.user-data": "#cloud-config\nusers: []\n",
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261116_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261116_05:24",
+      "image.type": "squashfs",
+      "image.variant": "cloud",
+      "limits.cpu": "2",
+      "limits.memory": "2048MiB",
+      "volatile.base_image": "4b6c1f0a8e2d",
+      "volatile.eth0.hwaddr": "00:16:3e:aa:bb:cc",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "0c1d2e3f-0000-4000-8000-000000000001"
+    },
+    "created_at": "2026-11-17T08:00:00.481515532Z",
+    "description": "",
+    "devices": {
+      "root": { "path": "/", "pool": "default", "size": "10GiB", "type": "disk" }
+    },
+    "ephemeral": false,
+    "expanded_config": {
+      "cloud-init.user-data": "#cloud-config\nusers: []\n",
+      "image.architecture": "amd64",
+      "image.description": "Debian trixie amd64 (20261116_05:24)",
+      "image.os": "Debian",
+      "image.release": "trixie",
+      "image.serial": "20261116_05:24",
+      "image.type": "squashfs",
+      "image.variant": "cloud",
+      "limits.cpu": "2",
+      "limits.memory": "2048MiB",
+      "volatile.base_image": "4b6c1f0a8e2d",
+      "volatile.eth0.hwaddr": "00:16:3e:aa:bb:cc",
+      "volatile.last_state.power": "RUNNING",
+      "volatile.uuid": "0c1d2e3f-0000-4000-8000-000000000001"
+    },
+    "expanded_devices": {
+      "eth0": { "name": "eth0", "network": "incusbr0", "type": "nic" },
+      "root": { "path": "/", "pool": "default", "size": "10GiB", "type": "disk" }
+    },
+    "last_used_at": "2026-11-17T08:00:05.123Z",
+    "location": "none",
+    "name": "ct-1a2b3c4d5e6f",
+    "profiles": ["default"],
+    "project": "default",
+    "stateful": false,
+    "status": "Running",
+    "status_code": 103,
+    "type": "container",
+    "backups": null,
+    "snapshots": null,
+    "state": {
+      "status": "Running",
+      "status_code": 103,
+      "disk": { "root": { "usage": 734003200, "total": 0 } },
+      "memory": { "usage": 104857600, "usage_peak": 0, "total": 2147483648, "swap_usage": 0, "swap_usage_peak": 0 },
+      "network": {
+        "eth0": {
+          "addresses": [
+            { "family": "inet", "address": "10.42.0.17", "netmask": "24", "scope": "global" },
+            { "family": "inet6", "address": "fd42:1::17", "netmask": "64", "scope": "global" },
+            { "family": "inet6", "address": "fe80::216:3eff:feaa:bbcc", "netmask": "64", "scope": "link" }
+          ],
+          "counters": { "bytes_received": 1024, "bytes_sent": 2048, "packets_received": 10, "packets_sent": 20, "errors_received": 0, "errors_sent": 0, "packets_dropped_outbound": 0, "packets_dropped_inbound": 0 },
+          "hwaddr": "00:16:3e:aa:bb:cc",
+          "host_name": "vethd0e1f2a3",
+          "mtu": 1500,
+          "state": "up",
+          "type": "broadcast"
+        },
+        "lo": {
+          "addresses": [
+            { "family": "inet", "address": "127.0.0.1", "netmask": "8", "scope": "local" }
+          ],
+          "counters": { "bytes_received": 999999, "bytes_sent": 999999, "packets_received": 1, "packets_sent": 1 },
+          "hwaddr": "",
+          "host_name": "",
+          "mtu": 65536,
+          "state": "up",
+          "type": "loopback"
+        }
+      },
+      "pid": 4242,
+      "processes": 23,
+      "cpu": { "usage": 123456789, "allocated_time": 0 },
+      "started_at": "2026-11-17T08:00:05Z",
+      "os_info": null
+    },
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": { "image.os": "Ubuntu", "limits.cpu": "4" },
+    "created_at": "2026-11-10T08:00:00Z",
+    "devices": {},
+    "expanded_config": { "image.os": "Ubuntu", "limits.cpu": "4" },
+    "expanded_devices": {},
+    "name": "ct-ffffffffffff",
+    "status": "Running",
+    "status_code": 103,
+    "type": "virtual-machine",
+    "state": null,
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": { "image.os": "Debian" },
+    "created_at": "2025-01-01T08:00:00Z",
+    "devices": {},
+    "expanded_config": { "image.os": "Debian" },
+    "expanded_devices": {},
+    "name": "legacy-web",
+    "status": "Running",
+    "status_code": 103,
+    "type": "container",
+    "state": null,
+    "remote": "local"
+  },
+  {
+    "architecture": "x86_64",
+    "config": {
+      "image.description": "Alpine 3.22 amd64 (20261116_13:00)",
+      "image.os": "Alpine",
+      "image.release": "3.22",
+      "volatile.last_state.power": "STOPPED"
+    },
+    "created_at": "2026-11-16T10:30:00.000000001Z",
+    "description": "",
+    "devices": {},
+    "ephemeral": false,
+    "expanded_config": {
+      "image.description": "Alpine 3.22 amd64 (20261116_13:00)",
+      "image.os": "Alpine",
+      "image.release": "3.22",
+      "volatile.last_state.power": "STOPPED"
+    },
+    "expanded_devices": {
+      "eth0": { "name": "eth0", "network": "incusbr0", "type": "nic" },
+      "root": { "path": "/", "pool": "default", "type": "disk" }
+    },
+    "last_used_at": "0001-01-01T00:00:00Z",
+    "location": "none",
+    "name": "ct-0a0b0c0d0e0f",
+    "profiles": ["default"],
+    "project": "default",
+    "stateful": false,
+    "status": "Stopped",
+    "status_code": 102,
+    "type": "container",
+    "backups": null,
+    "snapshots": null,
+    "state": {
+      "status": "Stopped",
+      "status_code": 102,
+      "disk": { "root": { "usage": 8388608, "total": 0 } },
+      "memory": { "usage": 0, "usage_peak": 0, "total": 0, "swap_usage": 0, "swap_usage_peak": 0 },
+      "network": null,
+      "pid": 0,
+      "processes": 0,
+      "cpu": { "usage": 0, "allocated_time": 0 },
+      "started_at": "0001-01-01T00:00:00Z",
+      "os_info": null
+    },
+    "remote": "local"
+  }
+]

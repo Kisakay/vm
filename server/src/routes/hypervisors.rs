@@ -27,6 +27,20 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
+/// Adds `incus: bool` to each node entry (same order). Active nodes are
+/// probed when the cached answer is missing/stale; inactive ones only report
+/// a cached answer.
+async fn with_incus(mut list: Vec<Value>, nodes: Vec<(crate::types::Hv, bool)>) -> Vec<Value> {
+    let flags = crate::exec::pool_map(nodes, 4, |(h, active)| async move {
+        if active { crate::incus::available(&h).await } else { crate::incus::cached(&h).unwrap_or(false) }
+    })
+    .await;
+    for (v, f) in list.iter_mut().zip(flags) {
+        v["incus"] = f.into();
+    }
+    list
+}
+
 /// `known_hosts` lines from `add` that are not already present verbatim.
 pub fn missing_known_hosts(known: &str, add: &[String]) -> Vec<String> {
     add.iter().filter(|l| !known.lines().any(|k| k.trim() == l.trim())).cloned().collect()
@@ -56,7 +70,8 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
                     v
                 })
                 .collect();
-            return done(&json!({ "ok": true, "hypervisors": list }));
+            let nodes: Vec<(crate::types::Hv, bool)> = rows.iter().map(|r| (row_to_hv(r), r.active != 0)).collect();
+            return done(&json!({ "ok": true, "hypervisors": with_incus(list, nodes).await }));
         }
         let list: Vec<Value> = hv::hvs()
             .iter()
@@ -73,7 +88,8 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
                 v
             })
             .collect();
-        return done(&json!({ "ok": true, "hypervisors": list }));
+        let nodes: Vec<(crate::types::Hv, bool)> = hv::hvs().into_iter().map(|h| (h, true)).collect();
+        return done(&json!({ "ok": true, "hypervisors": with_incus(list, nodes).await }));
     }
 
     if p == "/api/hypervisors" && m == Method::POST {
