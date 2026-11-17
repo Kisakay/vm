@@ -420,3 +420,18 @@ table.tbl tr:hover td{transition:background .1s}
   .card-h{padding:14px 14px 0} .card-c{padding:12px 14px} .card-f{padding:12px 14px 14px}
   .stats{gap:10px} .stat{padding:13px 14px}
 }
+/* LXC containers (Incus): type badge next to the state, tabs of the detail page. */
+.badge-kind{gap:5px;font-weight:600;letter-spacing:.04em;color:var(--txt);border-color:color-mix(in srgb, var(--mut) 55%, var(--border))}
+.badge-kind .ic{width:12px;height:12px}
+.ct-tabs{position:static;margin-top:14px}
+.ct-limits-note{font-size:12.5px;color:var(--mut)}
+.ct-term{height:min(60vh,560px)}
+.kindpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
+.kindpick .owner-opt{align-items:flex-start;padding:14px;min-height:44px}
+.kindpick .owner-opt[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.kindpick .owner-meta small{white-space:normal}
+.cfg-field>label{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:8px;margin:0}
+[role="tabpanel"][hidden]{display:none !important}
+[role="tabpanel"]{margin-top:4px}
+.stat-sub{display:block;color:var(--faint);font-size:11.5px;margin-top:2px;line-height:1.35}
+.hint[hidden]{display:none}

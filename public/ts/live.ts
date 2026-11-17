@@ -1,5 +1,6 @@
 import { api, fetchVMs } from "./api.js";
-import { setVmCache, setPendingCache } from "./store.js";
+import { setVmCache, setPendingCache, setCtCache } from "./store.js";
+import { containersOf } from "./containers.js";
 import { startListTimer, startHostTimer, stopListTimer, stopHostTimer } from "./timers.js";
 import type { VM, PendingVm, HostStats } from "./types.js";
 
@@ -121,6 +122,7 @@ async function wsOnce(): Promise<void> {
         if (d && d.type === "vms" && Array.isArray(d.vms)) {
           setVmCache(d.vms);
           setPendingCache(Array.isArray(d.pending) ? d.pending : []);
+          setCtCache(containersOf(d));
           fails = 0;
           if (httpFallback) {
             httpFallback = false;

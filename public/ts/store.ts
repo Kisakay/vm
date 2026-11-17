@@ -1,4 +1,4 @@
-import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile, PendingVm } from "./types.js";
+import type { VM, IsoFile, EnvInfo, Role, Hypervisor, Profile, PendingVm, Container } from "./types.js";
 import { t } from "./i18n/index.js";
 import { acctAvatar, esc } from "./utils.js";
 
@@ -9,6 +9,8 @@ export const HIST_N = 90;
 export let VM_CACHE: VM[] = [];
 export let ISO_CACHE: IsoFile[] = [];
 export let PENDING_CACHE: PendingVm[] = [];
+/** Incus containers of the selected node (`containers` of /api/vms and /ws/live). */
+export let CT_CACHE: Container[] = [];
 export let ENV_INFO: EnvInfo = { mode: "?", host: null, console: false, totpRequired: false, serialSsh: null };
 export let ROLE: Role = "admin";
 export let SESSION: string | null = null;
@@ -20,6 +22,8 @@ export let MACH_VIEW: "grid" | "table" = "grid";
 export let MACH_SORT: { key: string; dir: 1 | -1 } = { key: "name", dir: 1 };
 /** Admin owner scope: all VMs, mine (owner === my email), or others. */
 export let MACH_OWNER: "all" | "mine" | "others" = "all";
+/** Machines list kind filter: everything, VMs only, containers only. */
+export let MACH_KIND: "all" | "vm" | "ct" = "all";
 /** VM page: widget (current cards) or minimal (sub-sections in a menu). */
 export type DetailMode = "widget" | "compact";
 export type DetailTab = "overview" | "system" | "protect" | "advanced";
@@ -96,6 +100,10 @@ export function setVmCache(vms: VM[]): void {
   VM_CACHE = vms;
 }
 
+export function setCtCache(cts: Container[]): void {
+  CT_CACHE = cts;
+}
+
 export function setPendingCache(pending: PendingVm[]): void {
   PENDING_CACHE = pending;
 }
@@ -135,6 +143,15 @@ export function setMachOwner(v: "all" | "mine" | "others"): void {
   }
 }
 
+export function setMachKind(v: "all" | "vm" | "ct"): void {
+  MACH_KIND = v === "vm" || v === "ct" ? v : "all";
+  try {
+    localStorage.setItem("vm_kind", MACH_KIND);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function clearSelection(): void {
   SELECT = {};
 }
@@ -145,6 +162,8 @@ export function loadPersistedView(): void {
     if (v === "grid" || v === "table") MACH_VIEW = v;
     const o = localStorage.getItem("vm_owner");
     if (o === "all" || o === "mine" || o === "others") MACH_OWNER = o;
+    const k = localStorage.getItem("vm_kind");
+    if (k === "all" || k === "vm" || k === "ct") MACH_KIND = k;
     const dm = localStorage.getItem("vm_detail_mode");
     if (dm === "widget" || dm === "compact") DETAIL_MODE = dm;
     const dt = localStorage.getItem("vm_detail_tab");

@@ -68,94 +68,128 @@ export async function vSerial(name: string): Promise<void> {
     el.textContent = txt;
     el.classList.toggle("badge-ok", ok === true);
   };
+  const el = document.getElementById("term");
+  if (!el) return;
+  const h = attachTerminal(
+    el,
+    async () => (await api("/api/vms/" + encodeURIComponent(name) + "/serial-ticket", { method: "POST" })) as { path: string },
+    (st, msg) => {
+      if (st === "open") {
+        setSt(t("st_running"), true);
+        logA("serial console → " + name);
+      } else if (st === "closed") setSt(t("serial_closed"), false);
+      else {
+        setSt(t("serial_fail") + " : " + (msg || ""), false);
+        toast(t("serial_fail"), msg || "", false);
+      }
+    }
+  );
+  cleanup = () => h.stop();
+}
 
-  // Cleanup is registered up-front and every await re-checks it: leaving the
-  // page while xterm or the ticket was loading used to open the WebSocket
-  // afterwards - an orphan `virsh console` attach (exclusive: the next
-  // attach on that VM failed) plus a resize listener and terminal never freed.
+export interface TermHandle {
+  /** Closes the socket, disposes xterm, removes the resize listener. Idempotent. */
+  stop(): void;
+}
+
+/**
+ * xterm.js terminal bound to a ticketed text WebSocket (serial console of a
+ * VM, shell of a container: same framing). Cleanup is armed before the first
+ * await and every await re-checks it: leaving the page while xterm or the
+ * ticket was loading used to open the WebSocket afterwards - an orphan
+ * attach (exclusive for `virsh console`) plus a resize listener and a
+ * terminal never freed.
+ */
+export function attachTerminal(
+  el: HTMLElement,
+  getTicket: () => Promise<{ path: string }>,
+  onState: (st: "open" | "closed" | "fail", msg?: string) => void
+): TermHandle {
   let alive = true;
   let ws: WebSocket | null = null;
   let term: any = null;
   let onResize: (() => void) | null = null;
-  cleanup = () => {
+  const stop = () => {
     alive = false;
     if (onResize) window.removeEventListener("resize", onResize);
+    onResize = null;
     try {
       ws?.close();
     } catch {
       /* already closed */
     }
+    ws = null;
     try {
       term?.dispose();
     } catch {
       /* already disposed */
     }
+    term = null;
   };
-  try {
-    await loadScript("/xterm/xterm.js", "Terminal");
-    await loadScript("/xterm/addon-fit.js", "FitAddon");
-    const el = document.getElementById("term");
-    if (!alive || !el) return;
-    term = new Terminal({
-      cursorBlink: true,
-      fontSize: 14,
-      scrollback: 5000,
-      theme: { background: "#09090b", foreground: "#e4e4e7", cursor: "#fafafa" },
-    });
-    const fit = new FitAddon.FitAddon();
-    term.loadAddon(fit);
-    term.open(el);
-    fit.fit();
-    onResize = () => {
-      try {
-        fit.fit();
-      } catch {
-        /* hidden container */
-      }
-    };
-    window.addEventListener("resize", onResize);
+  void (async () => {
+    try {
+      await loadScript("/xterm/xterm.js", "Terminal");
+      await loadScript("/xterm/addon-fit.js", "FitAddon");
+      if (!alive || !el.isConnected) return;
+      term = new Terminal({
+        cursorBlink: true,
+        fontSize: 14,
+        scrollback: 5000,
+        theme: { background: "#09090b", foreground: "#e4e4e7", cursor: "#fafafa" },
+      });
+      const tm = term;
+      const fit = new FitAddon.FitAddon();
+      tm.loadAddon(fit);
+      tm.open(el);
+      fit.fit();
+      onResize = () => {
+        try {
+          fit.fit();
+        } catch {
+          /* hidden container */
+        }
+      };
+      window.addEventListener("resize", onResize);
 
-    const j = (await api("/api/vms/" + encodeURIComponent(name) + "/serial-ticket", { method: "POST" })) as {
-      path: string;
-    };
-    if (!alive) return;
-    const proto = location.protocol === "https:" ? "wss://" : "ws://";
-    const sock = new WebSocket(proto + location.host + j.path);
-    // Binary frames (Rust backend may relay raw bytes): ArrayBuffer, not Blob.
-    sock.binaryType = "arraybuffer";
-    ws = sock;
-    term.onData((d: string) => {
-      try {
-        if (sock.readyState === WebSocket.OPEN) sock.send(d);
-      } catch {
-        /* socket closed */
-      }
-    });
-    sock.onopen = () => setSt(t("st_running"), true);
-    sock.onmessage = (ev: MessageEvent) => {
-      try {
-        term.write(typeof ev.data === "string" ? ev.data : new Uint8Array(ev.data as ArrayBuffer));
-      } catch {
-        /* terminal closed */
-      }
-    };
-    sock.onclose = () => {
+      const j = await getTicket();
       if (!alive) return;
-      setSt(t("serial_closed"), false);
-    };
-    sock.onerror = () => {
-      try {
-        sock.close();
-      } catch {
-        /* already closed */
-      }
-    };
-    term.focus();
-    logA("serial console → " + name);
-  } catch (e) {
-    if (!alive) return;
-    const msg = e instanceof Error ? e.message : String(e);
-    setSt(t("serial_fail") + " : " + msg, false);
-    toast(t("serial_fail"), msg, false);
-  }
+      const proto = location.protocol === "https:" ? "wss://" : "ws://";
+      const sock = new WebSocket(proto + location.host + j.path);
+      // Binary frames (Rust backend may relay raw bytes): ArrayBuffer, not Blob.
+      sock.binaryType = "arraybuffer";
+      ws = sock;
+      tm.onData((d: string) => {
+        try {
+          if (sock.readyState === WebSocket.OPEN) sock.send(d);
+        } catch {
+          /* socket closed */
+        }
+      });
+      sock.onopen = () => {
+        if (alive) onState("open");
+      };
+      sock.onmessage = (ev: MessageEvent) => {
+        try {
+          tm.write(typeof ev.data === "string" ? ev.data : new Uint8Array(ev.data as ArrayBuffer));
+        } catch {
+          /* terminal closed */
+        }
+      };
+      sock.onclose = () => {
+        if (alive) onState("closed");
+      };
+      sock.onerror = () => {
+        try {
+          sock.close();
+        } catch {
+          /* already closed */
+        }
+      };
+      tm.focus();
+    } catch (e) {
+      if (!alive) return;
+      onState("fail", e instanceof Error ? e.message : String(e));
+    }
+  })();
+  return { stop };
 }

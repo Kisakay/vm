@@ -671,7 +671,8 @@ async function revertSnapshot(snap: string): Promise<void> {
 
 async function delSnapshot(snap: string): Promise<void> {
   if (!DETAIL) return;
-  if (!confirm(t("d_del_snap_q") + " '" + snap + "' ?")) return;
+  if (!(await confirmDlg({ icon: "trash-2", title: t("d_del_snap_q"), name: DETAIL.name + "@" + snap, desc: t("d_snapdel_d"), confirm: t("del_go"), danger: true }))) return;
+  if (!DETAIL) return;
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/snapshots/" + encodeURIComponent(snap), {
       method: "DELETE",
@@ -824,7 +825,8 @@ async function createBackup(): Promise<void> {
 
 async function restoreBackup(file: string): Promise<void> {
   if (!DETAIL) return;
-  if (!confirm(t("bk_revert_q") + " '" + file + "' ?")) return;
+  if (!(await confirmDlg({ icon: "database", title: t("bk_restore"), name: file, desc: t("bk_revert_q") + " " + file + ".", confirm: t("bk_restore"), danger: true }))) return;
+  if (!DETAIL) return;
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/backups/" + encodeURIComponent(file) + "/restore", {
       method: "POST",
@@ -838,7 +840,8 @@ async function restoreBackup(file: string): Promise<void> {
 
 async function delBackup(file: string): Promise<void> {
   if (!DETAIL) return;
-  if (!confirm(t("d_del_snap_q") + " '" + file + "' ?")) return;
+  if (!(await confirmDlg({ icon: "trash-2", title: t("bk_del_q"), name: file, desc: t("bk_del_d"), confirm: t("del_go"), danger: true }))) return;
+  if (!DETAIL) return;
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/backups/" + encodeURIComponent(file), {
       method: "DELETE",
@@ -992,7 +995,8 @@ async function startMigration(): Promise<void> {
     toast(t("mig_need_dest"), "", false);
     return;
   }
-  if (!confirm(t("mig_confirm") + " " + DETAIL.name + " → " + dest + " ?")) return;
+  if (!(await confirmDlg({ icon: "rocket", title: t("mig_confirm"), name: DETAIL.name + " → " + dest, desc: t("mig_confirm_d"), confirm: t("mig_confirm") }))) return;
+  if (!DETAIL) return;
   const stat = document.getElementById("d-migstat");
   try {
     const j = (await api("/api/vms/" + encodeURIComponent(DETAIL.name) + "/migrate", {

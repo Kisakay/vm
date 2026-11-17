@@ -1,9 +1,11 @@
 import { $, $all, ic, esc, mib, osIcon } from "./utils.js";
-import { VM_CACHE, ROLE } from "./store.js";
-import { t } from "./i18n/index.js";
+import { VM_CACHE, CT_CACHE, ROLE } from "./store.js";
+import { ctRunning, fmtMiB } from "./containers.js";
+import { t, memU } from "./i18n/index.js";
 import { go } from "./nav.js";
 import { refresh, openConsole } from "./actions.js";
 import { setSettingsTab } from "./views/settings.js";
+import { goCtShell } from "./views/container.js";
 import { toggleLang } from "./i18n/index.js";
 
 interface PalItem {
@@ -47,6 +49,18 @@ function allItems(): PalItem[] {
     if (running && (admin || ROLE === "user")) {
       list.push({ icon: "monitor", label: t("d_console") + " : " + n, hint: "VNC/SPICE", run: () => openConsole(n), owner: true });
       list.push({ icon: "terminal", label: t("serial_open") + " : " + n, hint: "virsh console", run: () => go("#/serial/" + encodeURIComponent(n)), owner: true });
+    }
+  });
+  CT_CACHE.forEach((c) => {
+    const n = c.name;
+    list.push({
+      icon: "box",
+      label: n,
+      hint: "LXC · " + (c.cpu ? c.cpu + "c" : "∞c") + " · " + (c.memMiB ? fmtMiB(c.memMiB, memU()) : "∞") + (c.ipv4[0] ? " · " + c.ipv4[0] : ""),
+      run: () => go("#/ct/" + encodeURIComponent(n)),
+    });
+    if (ctRunning(c) && (admin || ROLE === "user")) {
+      list.push({ icon: "terminal", label: t("ct_shell") + " : " + n, hint: "incus exec", run: () => goCtShell(n), owner: true });
     }
   });
   if (ROLE === "user") return list.filter((i) => !i.admin && !i.noUser);

@@ -1,12 +1,13 @@
 import { ic, esc } from "../utils.js";
-import { VM_CACHE, ISO_CACHE, ENV_INFO, ROLE, HVS, HV } from "../store.js";
+import { VM_CACHE, CT_CACHE, ISO_CACHE, ENV_INFO, ROLE, HVS, HV } from "../store.js";
+import { ctTotals, containersOf, fmtMiB } from "../containers.js";
 import { api, fetchVMs, fetchISOs } from "../api.js";
 import { view, skelCards, skelRows, statCard, kv, toast, emptyLine, errLine } from "../ui.js";
-import { t, fmtAgo, fmtDur, memU } from "../i18n/index.js";
+import { t, tr, fmtAgo, fmtDur, memU } from "../i18n/index.js";
 import { getActs } from "../ui.js";
 import { onLiveVms, onLiveHost } from "../live.js";
 import { viewAlive } from "../nav.js";
-import type { HostStats, VM } from "../types.js";
+import type { HostStats, VM, Container } from "../types.js";
 
 export async function vDashboard(): Promise<void> {
   view(
@@ -125,14 +126,38 @@ export function paintDashStats(): void {
   const on = VM_CACHE.filter((v) => /running/i.test(v.state));
   const cpu = VM_CACHE.reduce((a, v) => a + (v.cpu || 0), 0);
   const ram = VM_CACHE.reduce((a, v) => a + (v.maxMemKiB || 0), 0);
+  const ct = ctTotals(CT_CACHE);
+  const g = memU().g;
+  const sub = (txt: string): string => '<small class="stat-sub">' + txt + "</small>";
+  // Containers are listed apart: their limits are ceilings, not reservations
+  // (summing them with VM allocations would overstate the committed host).
   box.innerHTML =
-    statCard("monitor", String(VM_CACHE.length), t("st_vms"), false) +
-    statCard("play", String(on.length), t("st_on"), true) +
-    statCard("cpu", String(cpu), t("st_cpu"), false) +
+    statCard(
+      ct.count ? "server" : "monitor",
+      String(VM_CACHE.length + ct.count),
+      ct.count ? esc(tr("st_split", { vms: VM_CACHE.length, cts: ct.count })) : t("st_vms"),
+      false
+    ) +
+    statCard("play", String(on.length + ct.running), t("st_on") + (ct.count ? sub(esc(tr("st_split_on", { vms: on.length, cts: ct.running }))) : ""), true) +
+    statCard(
+      "cpu",
+      String(cpu),
+      t("st_cpu") +
+        (ct.count
+          ? sub(esc(ct.cpu ? tr("st_ct_cpu", { n: ct.cpu }) : t("st_ct_cpu_none")) + (ct.cpuUnlimited ? " · " + esc(tr("st_ct_unlim", { n: ct.cpuUnlimited })) : ""))
+          : ""),
+      false
+    ) +
     statCard(
       "memory-stick",
-      (ram / 1024 / 1024).toFixed(1) + ' <small style="font-size:12px;color:var(--faint)">' + memU().g + "</small>",
-      t("st_ram"),
+      (ram / 1024 / 1024).toFixed(1) + ' <small style="font-size:12px;color:var(--faint)">' + g + "</small>",
+      t("st_ram") +
+        (ct.count
+          ? sub(
+              esc(tr("st_ct_ram", { used: fmtMiB(ct.memUsedMiB, memU()), lim: ct.memMiB ? fmtMiB(ct.memMiB, memU()) : "—" })) +
+                (ct.memUnlimited ? " · " + esc(tr("st_ct_unlim", { n: ct.memUnlimited })) : "")
+            )
+          : ""),
       false
     );
 }
@@ -265,14 +290,15 @@ export async function paintGlobalResources(): Promise<void> {
           api("/api/vms", { hv: n }) as Promise<{ vms: VM[] }>,
           api("/api/host/stats", { hv: n }) as Promise<HostStats>,
         ]);
-        return { name: n, vms: vj.vms || [], host: hj as HostStats | null, error: "" };
+        return { name: n, vms: vj.vms || [], cts: containersOf(vj), host: hj as HostStats | null, error: "" };
       } catch (e) {
-        return { name: n, vms: [] as VM[], host: null as HostStats | null, error: e instanceof Error ? e.message : String(e) };
+        return { name: n, vms: [] as VM[], cts: [] as Container[], host: null as HostStats | null, error: e instanceof Error ? e.message : String(e) };
       }
     })
   );
   if (!document.getElementById("d-global")) return;
   let cpuA = 0, cpuT = 0, memA = 0, memT = 0, poolA = 0, poolT = 0;
+  const ctAll = ctTotals(rows.flatMap((r) => r.cts));
   const per: string[] = [];
   for (const r of rows) {
     const aCpu = r.vms.reduce((s, v) => s + (v.cpu || 0), 0);
@@ -320,6 +346,20 @@ export async function paintGlobalResources(): Promise<void> {
     bar(t("st_cpu"), cpuA + " / " + cpuT + " vCPU", cpuT ? (cpuA / cpuT) * 100 : 0) +
     bar(t("st_ram"), (memA / 1024 / 1024).toFixed(1) + " / " + (memT ? (memT / 1024 / 1024).toFixed(1) : "?") + " " + g, memT ? (memA / memT) * 100 : 0) +
     (poolT ? bar(t("hv_pool"), (poolA / 1073741824).toFixed(1) + " / " + (poolT / 1073741824).toFixed(1) + " " + g, (poolA / poolT) * 100) : "") +
+    (ctAll.count
+      ? '<p class="card-d" style="margin:0">' +
+        ic("box") +
+        " " +
+        esc(
+          tr("d_global_ct", {
+            n: ctAll.count,
+            cpu: ctAll.cpu,
+            mem: ctAll.memMiB ? fmtMiB(ctAll.memMiB, memU()) : "—",
+            used: fmtMiB(ctAll.memUsedMiB, memU()),
+          })
+        ) +
+        "</p>"
+      : "") +
     '<div style="display:grid;gap:3px;margin-top:2px">' +
     per.join("") +
     "</div></div>";

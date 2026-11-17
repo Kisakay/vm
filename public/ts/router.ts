@@ -15,13 +15,14 @@ import { vSettings } from "./views/settings.js";
 import { vDetail, isDetailOpen, paintDetailHead, stopDetail } from "./views/detail.js";
 import { vSetup } from "./views/setup.js";
 import { vSerial, stopSerial } from "./views/serial.js";
+import { vContainer, isCtOpen, paintLive as paintCtLive, stopContainer } from "./views/container.js";
 import { vNetworks } from "./views/networks.js";
 import { vAudit } from "./views/audit.js";
 import { vUsers } from "./views/users.js";
 import { vHypervisors } from "./views/hypervisors.js";
 import { renderOnboarding } from "./views/onboarding.js";
 
-const TITLES: Record<Exclude<RouteName, "vm" | "serial" | "setup" | "onboarding">, string> = {
+const TITLES: Record<Exclude<RouteName, "vm" | "ct" | "serial" | "setup" | "onboarding">, string> = {
   dashboard: "t_dashboard",
   machines: "t_machines",
   create: "t_create",
@@ -48,6 +49,11 @@ export function renderCurrent(): void {
     setTitle(r.param);
     return;
   }
+  // Open container page: soft refresh (the shell socket survives an action).
+  if (r.name === "ct" && r.param && isCtOpen(r.param)) {
+    paintCtLive();
+    return;
+  }
   route();
 }
 
@@ -55,6 +61,7 @@ export function route(): void {
   bumpView();
   stopDetail();
   stopSerial();
+  stopContainer();
   stopAllTimers();
   clearLiveSubs();
   const r = parseHash();
@@ -95,11 +102,16 @@ export function route(): void {
   document
     .querySelectorAll('.navitem[data-nav]')
     .forEach((a) =>
-      a.classList.toggle("active", a.getAttribute("data-nav") === r.name || (r.name === "vm" && a.getAttribute("data-nav") === "machines"))
+      a.classList.toggle("active", a.getAttribute("data-nav") === r.name || ((r.name === "vm" || r.name === "ct") && a.getAttribute("data-nav") === "machines"))
     );
   if (r.name === "vm") {
     setTitle(r.param || "VM");
     vDetail(r.param || "");
+    return;
+  }
+  if (r.name === "ct") {
+    setTitle(r.param || "LXC");
+    void vContainer(r.param || "");
     return;
   }
   if (r.name === "serial") {

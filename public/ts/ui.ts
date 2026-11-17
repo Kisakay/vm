@@ -1,6 +1,7 @@
 import { $, ic, esc } from "./utils.js";
 import { t } from "./i18n/index.js";
 import { parseJsonArray, vmStateKind } from "./format.js";
+import { ctStateKind } from "./containers.js";
 
 /** Hides the loading screen (static overlay). Idempotent. */
 export function hideSplash(): void {
@@ -98,6 +99,20 @@ export function stateBadge(state: string): string {
   return (
     '<span class="badge badge-state s-' + k + '" title="' + esc(state || "") + '">' + esc(t(STATE_KEY[k])) + "</span>"
   );
+}
+
+const CT_STATE_KEY = { run: "st_running", pause: "ct_st_frozen", crash: "ct_st_error", off: "st_stopped", unknown: "ct_st_unknown" } as const;
+
+/** Container state badge (running / stopped / frozen / error), same look as VMs. */
+export function ctStateBadge(state: string): string {
+  const k = ctStateKind(state);
+  const cls = k === "unknown" ? "off" : k;
+  return '<span class="badge badge-state s-' + cls + '" title="' + esc(state || "") + '">' + esc(t(CT_STATE_KEY[k])) + "</span>";
+}
+
+/** "LXC" kind badge (containers next to VMs in lists and headers). */
+export function kindBadge(): string {
+  return '<span class="badge badge-kind" title="' + esc(t("ct_kind_title")) + '">' + ic("box") + "LXC</span>";
 }
 
 /** Compact empty state inside a card (lists: snapshots, networks, audit…). */
