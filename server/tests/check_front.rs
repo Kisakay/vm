@@ -1,12 +1,13 @@
-//! Static checks of the modular frontend, without a browser:
-//! - `check_i18n` (port of `tests/check-i18n2.ts`): every used key
-//!   (`t("k")` / `data-t="k"` in `public/ts/**`) exists in FR and in EN,
-//!   every `data-t` of the `public/index.html` shell exists in FR, and FR/EN have
-//!   exactly the same keys.
-//! - `check_front` (port of `tests/check-front.ts`): the import closure
-//!   from `/js/app.js` resolves entirely via the server, and every
-//!   `getElementById("x")` / `querySelector("#x")` targets an id present in the
-//!   served shell or in a template.
+//! Static checks of the modular frontend ("Slate" panel), without a browser:
+//! - `check_i18n`: every used key (`t("k")`, `t("k", {…})`,
+//!   `tn(n, "a", "b")`, `data-t="k"` in `public/ts/**`) exists in FR and
+//!   EN, every `data-t` of the `public/index.html` shell exists in FR, and FR/EN
+//!   have exactly the same keys (dictionaries `public/ts/i18n/{fr,en}.ts`).
+//! - `check_front`: the import closure from `/js/app.js`, static imports
+//!   and dynamic `import("./x.js")` (views loaded on demand),
+//!   resolves entirely via the server, and every `getElementById("x")` /
+//!   `querySelector("#x")` targets an id present in the served shell or created by
+//!   the code (`id="x"`, `.id = "x"`, or the `id: "x"` prop of `h()`).
 
 mod common;
 use common::*;
@@ -40,7 +41,8 @@ fn check_i18n() {
     let fr = dict_keys(&root.join("public/ts/i18n/fr.ts"));
     let en = dict_keys(&root.join("public/ts/i18n/en.ts"));
     assert!(fr.len() > 100 && en.len() > 100, "unreadable dictionaries (fr: {}, en: {})", fr.len(), en.len());
-    let re_t = Regex::new(r#"[^a-zA-Z]t\(["']([a-z_]+)["']\)"#).unwrap();
+    let re_t = Regex::new(r#"[^a-zA-Z.]t\(["']([a-z0-9_]+)["']"#).unwrap();
+    let re_tn = Regex::new(r#"[^a-zA-Z.]tn\([^,()]+,\s*["']([a-z0-9_]+)["'],\s*["']([a-z0-9_]+)["']"#).unwrap();
     let re_data = Regex::new(r#"data-t="([a-z_]+)""#).unwrap();
     let mut files = Vec::new();
     ts_files(&root.join("public/ts"), &mut files);
@@ -48,6 +50,10 @@ fn check_i18n() {
     for f in &files {
         let src = std::fs::read_to_string(f).unwrap();
         used.extend(re_t.captures_iter(&src).map(|c| c[1].to_string()));
+        for c in re_tn.captures_iter(&src) {
+            used.insert(c[1].to_string());
+            used.insert(c[2].to_string());
+        }
         used.extend(re_data.captures_iter(&src).map(|c| c[1].to_string()));
     }
     let mut bad = Vec::new();
@@ -91,10 +97,8 @@ fn resolve(module: &str, dep: &str) -> String {
     parts.join("/")
 }
 
-/// Ids created outside the patterns the scan understands.
-/// `ac-avatar`: passed as an argument to the avatar helper (`views/settings.ts`,
-/// `avatarHtml(…, "acct-av-lg", "ac-avatar")`), never written as `id="…"`.
-const ID_ALLOWLIST: &[&str] = &["ac-avatar"];
+/// Ids created outside the patterns the scan understands (none today).
+const ID_ALLOWLIST: &[&str] = &[];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn check_front() {
@@ -103,7 +107,7 @@ async fn check_front() {
     let mut fails = Vec::new();
 
     // 1. closure
-    let re_from = Regex::new(r#"from\s+["'](\.[^"']+)["']"#).unwrap();
+    let re_from = Regex::new(r#"(?:from\s+|import\s*\(\s*|import\s+)["'](\.[^"']+)["']"#).unwrap();
     let mut seen: BTreeSet<String> = BTreeSet::from(["/js/app.js".to_string()]);
     let mut queue = vec!["/js/app.js".to_string()];
     while let Some(p) = queue.pop() {
@@ -135,7 +139,7 @@ async fn check_front() {
     let mut files = Vec::new();
     ts_files(&root().join("public/ts"), &mut files);
     let re_id = Regex::new(r#"id="([a-zA-Z0-9-]+)""#).unwrap();
-    let re_prop = Regex::new(r#"\.id = "([a-zA-Z0-9-]+)""#).unwrap();
+    let re_prop = Regex::new(r#"(?:\.id = |[{,]\s*id:\s*)"([a-zA-Z0-9-]+)""#).unwrap();
     let re_get = Regex::new(r#"getElementById\("([a-zA-Z0-9-]+)"\)"#).unwrap();
     let re_qs = Regex::new(r##"querySelector\("#([a-zA-Z0-9-]+)""##).unwrap();
     let mut tpl_ids = HashSet::new();
