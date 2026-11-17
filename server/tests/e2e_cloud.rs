@@ -117,12 +117,20 @@ async fn e2e_cloud() {
     // (e.g. Permission denied on the hv: no more 300 MB loop → failure).
     let dl_before = srv.k("GET", "/api/cloud-images", None).await;
     chmod(&state.join("pool"), 0o555);
-    let noperm = srv.k("POST", "/api/cloud-images/fetch", Some(json!({ "distro": "debian-13" }))).await;
-    chmod(&state.join("pool"), 0o755);
-    c.ok(noperm["ok"] != true && noperm["error"].as_str().unwrap_or_default().contains("writable"), "pool not writable → actionable 500");
-    let dl_after = srv.k("GET", "/api/cloud-images", None).await;
-    let n_dl = |v: &Value| v["downloads"].as_array().map_or(0, Vec::len);
-    c.ok(n_dl(&dl_after) == n_dl(&dl_before), "no job started when writable");
+    // root (or CAP_DAC_OVERRIDE) ignores the mode bits: a read-only directory
+    // cannot be simulated, so these two checks are skipped instead of failing
+    // (the round-the-clock runner on the panel host runs as root).
+    if dir_is_writable(&state.join("pool")) {
+        chmod(&state.join("pool"), 0o755);
+        println!("skip - non-writable pool: permissions not applied (running as root)");
+    } else {
+        let noperm = srv.k("POST", "/api/cloud-images/fetch", Some(json!({ "distro": "debian-13" }))).await;
+        chmod(&state.join("pool"), 0o755);
+        c.ok(noperm["ok"] != true && noperm["error"].as_str().unwrap_or_default().contains("writable"), "pool not writable → actionable 500");
+        let dl_after = srv.k("GET", "/api/cloud-images", None).await;
+        let n_dl = |v: &Value| v["downloads"].as_array().map_or(0, Vec::len);
+        c.ok(n_dl(&dl_after) == n_dl(&dl_before), "no job started when the pool is not writable");
+    }
 
     // 3. Cloud creation OK.
     let created = srv.k("POST", "/api/vms", Some(json!({ "name": "web-prod", "method": "cloud", "diskSize": "20G", "memory": "2G", "cpu": 1, "cloud": cloud(json!({})) }))).await;
@@ -336,4 +344,13 @@ async fn e2e_cloud() {
     c.ok(!riso.join(format!("{rid}-seed.iso")).exists(), "remote seed deleted");
     drop(srv2);
     c.finish("e2e cloud");
+}
+
+/// Can this process actually create a file in `dir`? (false = mode bits are
+/// enforced for us; true even on a 0555 dir when running as root.)
+fn dir_is_writable(dir: &std::path::Path) -> bool {
+    let probe = dir.join(".kisavm-write-probe");
+    let ok = std::fs::write(&probe, b"x").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
 }
