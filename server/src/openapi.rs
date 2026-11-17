@@ -130,6 +130,21 @@ const OPS: &[Op] = &[
     op!("post", "/api/vms/{name}/snapshots", "Snapshots", "Create snapshot", ADMIN, hv, body "{name, diskOnly?}"),
     op!("post", "/api/vms/{name}/snapshots/{s}/revert", "Snapshots", "Revert snapshot", ADMIN, hv),
     op!("delete", "/api/vms/{name}/snapshots/{s}", "Snapshots", "Delete snapshot", ADMIN, hv),
+    // ---- Containers (Incus / LXC; 503 on a node without Incus) ----
+    op!("get", "/api/containers", "Containers", "List containers (scoped to owned containers for user role)", ALL, hv),
+    op!("get", "/api/containers/images", "Containers", "Curated image catalog", ADMIN, hv),
+    op!("post", "/api/containers", "Containers", "Create container (incus launch; SSH keys via cloud-init on /cloud images)", ADMIN, hv, body "{name, image, cpu, memory, disk, owner?, description?, expiresAt?, sshKeys?}"),
+    op!("get", "/api/containers/{name}", "Containers", "Container + selected Incus config", ALL, hv),
+    op!("post", "/api/containers/{name}/action", "Containers", "Power action (start/stop/restart/freeze/unfreeze/kill)", ADMIN_USER, hv, body "{action}"),
+    op!("put", "/api/containers/{name}/limits", "Containers", "Live CPU/RAM limits, grow root disk", ADMIN, hv, body "{cpu?, memory?, disk?}"),
+    op!("put", "/api/containers/{name}/owner", "Containers", "Reassign owner (null = unassign)", ADMIN, hv, body "{owner}"),
+    op!("put", "/api/containers/{name}/meta", "Containers", "Edit description / expiry", ADMIN, hv, body "{description?, expiresAt?}"),
+    op!("get", "/api/containers/{name}/snapshots", "Containers", "List snapshots", ALL, hv),
+    op!("post", "/api/containers/{name}/snapshots", "Containers", "Create snapshot (user: limited by quota)", ADMIN_USER, hv, body "{name}"),
+    op!("post", "/api/containers/{name}/snapshots/{s}/restore", "Containers", "Restore snapshot", ADMIN_USER, hv),
+    op!("delete", "/api/containers/{name}/snapshots/{s}", "Containers", "Delete snapshot", ADMIN_USER, hv),
+    op!("post", "/api/containers/{name}/shell-ticket", "Containers", "Ticket for /ws/ct-shell (incus exec)", ADMIN_USER, hv),
+    op!("delete", "/api/containers/{name}", "Containers", "Force stop + delete (+ owner/name/meta rows)", ADMIN, hv),
     // ---- ISOs + cloud images (admin) ----
     op!("get", "/api/isos", "ISOs", "List ISOs on hypervisor", ADMIN, hv),
     op!("post", "/api/isos/upload", "ISOs", "Streamed upload (octet-stream + X-Filename)", ADMIN, hv),
@@ -160,7 +175,7 @@ const OPS: &[Op] = &[
     op!("post", "/api/live-ticket", "Misc", "Ticket for /ws/live inventory channel", ALL, hv),
 ];
 
-const TAG_ORDER: [&str; 13] = ["Onboarding", "Auth", "Account", "Users", "VMs", "Backups", "Snapshots", "ISOs", "Networks", "Hypervisors", "Host", "Jobs", "Misc"];
+const TAG_ORDER: [&str; 14] = ["Onboarding", "Auth", "Account", "Users", "VMs", "Backups", "Snapshots", "Containers", "ISOs", "Networks", "Hypervisors", "Host", "Jobs", "Misc"];
 
 /// `{name}` path parameters, in order.
 fn path_params(path: &str) -> Vec<&str> {

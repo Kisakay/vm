@@ -236,6 +236,12 @@ impl SerialProc {
         if tokio::time::timeout(Duration::from_millis(500), self.child.wait()).await.is_ok() {
             return;
         }
+        self.terminate().await;
+    }
+
+    /// SIGTERM → 1 s → SIGKILL, reaped (no escape key: a shell would just
+    /// receive `^]`).
+    pub async fn terminate(mut self) {
         if let Some(pid) = self.child.id() {
             // SAFETY: plain kill(2) on our own, not yet reaped, child pid.
             unsafe {
@@ -308,6 +314,49 @@ pub async fn serial(socket: WebSocket, name: String, hv: Hv) {
         SerialEnd::Process => {
             let (code, err) = proc.finish().await;
             if let Some(m) = end_message(code, &err) {
+                let _ = send_to(&mut tx, Message::Text(m.into())).await;
+            }
+        }
+    }
+    close_with(&mut tx, None).await;
+}
+
+/// Message shown when a container shell ended by itself.
+pub fn shell_end_message(code: i32, err: &str) -> Option<String> {
+    let e = err.trim();
+    if !e.is_empty() {
+        let first: Vec<&str> = e.split('\n').take(3).collect();
+        Some(format!("\r\n[incus exec: {}]\r\n", first.join(" | ")))
+    } else if code != 0 {
+        Some(format!("\r\n[shell closed (exit {code})]\r\n"))
+    } else {
+        Some("\r\n[shell closed]\r\n".into())
+    }
+}
+
+/// `/ws/ct-shell` session (`id` = Incus instance name): `incus exec` in a
+/// PTY, killed when the socket closes.
+pub async fn ct_shell(socket: WebSocket, id: String, hv: Hv) {
+    let (mut tx, mut rx) = socket.split();
+    let disp = crate::db::vm_disp(&id);
+    let mut proc = match SerialProc::spawn(&crate::incus::shell_cmd(&hv, &id)) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = send_to(&mut tx, Message::Text(format!("\r\n[cannot start incus exec: {e}]\r\n").into())).await;
+            close_with(&mut tx, None).await;
+            return;
+        }
+    };
+    let banner = format!("[KisaVM - shell of container {disp} ({id}) - close the terminal to end the session]\r\n");
+    if !send_to(&mut tx, Message::Text(banner.into())).await {
+        proc.terminate().await;
+        return;
+    }
+    match serial_relay(&mut tx, &mut rx, &mut proc).await {
+        SerialEnd::Client => proc.terminate().await,
+        SerialEnd::Process => {
+            let (code, err) = proc.finish().await;
+            if let Some(m) = shell_end_message(code, &err) {
                 let _ = send_to(&mut tx, Message::Text(m.into())).await;
             }
         }
@@ -580,6 +629,21 @@ mod tests {
         assert_eq!(end_message(0, ""), None);
         assert_eq!(end_message(1, "  "), Some("\r\n[console closed (exit 1) - Ctrl+] to detach]\r\n".into()));
         assert_eq!(end_message(1, "a\nb\nc\nd\n"), Some("\r\n[virsh console: a | b | c]\r\n".into()));
+    }
+
+    #[test]
+    fn shell_end_messages() {
+        assert_eq!(shell_end_message(0, ""), Some("\r\n[shell closed]\r\n".into()));
+        assert_eq!(shell_end_message(130, ""), Some("\r\n[shell closed (exit 130)]\r\n".into()));
+        assert_eq!(shell_end_message(1, "Error: Instance is not running\n"), Some("\r\n[incus exec: Error: Instance is not running]\r\n".into()));
+    }
+
+    #[tokio::test]
+    async fn terminate_kills_without_escape() {
+        let p = SerialProc::spawn(&crate::exec::s(&["cat"])).unwrap();
+        let pid = p.pid().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), p.terminate()).await.unwrap();
+        assert!(!alive(pid));
     }
 
     fn alive(pid: u32) -> bool {

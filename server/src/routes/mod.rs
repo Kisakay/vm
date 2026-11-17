@@ -1,5 +1,6 @@
 //! API route groups (one per src/routes/*.ts).
 pub mod auth;
+pub mod containers;
 pub mod host;
 pub mod hypervisors;
 pub mod isos;

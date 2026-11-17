@@ -2,7 +2,7 @@
 //!
 //! Interface used by other groups (keep signatures):
 //! - `parse_dominfo` (pure)
-//! - `vms_payload(hv, role, user_id)` → `{ vms: [...], pending?: [...] }`
+//! - `vms_payload(hv, role, user_id)` → `{ vms: [...], pending?: [...], containers: [...] }`
 
 use crate::audit::{audit, notify};
 use crate::config::{cfg, valid_name};
@@ -177,9 +177,11 @@ pub async fn vms_payload(hv: &Hv, role: Role, user_id: Option<&str>) -> Result<s
         let owned: HashSet<String> = d.owned_vms(uid)?.into_iter().collect();
         let vms: Vec<_> = filter_owned(all, &owned).into_iter().map(with_meta).collect();
         let pending: Vec<_> = pend_all.into_iter().filter(|p| p.owner == uid).collect();
-        return Ok(serde_json::json!({ "vms": vms, "pending": pending }));
+        let containers = crate::routes::containers::live_containers(hv, role, user_id).await;
+        return Ok(serde_json::json!({ "vms": vms, "pending": pending, "containers": containers }));
     }
-    let Some(d) = db else { return Ok(serde_json::json!({ "vms": all })) };
+    let containers = crate::routes::containers::live_containers(hv, role, user_id).await;
+    let Some(d) = db else { return Ok(serde_json::json!({ "vms": all, "containers": containers })) };
     let mut cache: HashMap<String, String> = HashMap::new();
     let vms: Vec<_> = all
         .into_iter()
@@ -195,7 +197,7 @@ pub async fn vms_payload(hv: &Hv, role: Role, user_id: Option<&str>) -> Result<s
             v
         })
         .collect();
-    Ok(serde_json::json!({ "vms": vms, "pending": pend_all }))
+    Ok(serde_json::json!({ "vms": vms, "pending": pend_all, "containers": containers }))
 }
 
 // ---------------------------------------------------------------- owner / quota

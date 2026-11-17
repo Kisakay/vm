@@ -132,6 +132,8 @@ async fn index() -> Response {
 
 fn health() -> Response {
     let c = cfg();
+    // Cached capability (never blocks the health check on a slow node).
+    let incus = crate::incus::available_now(&hv::default_hv());
     let totp = auth::keys().totp_on();
     json(&serde_json::json!({
         "ok": true,
@@ -139,6 +141,7 @@ fn health() -> Response {
         "mode": if hv::default_hv().remote { "remote" } else { "local" },
         "hypervisors": hv::hv_count(),
         "console": !c.novnc_dir.is_empty(),
+        "incus": incus,
         "totpRequired": totp,
         "serialSsh": if c.serial_ssh_port > 0 && !c.serial_ssh_public.is_empty() { serde_json::Value::String(c.serial_ssh_public.clone()) } else { serde_json::Value::Null },
     }))
@@ -234,6 +237,20 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
             Err(r) => r,
         };
     }
+    if p == "/ws/ct-shell" {
+        let name = query.get("name").cloned().unwrap_or_default();
+        // Peek first so a ticket for another container is not burnt by a probe.
+        let ok = query.get("ticket").and_then(|t| tickets::SHELL.peek(t)).is_some_and(|s| s.name == name) && valid_name(&name);
+        if !ok {
+            return forbidden();
+        }
+        let Some(t) = query.get("ticket").and_then(|t| tickets::SHELL.take(t)) else { return forbidden() };
+        let Some(node) = hv::hv_by_name(Some(&t.hv)) else { return forbidden() };
+        return match upgrade(req).await {
+            Ok(ws) => ws.on_upgrade(move |s| crate::ws::ct_shell(s, name, node)),
+            Err(r) => r,
+        };
+    }
     if p == "/ws/live" {
         let Some(t) = query.get("ticket").and_then(|t| tickets::LIVE.take(t)) else { return forbidden() };
         return match upgrade(req).await {
@@ -262,6 +279,8 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
 pub fn user_forbidden(method: &Method, p: &str) -> bool {
     let pre = |x: &str| p == x || p.starts_with(&format!("{x}/"));
     (p == "/api/vms" && method == Method::POST)
+        || (p == "/api/containers" && method == Method::POST)
+        || p == "/api/containers/images"
         || p == "/api/vms/define"
         || p == "/api/pools"
         || pre("/api/isos")
@@ -373,6 +392,9 @@ async fn dispatch_routes(c: &Ctx) -> Handled {
     if let Some(r) = routes::vms::handle(c).await? {
         return Ok(Some(r));
     }
+    if let Some(r) = routes::containers::handle(c).await? {
+        return Ok(Some(r));
+    }
     if let Some(r) = routes::isos::handle(c).await? {
         return Ok(Some(r));
     }
@@ -426,5 +448,9 @@ mod tests {
         assert!(user_forbidden(&Method::GET, "/api/networks/default"));
         assert!(!user_forbidden(&Method::GET, "/api/isosx"));
         assert!(user_forbidden(&Method::GET, "/api/host/stats"));
+        assert!(user_forbidden(&Method::POST, "/api/containers"));
+        assert!(!user_forbidden(&Method::GET, "/api/containers"));
+        assert!(user_forbidden(&Method::GET, "/api/containers/images"));
+        assert!(!user_forbidden(&Method::POST, "/api/containers/web/action"));
     }
 }

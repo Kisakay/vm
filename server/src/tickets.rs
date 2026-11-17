@@ -1,4 +1,5 @@
-//! Short-lived tokens/tickets for WebSockets (console, serial, stats, live).
+//! Short-lived tokens/tickets for WebSockets (console, serial, stats, live,
+//! container shell).
 //!
 //! The browser cannot set headers on a WebSocket, so a POST mints a random
 //! ticket that the `ws://…?ticket=` upgrade consumes. Expired entries are
@@ -110,12 +111,15 @@ pub static CONSOLE: LazyLock<TicketMap<ConsoleTarget>> = LazyLock::new(|| Ticket
 pub static STATS: LazyLock<TicketMap<VmTicket>> = LazyLock::new(|| TicketMap::new(10_000));
 pub static SERIAL: LazyLock<TicketMap<VmTicket>> = LazyLock::new(|| TicketMap::new(10_000));
 pub static LIVE: LazyLock<TicketMap<LiveTicket>> = LazyLock::new(|| TicketMap::new(10_000));
+/// Container shell (`/ws/ct-shell`): `name` = Incus instance name.
+pub static SHELL: LazyLock<TicketMap<VmTicket>> = LazyLock::new(|| TicketMap::new(10_000));
 
 pub fn purge_all() {
     CONSOLE.purge();
     STATS.purge();
     SERIAL.purge();
     LIVE.purge();
+    SHELL.purge();
 }
 
 #[cfg(test)]
