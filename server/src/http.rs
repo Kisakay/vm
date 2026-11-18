@@ -339,15 +339,23 @@ async fn handle_api_inner(r: Req) -> Result<Response, ApiError> {
             return Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=3600")], bytes).into_response());
         }
 
-    if !auth::is_authorized(&r.headers, &r.ip) {
+    // Personal access token (`kvm_pat_…`, see pat.rs): owner's current
+    // role, token scopes ∩ role checked below against `scopes::ROUTES`.
+    let pat = match auth::bearer_of(&r.headers).filter(|b| crate::pat::is_pat(b)) {
+        Some(b) => Some(crate::pat::gate(&b, &r.ip)?),
+        None => None,
+    };
+    if pat.is_none() && !auth::is_authorized(&r.headers, &r.ip) {
         if auth::is_banned(&r.ip) {
             return Err(bad("too many attempts, try again later", 429));
         }
         return Err(bad("unauthorized", 401));
     }
     let bearer = auth::bearer_of(&r.headers);
-    let role = auth::role_of(bearer.as_deref()).ok_or_else(|| bad("unauthorized", 401))?;
-    let me = auth::session_of(bearer.as_deref());
+    let (role, me) = match &pat {
+        Some(t) => (t.role, Some(t.session(&r.ip))),
+        None => (auth::role_of(bearer.as_deref()).ok_or_else(|| bad("unauthorized", 401))?, auth::session_of(bearer.as_deref())),
+    };
     if let (Some(_), Some(b)) = (&me, bearer.as_deref()) {
         auth::touch_session(b);
     }
@@ -366,6 +374,9 @@ async fn handle_api_inner(r: Req) -> Result<Response, ApiError> {
             return Err(bad("invalid TOTP code", 401));
         }
     }
+    if let Some(t) = &pat {
+        crate::pat::check_scope(t, r.method.as_str(), &p, &r.ip)?;
+    }
     let node = hv::hv_from_param(r.q("hv"), &p).ok_or_else(|| bad("unknown hypervisor", 400))?;
     let t = hv::audit_prefix(&node);
     let ctx = Ctx { req: r, role, me, bearer, is_user_session, hv: node, t };
@@ -374,6 +385,9 @@ async fn handle_api_inner(r: Req) -> Result<Response, ApiError> {
 }
 
 async fn dispatch_routes(c: &Ctx) -> Handled {
+    if let Some(r) = routes::tokens::handle(c).await? {
+        return Ok(Some(r));
+    }
     if let Some(r) = routes::hypervisors::handle(c).await? {
         return Ok(Some(r));
     }

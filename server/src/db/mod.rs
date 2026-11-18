@@ -9,6 +9,7 @@
 //! Differences with the TS are all bug fixes.
 #![allow(dead_code)]
 
+mod api_tokens;
 mod hypervisors;
 mod sessions;
 mod ssh_keys;
@@ -20,6 +21,7 @@ mod vms;
 mod tests;
 
 // Public API for the route modules (unused until they are ported).
+pub use api_tokens::ApiTokenRow;
 #[allow(unused_imports)]
 pub use hypervisors::{HypervisorPatch, HypervisorRow};
 #[allow(unused_imports)]
@@ -200,7 +202,7 @@ impl Db {
     /// transactional): either everything is applied or nothing.
     fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         let tx = conn.transaction()?;
-        for ddl in SCHEMA {
+        for ddl in SCHEMA.iter().chain(api_tokens::SCHEMA) {
             tx.execute_batch(ddl)?;
         }
         for (table, col, ddl) in COLUMN_MIGRATIONS {

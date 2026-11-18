@@ -208,6 +208,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         }
         let raw = d.create_token(&u.id, "reset", cfg().reset_ttl_ms)?;
         let n = auth::revoke_user_sessions(&u.id, None);
+        crate::pat::revoke_all(d, &u.id);
         tokio::spawn(crate::mailer::send_reset(u.email.clone(), raw.clone()));
         c.audit("user-reset-admin", &u.email, &format!("link sent, {n} session(s) revoked"));
         return done(&json!({ "ok": true, "inviteUrl": invite_url(&raw) }));
@@ -283,6 +284,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         d.set_user_active(&u.id, false)?;
         d.delete_user_tokens(&u.id)?;
         auth::revoke_user_sessions(&u.id, None);
+        crate::pat::revoke_all(d, &u.id);
         c.audit("user-disable", &u.email, "account disabled + sessions revoked");
         return done(&json!({ "ok": true }));
     }

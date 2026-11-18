@@ -22,10 +22,12 @@ mod metrics;
 mod onboarding;
 mod openapi;
 mod parse;
+mod pat;
 mod pty;
 mod probe;
 mod routes;
 mod scheduler;
+mod scopes;
 mod smtp;
 mod ssh_serial;
 mod storage;
@@ -185,6 +187,7 @@ async fn serve() {
             auth::purge_fails();
             if let Some(d) = db::udb() {
                 let _ = d.purge_tokens(tickets::now_ms());
+                let _ = d.purge_api_tokens(tickets::now_ms());
             }
         }
     });

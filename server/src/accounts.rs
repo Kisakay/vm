@@ -209,6 +209,7 @@ async fn set_password(d: &Db, r: &Req, b: &serde_json::Value) -> Handled {
     // a reset must kick out whoever held a session (stolen token, shared
     // computer…). The TS kept every existing session alive.
     let n = auth::revoke_user_sessions(&u.id, None);
+    crate::pat::revoke_all(d, &u.id);
     let kind = if c.kind.is_empty() { peek.kind.clone() } else { c.kind.clone() };
     let what = if kind == "invite" { "initial password set" } else { "password reset" };
     audit_req(r, "user-password", &u.email, &format!("{what}{}", if n > 0 { format!(", {n} session(s) revoked") } else { String::new() }));

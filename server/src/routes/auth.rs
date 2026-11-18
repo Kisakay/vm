@@ -59,6 +59,10 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
             // Fresh email (an admin may have changed it since login).
             out["email"] = json!(u.email);
         }
+        // Personal access token: its effective scopes.
+        if let Some(tok) = d.and_then(|d| crate::pat::verify_info(c.bearer.as_deref(), c.role, d)) {
+            out["token"] = tok;
+        }
         return done(&out);
     }
 
