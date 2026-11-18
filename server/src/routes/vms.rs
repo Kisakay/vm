@@ -4,7 +4,7 @@ use crate::audit::notify;
 use crate::cloud::{CloudCreateOpts, build_and_upload_seed, check_cloud, hash_password};
 use crate::config::{ACTIONS, CONSOLE_TOKEN_TTL_MS, cfg, valid_name};
 use crate::ctx::{Ctx, jbool, jnum, jstr, pct_decode};
-use crate::db::{NewPendingVm, VmMetaPatch, udb, vm_disp, vm_id_of};
+use crate::db::{NewPendingVm, ReinstallNet, SavedNic, SavedPublicIp, VmMetaPatch, udb, vm_disp, vm_id_of};
 use crate::error::{ApiError, Handled, bad, done, json};
 use crate::exec::{effective_uri, remote_host, remote_writable_iso_dir, run, s, ssh_run, virsh};
 use crate::parse::{
@@ -17,7 +17,7 @@ use crate::storage::{self, BUSY_MSG};
 use crate::tickets::{self, ConsoleTarget, LiveTicket, VmTicket, now_ms};
 use crate::types::{Hv, Role};
 use crate::vms::{
-    InstallSpec, Media, apply_owner, check_cpu, check_iso_path, check_meta, check_owner, check_pool_name, check_quota, create_pending_vm, define_xml,
+    InstallSpec, Media, apply_owner, check_cpu, default_net_arg, check_iso_path, check_meta, check_owner, check_pool_name, check_quota, create_pending_vm, define_xml,
     ensure_no_vnc_passwd, jstr_or, parse_disk_to_g, parse_dominfo, parse_mem_to_mib, send_pending_mail, size_bytes, uuid_v4, virt_install_args,
     vms_payload,
 };
@@ -49,7 +49,7 @@ pub async fn handle(c: &Ctx) -> Handled {
         if b.get("pending") == Some(&Value::Bool(true)) {
             return Ok(Some(create_pending_vm(c, &b).await?));
         }
-        return Ok(Some(create_vm(c, &b, None).await?));
+        return Ok(Some(json(&create_vm(c, &b, None, None).await?)));
     }
 
     if p == "/api/vms/pending" && m == Method::GET {
@@ -86,7 +86,9 @@ pub async fn handle(c: &Ctx) -> Handled {
 /// Creation body (direct creation + pending finalization). `pending` = the
 /// reservation being finalized (it does not block its own name); user
 /// sessions finalizing a reservation may only pick an ISO of the library.
-async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response, ApiError> {
+/// `saved` = the NICs a reinstall kept (taken from the pending row, never
+/// from the body): they replace the single NIC on `default`/`network`.
+async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[SavedNic]>) -> Result<Value, ApiError> {
     let method = match b.get("method") {
         None | Some(Value::Null) => "iso".to_string(),
         Some(Value::String(s)) if s == "iso" || s == "cloud" => s.clone(),
@@ -107,6 +109,14 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
     let disk = parse_disk_to_g(&jstr_or(b, "diskSize", "40G")).map_err(|e| bad(e, 400))?;
     let vcpus = check_cpu(b)?;
     let network = check_network(c, b).await?;
+    let nets: Vec<String> = match saved {
+        Some(nics) => nics.iter().map(crate::pubip::saved_nic_arg).collect(),
+        None => vec![default_net_arg(&network)],
+    };
+    let net_tag = match saved {
+        Some(nics) => format!("kept[{}]", nics.iter().map(|n| format!("{}:{}", n.source, n.mac)).collect::<Vec<_>>().join(" ")),
+        None => network.clone(),
+    };
     let db = udb();
     if let Some(d) = db {
         if d.resolve_vm_id(&display)?.is_some() {
@@ -208,7 +218,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
             disk: format!("vol={pool}/{vol}"),
             media: if is_cloud { Media::CloudSeed(seed.clone()) } else { Media::Cdrom(iso.clone()) },
             vnc_listen: cfg().vnc_listen.clone(),
-            network: network.clone(),
+            nets: nets.clone(),
         };
         let inst = run(&virt_install_args(&spec)).await;
         if !inst.ok() {
@@ -221,7 +231,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         }
         let rh = remote_host(hv).unwrap_or_default();
         let cloud_tag = img.map(|i| format!(" cloud:{}", i.id)).unwrap_or_default();
-        c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} pool={pool} net={network} @{rh}{cloud_tag}"));
+        c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} pool={pool} net={net_tag} @{rh}{cloud_tag}"));
         notify("vm.created", json!({ "hv": hv.name, "vm": display, "cpu": vcpus, "memory": mem, "disk": disk }));
         if let Some(d) = db {
             let _ = d.set_vm_pool(&vm_id, &pool);
@@ -229,14 +239,14 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         }
         apply_owner(&vm_id, &own, "created", Some(&c.ip));
         let label = img.map(|i| format!(" cloud {} (seed kept)", i.label)).unwrap_or_default();
-        return Ok(json(&json!({
+        return Ok(json!({
             "ok": true,
             "id": vm_id,
             "method": method,
             "message": format!("VM '{display}' created on {rh} ({vcpus} CPU, {mem} MiB, {disk} pool {pool}{}{label})", if rp.auto { " auto" } else { "" }),
             "pool": pool,
             "poolAuto": rp.auto,
-        })));
+        }));
     }
 
     // Local daemon.
@@ -285,7 +295,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         disk: format!("path={disk_path},format=qcow2"),
         media: if is_cloud { Media::CloudSeed(seed.clone()) } else { Media::Cdrom(iso.clone()) },
         vnc_listen: cfg().vnc_listen.clone(),
-        network: network.clone(),
+        nets,
     };
     let inst = run(&virt_install_args(&spec)).await;
     if !inst.ok() {
@@ -297,19 +307,19 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         return Err(bad(if inst.err.is_empty() { format!("virt-install: exit {}", inst.code) } else { inst.err }, 500));
     }
     let cloud_tag = cloud.as_ref().map(|co| format!(" cloud:{}", co.distro)).unwrap_or_default();
-    c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} net={network} local{cloud_tag}"));
+    c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} net={net_tag} local{cloud_tag}"));
     notify("vm.created", json!({ "hv": hv.name, "vm": display, "cpu": vcpus, "memory": mem, "disk": disk }));
     apply_owner(&vm_id, &own, "created", Some(&c.ip));
     if let Some(d) = db {
         let _ = d.set_vm_meta(&vm_id, &VmMetaPatch { pool: Some(pool.clone()), description: Some(description), expires_at: Some(expires_at) });
     }
     let label = img.map(|i| format!(" cloud {} (seed kept)", i.label)).unwrap_or_default();
-    Ok(json(&json!({
+    Ok(json!({
         "ok": true,
         "id": vm_id,
         "method": method,
         "message": format!("VM '{display}' created ({vcpus} CPU, {mem} MiB, {disk}){label}"),
-    })))
+    }))
 }
 
 /// Optional `network` of the creation body (admin): an existing libvirt
@@ -392,23 +402,159 @@ async fn pending_routes(c: &Ctx, tail: &str) -> Result<Response, ApiError> {
         if let Some(e) = &pd.expires_at {
             b2["expiresAt"] = e.clone().into();
         }
+        // Only these keys come from the body: the hardware, the owner and
+        // the network (saved NICs of a reinstall) come from the stored row.
         for k in ["method", "iso", "cloud"] {
             if let Some(v) = b.get(k) {
                 b2[k] = v.clone();
             }
         }
-        let resp = create_vm(c, &b2, Some(&pid)).await?;
+        // A public IP waits for this VM: hold the public-IP lock from the
+        // check to the rebind (no release / assign in between).
+        let _pg = match &pd.reinstall_net {
+            Some(rn) if rn.public_ip.is_some() => Some(crate::pubip::op_lock().await),
+            _ => None,
+        };
+        let plan = match &pd.reinstall_net {
+            Some(rn) => Some(reinstall_plan(c, d, rn).await?),
+            None => None,
+        };
+        let mut v = create_vm(c, &b2, Some(&pid), plan.as_ref().map(|p| p.nics.as_slice())).await?;
         let _ = d.delete_pending(&pid);
-        c.audit("pending", &format!("{}{}", c.t, pd.display), "setup done");
+        let mut note = String::from("setup done");
+        if let (Some(rn), Some(p)) = (&pd.reinstall_net, plan) {
+            let new_id = v["id"].as_str().unwrap_or_default().to_string();
+            let mut warnings = p.warnings;
+            if let Some(addr) = &p.rebind {
+                match d.rebind_public_ip(addr, &rn.prev_vm, &new_id) {
+                    Ok(true) => {
+                        v["publicIp"] = json!(addr);
+                        note.push_str(&format!(", public IP {addr} kept"));
+                    }
+                    Ok(false) => warnings.push(format!("public IP {addr} was no longer assigned to this VM: assign it again")),
+                    Err(e) => warnings.push(format!("public IP {addr}: {e}")),
+                }
+            }
+            warnings.extend(crate::pubip::pin_nic_filters(&c.hv, &new_id, &p.nics).await);
+            note.push_str(&format!(", NICs kept ({})", p.nics.iter().map(|n| format!("{} {}", n.source, n.mac)).collect::<Vec<_>>().join(", ")));
+            if !warnings.is_empty() {
+                note.push_str(&format!(" - {}", warnings.join("; ")));
+            }
+            v["warnings"] = json!(warnings);
+        }
+        c.audit("pending", &format!("{}{}", c.t, pd.display), &note);
         notify("vm.pending-done", json!({ "hv": c.hv.name, "vm": pd.display }));
-        return Ok(resp);
+        return Ok(json(&v));
     }
     if rest.is_empty() && c.method == Method::DELETE {
+        if SETUP_INFLIGHT.lock().unwrap_or_else(|e| e.into_inner()).contains(&pid) {
+            return Err(bad("setup in progress", 409));
+        }
+        // A cancelled reinstall: the old VM is gone for good, its public IP
+        // is released like on a delete (edge first).
+        let warnings = crate::routes::pubip::on_pending_dropped(&pd).await;
         d.delete_pending(&pid)?;
-        c.audit("pending", &format!("{}{}", c.t, pd.display), "reservation cancelled");
-        return Ok(json(&json!({ "ok": true })));
+        let note = if warnings.is_empty() { "reservation cancelled".to_string() } else { format!("reservation cancelled - {}", warnings.join("; ")) };
+        c.audit("pending", &format!("{}{}", c.t, pd.display), &note);
+        return Ok(json(&json!({ "ok": true, "warnings": warnings })));
     }
     Err(bad("unknown route", 404))
+}
+
+/// How a reinstall reservation recreates the networking.
+struct ReinstallPlan {
+    nics: Vec<SavedNic>,
+    /// Public IP still bound to the old domain: rebind it to the new one.
+    rebind: Option<String>,
+    warnings: Vec<String>,
+}
+
+/// Saved NICs of a reinstall, checked against the node the setup runs on.
+/// Never falls back to `default`: a network that vanished, or a public IP
+/// bound to another node, refuses the setup (the reservation is kept).
+async fn reinstall_plan(c: &Ctx, d: &crate::db::Db, rn: &ReinstallNet) -> Result<ReinstallPlan, ApiError> {
+    if rn.prev_vm.is_empty() {
+        return Err(bad("the network data of this reinstall is unreadable: cancel it and recreate the VM", 409));
+    }
+    let mut plan = ReinstallPlan { nics: rn.nics.clone(), rebind: None, warnings: Vec::new() };
+    if let Some(p) = &rn.public_ip {
+        match d.get_public_ip(&p.address)? {
+            Some(ip) if ip.vm.as_deref() == Some(rn.prev_vm.as_str()) => {
+                if let Some(h) = ip.hv.as_deref().filter(|h| *h != c.hv.name) {
+                    return Err(bad(format!("public IP {} of this VM is served on node {h}: finish the setup on that node", p.address), 409));
+                }
+                if ip.mac.as_deref() != Some(p.mac.as_str()) {
+                    return Err(bad(format!("public IP {} no longer matches the saved NIC {}: cancel the reinstall", p.address, p.mac), 409));
+                }
+                plan.rebind = Some(p.address.clone());
+            }
+            _ => {
+                plan.nics = crate::pubip::nics_after_release(&rn.nics, p);
+                plan.warnings.push(format!("public IP {} was released meanwhile: the VM is recreated without it", p.address));
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    for n in &plan.nics {
+        crate::pubip::check_saved_nic(n).map_err(|e| bad(format!("saved NIC cannot be recreated: {e}"), 409))?;
+        if n.kind == "network" && seen.insert(n.source.clone()) && !virsh(&c.hv, &["net-info", &n.source]).await.ok() {
+            return Err(bad(
+                format!("network '{}' of the reinstalled VM no longer exists on node {}: recreate it, or cancel the reinstall (the VM is never moved to another network)", n.source, c.hv.name),
+                409,
+            ));
+        }
+    }
+    Ok(plan)
+}
+
+/// What a reinstall keeps of `name`'s networking (read BEFORE undefine).
+/// With a public IP everything must be recreatable identically, else the
+/// reinstall is refused (nothing destroyed). Without one, a VM whose NICs
+/// cannot all be recreated falls back to the historical single NIC on
+/// `default` (`None`).
+async fn reinstall_net_of(d: &crate::db::Db, hv: &Hv, name: &str) -> Result<Option<ReinstallNet>, ApiError> {
+    let ip = d.public_ip_of_vm(name)?;
+    let x = virsh(hv, &["dumpxml", name, "--inactive"]).await;
+    let nics = x.ok().then(|| crate::pubip::parse_dom_nics(&x.out));
+    let mut missing: Option<String> = None;
+    if let Some(n) = &nics {
+        let mut seen = HashSet::new();
+        for nic in n.iter().filter(|n| n.kind == "network") {
+            if seen.insert(nic.source.clone()) && crate::pubip::valid_net_name(&nic.source) && !virsh(hv, &["net-info", &nic.source]).await.ok() {
+                missing = Some(nic.source.clone());
+                break;
+            }
+        }
+    }
+    let Some(ip) = ip else {
+        return Ok(match nics {
+            Some(n) if missing.is_none() && n.iter().all(|x| crate::pubip::check_saved_nic(x).is_ok()) => Some(ReinstallNet { prev_vm: name.to_string(), nics: n, public_ip: None }),
+            _ => None,
+        });
+    };
+    let refuse = |why: String| bad(format!("reinstall refused: the VM has the public IP {} and {why} - nothing was changed (release the public IP first)", ip.address), 409);
+    let Some(nics) = nics else {
+        return Err(refuse(format!("its definition cannot be read ({})", if x.err.is_empty() { "dumpxml failed" } else { x.err.trim() })));
+    };
+    for n in &nics {
+        crate::pubip::check_saved_nic(n).map_err(|e| refuse(format!("a NIC cannot be recreated identically: {e}")))?;
+    }
+    if let Some(net) = missing {
+        return Err(refuse(format!("its network '{net}' is missing on node {}", hv.name)));
+    }
+    let e = d.get_edge(&ip.edge_id)?.ok_or_else(|| refuse("the edge of this address is gone".into()))?;
+    if let Some(h) = ip.hv.as_deref().filter(|h| *h != hv.name) {
+        return Err(refuse(format!("the address is served on node {h}")));
+    }
+    let mac = ip.mac.clone().unwrap_or_default();
+    if !nics.iter().any(|n| n.kind == "network" && n.source == e.network && n.mac == mac) {
+        return Err(refuse(format!("its NIC {mac} on {} is missing", e.network)));
+    }
+    Ok(Some(ReinstallNet {
+        prev_vm: name.to_string(),
+        nics,
+        public_ip: Some(SavedPublicIp { address: ip.address.clone(), mac, nic_added: ip.nic_added != 0, dedicated: ip.dedicated != 0 }),
+    }))
 }
 
 // ---------------------------------------------------------------- define
@@ -924,6 +1070,9 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
     if d.get_pending_by_display(dname)?.is_some() {
         return Err(bad(format!("name '{dname}' already reserved (pending setup)"), 409));
     }
+    // Networks + MACs (and the public IP) survive the reinstall: read them
+    // before anything is destroyed (a public IP that cannot be kept refuses).
+    let net = reinstall_net_of(d, hv, name).await?;
     let seeds = seed_paths(hv, name).await;
     let _ = virsh(hv, &["destroy", name]).await;
     if hv.remote {
@@ -943,8 +1092,17 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
     let _ = d.unassign_vm(name);
     let _ = d.delete_vm_name(name);
     scheduler::remove_vm_schedules(&hv.name, name);
+    // From here the domain is gone: a public IP it kept must not stay bound
+    // to nothing if no reservation is made (released like on a delete).
+    let had_ip = net.as_ref().is_some_and(|n| n.public_ip.is_some());
+    let gone = |e: ApiError| async move {
+        if had_ip {
+            crate::routes::pubip::on_vm_deleted(name).await;
+        }
+        e
+    };
     if d.resolve_vm_id(dname)?.is_some() {
-        return Err(bad(format!("name '{dname}' already used"), 409));
+        return Err(gone(bad(format!("name '{dname}' already used"), 409)).await);
     }
     let pid = uuid_v4();
     let pool = primary.pool.clone().unwrap_or_else(|| meta.pool.clone());
@@ -959,9 +1117,10 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
         disk,
         pool,
         quota: Some(quota),
+        reinstall_net: net.clone(),
     };
     if d.create_pending(&row).is_err() {
-        return Err(bad(format!("name '{dname}' already reserved (pending setup)"), 409));
+        return Err(gone(bad(format!("name '{dname}' already reserved (pending setup)"), 409)).await);
     }
     let specs = format!("{vcpus}c/{mem}M/{disk}G");
     let t = format!("{}{dname}", c.t);
@@ -969,12 +1128,21 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
         && let Err(e) = send_pending_mail(&u.email, dname, &specs, &pid).await {
             c.audit("reinstall", &t, &format!("setup mail failed: {e}"));
         }
-    c.audit("reinstall", &t, &format!("destroyed, pending setup reserved ({specs})"));
+    let kept = match &net {
+        Some(n) => format!(
+            ", NICs kept: {}{}",
+            if n.nics.is_empty() { "none".to_string() } else { n.nics.iter().map(|x| format!("{} {}", x.source, x.mac)).collect::<Vec<_>>().join(", ") },
+            n.public_ip.as_ref().map(|p| format!(", public IP {} kept", p.address)).unwrap_or_default()
+        ),
+        None => ", NIC on default".to_string(),
+    };
+    c.audit("reinstall", &t, &format!("destroyed, pending setup reserved ({specs}{kept})"));
     notify("vm.reinstall", json!({ "hv": hv.name, "vm": dname, "pending": pid }));
     Ok(json(&json!({
         "ok": true,
         "pending": pid,
         "setupUrl": format!("{}/#/setup/{pid}", cfg().app_url),
+        "publicIp": net.as_ref().and_then(|n| n.public_ip.as_ref()).map(|p| p.address.clone()),
         "message": format!("VM '{dname}' destroyed - reinstall pending, configure the software"),
     })))
 }

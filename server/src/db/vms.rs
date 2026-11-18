@@ -57,6 +57,10 @@ pub struct PendingVm {
     pub pool: String,
     pub quota: Option<i64>,
     pub created_at: i64,
+    /// Network attachments to restore (reservations made by a reinstall).
+    /// Never sent to clients: `None` = legacy behaviour (NIC on `default`).
+    #[serde(skip)]
+    pub reinstall_net: Option<ReinstallNet>,
 }
 
 /// Input of [`Db::create_pending`] (`Omit<PendingVm, "createdAt">`).
@@ -73,6 +77,43 @@ pub struct NewPendingVm {
     pub disk: i64,
     pub pool: String,
     pub quota: Option<i64>,
+    pub reinstall_net: Option<ReinstallNet>,
+}
+
+/// One NIC of a reinstalled VM, as read from its domain XML before undefine.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedNic {
+    /// `network` or `bridge`.
+    pub kind: String,
+    /// libvirt network name, or host bridge name.
+    pub source: String,
+    pub mac: String,
+    pub model: Option<String>,
+    /// nwfilter name (`clean-traffic`), and its `IP` parameter.
+    pub filter: Option<String>,
+    pub filter_ip: Option<String>,
+}
+
+/// The public IP a reinstalled VM held (the row keeps pointing at `prev_vm`
+/// until the setup is finished, then it is rebound to the new domain).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPublicIp {
+    pub address: String,
+    pub mac: String,
+    pub nic_added: bool,
+    pub dedicated: bool,
+}
+
+/// What a reinstall keeps of the old domain's networking (`vm_pending.reinstall_net`, JSON).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReinstallNet {
+    /// libvirt name (uuid) of the destroyed domain.
+    pub prev_vm: String,
+    pub nics: Vec<SavedNic>,
+    pub public_ip: Option<SavedPublicIp>,
 }
 
 fn non_empty_or(s: Option<String>, dflt: &str) -> String {
@@ -100,11 +141,16 @@ impl PendingVm {
             pool: non_empty_or(r.get("pool")?, "default"),
             quota: r.get("quota")?,
             created_at: r.get("created_at")?,
+            // Unreadable JSON (hand-edited row) = refuse later rather than
+            // silently recreating on `default`: kept as an empty marker.
+            reinstall_net: r
+                .get::<_, Option<String>>("reinstall_net")?
+                .map(|j| serde_json::from_str(&j).unwrap_or(ReinstallNet { prev_vm: String::new(), nics: Vec::new(), public_ip: None })),
         })
     }
 }
 
-const PENDING_COLS: &str = "id, display, description, expires_at, owner, cpu, mem, disk, pool, quota, created_at";
+const PENDING_COLS: &str = "id, display, description, expires_at, owner, cpu, mem, disk, pool, quota, created_at, reinstall_net";
 
 fn read_meta(c: &Connection, vm: &str) -> rusqlite::Result<VmMeta> {
     Ok(c.query_row(
@@ -259,6 +305,11 @@ impl Db {
             pool: p.pool.clone(),
             quota: p.quota,
             created_at: now_ms(),
+            reinstall_net: p.reinstall_net.clone(),
+        };
+        let net_json = match &row.reinstall_net {
+            Some(n) => Some(serde_json::to_string(n).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?),
+            None => None,
         };
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
@@ -271,10 +322,10 @@ impl Db {
             return Err(unique_violation("vm_pending.display: name already used by a VM"));
         }
         tx.execute(
-            "INSERT INTO vm_pending(id, display, description, expires_at, owner, cpu, mem, disk, pool, quota, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO vm_pending(id, display, description, expires_at, owner, cpu, mem, disk, pool, quota, created_at, reinstall_net) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             params![
                 row.id, row.display, row.description, row.expires_at, row.owner, row.cpu, row.mem,
-                row.disk, row.pool, row.quota, row.created_at
+                row.disk, row.pool, row.quota, row.created_at, net_json
             ],
         )?;
         tx.commit()?;

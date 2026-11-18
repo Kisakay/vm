@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Fake virsh of the public IP e2e (local node): domains in $FAKE_STATE/doms,
 # network cards in $FAKE_STATE/ifaces/<dom> ("type source mac"), reservations
-# DHCP of the pub-m network in $FAKE_STATE/nethosts ("mac ip"). Every call is
-# logged in $FAKE_STATE/calls.log.
+# DHCP of the pub-m network in $FAKE_STATE/nethosts ("mac ip"), disk of a
+# domain in $FAKE_STATE/disks/<dom> (path). $FAKE_STATE/net-gone-<net> makes
+# disappear a network. Every call is logged in $FAKE_STATE/calls.log.
 ST="${FAKE_STATE:?FAKE_STATE}"
-mkdir -p "$ST/doms" "$ST/ifaces" "$ST/running"
+mkdir -p "$ST/doms" "$ST/ifaces" "$ST/running" "$ST/disks"
 touch "$ST/nethosts"
 args=()
 skip=0
@@ -26,8 +27,18 @@ case "$1" in
   domstate)
     dom_or_die "$2"
     if [ -f "$ST/running/$2" ]; then echo running; else echo "shut off"; fi ;;
-  domblklist) dom_or_die "$2"; printf ' Type   Device   Target   Source\n----\n' ;;
-  dumpxml) dom_or_die "$2"; echo "<domain type='kvm'><name>$2</name></domain>" ;;
+  domblklist)
+    dom_or_die "$2"; printf ' Type   Device   Target   Source\n----\n'
+    [ -f "$ST/disks/$2" ] && echo " file   disk     vda      $(cat "$ST/disks/$2")"
+    exit 0 ;;
+  dumpxml)
+    # Cards: full XML attached/updated (nic-<dom>-<mac>.xml), otherwise generic.
+    dom_or_die "$2"; echo "<domain type='kvm'><name>$2</name><devices>"
+    [ -f "$ST/ifaces/$2" ] && while read -r t s m; do
+      if [ -f "$ST/nic-$2-$m.xml" ]; then cat "$ST/nic-$2-$m.xml"; echo
+      else echo "<interface type='$t'><mac address='$m'/><source $t='$s'/><model type='virtio'/></interface>"; fi
+    done < "$ST/ifaces/$2"
+    echo "</devices></domain>" ;;
   domiflist)
     dom_or_die "$2"
     echo " Interface   Type      Source    Model    MAC"
@@ -35,6 +46,7 @@ case "$1" in
     [ -f "$ST/ifaces/$2" ] && while read -r t s m; do echo " -           $t   $s   virtio   $m"; done < "$ST/ifaces/$2"
     exit 0 ;;
   net-info)
+    [ -f "$ST/net-gone-$2" ] && { echo "error: network '$2' not found" >&2; exit 1; }
     [ "$2" = "pub-m" ] || [ "$2" = "pub-b" ] || [ "$2" = "default" ] || { echo "error: network '$2' not found" >&2; exit 1; }
     echo "Name:           $2"; echo "Active:         yes"; echo "Bridge:         virbr-x" ;;
   net-dumpxml)
@@ -60,7 +72,14 @@ case "$1" in
     dom_or_die "$2"
     cp "$3" "$ST/nic-$2.xml"
     mac=$(sed -n "s/.*mac address='\([^']*\)'.*/\1/p" "$3"); net=$(sed -n "s/.*source network='\([^']*\)'.*/\1/p" "$3")
+    cp "$3" "$ST/nic-$2-$mac.xml"
     echo "network $net $mac" >> "$ST/ifaces/$2" ;;
+  update-device)
+    # update-device DOM FILE --config [--live]: the card (same MAC) must exist.
+    dom_or_die "$2"
+    mac=$(sed -n "s/.*mac address='\([^']*\)'.*/\1/p" "$3")
+    grep -q " $mac\$" "$ST/ifaces/$2" || { echo "error: no interface with MAC $mac" >&2; exit 1; }
+    cp "$3" "$ST/nic-$2-$mac.xml" ;;
   attach-interface)
     # attach-interface DOM network NET --model virtio --config [--live]
     dom_or_die "$2"
@@ -74,7 +93,7 @@ case "$1" in
   vol-delete) echo "error: no storage vol" >&2; exit 1 ;;
   undefine)
     n=""; for a in "${@:2}"; do [[ "$a" == -* ]] && continue; n="$a"; break; done
-    rm -f "$ST/doms/$n" "$ST/ifaces/$n" ;;
+    rm -f "$ST/doms/$n" "$ST/ifaces/$n" "$ST/disks/$n" "$ST/nic-$n"*.xml ;;
   pool-list) printf ' Name   State   Autostart\n----\n default   active   yes\n' ;;
   net-list) printf ' Name      State    Autostart   Persistent\n----------------------------------------------\n default   active   yes         yes\n pub-m     active   yes         yes\n pub-b     active   yes         yes\n' ;;
   domstats|dommemstat|pool-info|domifaddr) exit 0 ;;

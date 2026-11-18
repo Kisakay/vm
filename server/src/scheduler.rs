@@ -265,8 +265,9 @@ async fn expiry_pass() {
         if !is_expired(pd.expires_at.as_deref(), &today) || !first(format!("exp-pending/{}/{today}", pd.id)) {
             continue;
         }
+        let w = crate::routes::pubip::on_pending_dropped(&pd).await;
         let _ = d.delete_pending(&pd.id);
-        audit("expiry", &pd.display, "pending cancelled (expired)", None);
+        audit("expiry", &pd.display, &format!("pending cancelled (expired){}", if w.is_empty() { String::new() } else { format!(" - {}", w.join("; ")) }), None);
         notify("vm.expired", serde_json::json!({ "vm": pd.display, "pending": true }));
     }
     for m in d.list_vm_meta().unwrap_or_default() {

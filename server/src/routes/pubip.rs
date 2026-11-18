@@ -5,7 +5,7 @@
 //! assignment is executed against that node.
 
 use crate::ctx::{Ctx, jbool, jstr, seg};
-use crate::db::{Db, EdgeDef, EdgeRow, PublicIpRow, is_unique_violation, udb, vm_disp, vm_id_of};
+use crate::db::{Db, EdgeDef, EdgeRow, PendingVm, PublicIpRow, is_unique_violation, udb, vm_disp, vm_id_of};
 use crate::error::{ApiError, Handled, bad, done};
 use crate::exec::{run, s, ssh_dir};
 use crate::hv_mgmt::is_safe_host;
@@ -51,6 +51,13 @@ fn edge_json(d: &Db, e: &EdgeRow) -> Value {
 pub fn ip_json(d: &Db, ip: &PublicIpRow) -> Value {
     let mut v = serde_json::to_value(ip).unwrap_or(Value::Null);
     v["vmName"] = json!(ip.vm.as_deref().map(vm_disp));
+    // Kept for a VM being reinstalled (its domain is gone until the setup).
+    if let Some(vm) = ip.vm.as_deref()
+        && let Some(p) = d.list_pending().unwrap_or_default().into_iter().find(|p| p.reinstall_net.as_ref().is_some_and(|r| r.prev_vm == vm))
+    {
+        v["vmName"] = json!(p.display);
+        v["reinstallPending"] = json!(p.id);
+    }
     v["edgeName"] = json!(d.get_edge(&ip.edge_id).ok().flatten().map(|e| e.name));
     v
 }
@@ -403,6 +410,16 @@ pub async fn vm_route(c: &Ctx, vm: &str) -> Handled {
             release_and_report(c, d, &e, &ip, matches!(c.q("force"), Some("1" | "true"))).await
         }
         _ => Err(bad("not found", 404)),
+    }
+}
+
+/// A reservation is dropped without being set up (cancelled, expired): a
+/// reinstall's old domain is gone for good, so the public IP it kept is
+/// released like on a delete (edge first). Other reservations: nothing.
+pub async fn on_pending_dropped(pd: &PendingVm) -> Vec<String> {
+    match &pd.reinstall_net {
+        Some(rn) if rn.public_ip.is_some() && !rn.prev_vm.is_empty() => on_vm_deleted(&rn.prev_vm).await,
+        _ => vec![],
     }
 }
 

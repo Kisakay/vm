@@ -21,9 +21,21 @@ Internet ◀── edge VPS ◀─SNAT I→P─── wg tunnel ◀── tunnel
 3. Optionally, **public IP only** (dedicated): the VM's NICs on `default` are detached, so it can only go out through its public address. Release re-attaches one.
 4. Edge: KisaVM sends the edge's complete desired state (`{subnet, interfaces, [{public, internal}…]}`) to `sudo -n /usr/local/sbin/kisavm-edge apply`. The helper validates it again and loads its own nftables table atomically.
 
-Release does the reverse, **edge first** (the mapping disappears before the internal address can be reused). If the edge cannot be reached, nothing changes and the panel offers a forced release (node cleaned up, the edge keeps forwarding until its next successful **Sync**). Deleting a VM releases its address; migrating a VM that has one is refused.
+Release does the reverse, **edge first** (the mapping disappears before the internal address can be reused). If the edge cannot be reached, nothing changes and the panel offers a forced release (node cleaned up, the edge keeps forwarding until its next successful **Sync**). Deleting a VM releases its address; reinstalling it keeps the address ([below](#reinstalling-a-vm-that-has-a-public-ip)); migrating a VM that has one is refused.
 
 One public IP per VM, one internal address per edge, one edge per node network. Every step is audited (`edge-*`, `pubip-*`).
+
+## Reinstalling a VM that has a public IP
+
+*Reinstall* destroys the domain and its disk and leaves a pending setup for the owner. The networking is **kept**, so the address keeps working without any change on the node or the edge:
+
+1. Before anything is destroyed, KisaVM reads the domain definition (`virsh dumpxml --inactive`) and stores every NIC on the pending reservation: type (`network`/`bridge`), network or bridge, **MAC**, model and nwfilter (with its `IP` parameter). The public IP row stays assigned (to the old domain), the DHCP reservation and the edge mapping are not touched.
+2. Finishing the setup (ISO or cloud image, by the owner or an admin) recreates the domain with exactly those NICs (`virt-install --network network=pub-m,mac=…,model=virtio,filterref=clean-traffic`, then `virsh update-device` pins the filter's `IP`), and rebinds the public IP to the new domain. The existing reservation therefore matches the same MAC again and the guest gets the same internal address. A **public IP only** VM stays without a NIC on `default`. The network can not be chosen in the setup: it comes from the reservation only.
+3. **Cancelling** the reservation (or its expiry) means the VM is gone for good: its public IP is released like on a delete, edge first.
+
+KisaVM never silently moves such a VM to `default`. The reinstall is refused (nothing destroyed) when the definition cannot be read, a NIC cannot be recreated identically (e.g. a `direct` interface), its network is missing on the node, the edge is gone or the address's NIC is not on the edge network - release the public IP first, or fix the VM. Finishing the setup is refused (the reservation stays) when one of the saved networks no longer exists on the node, or when it runs on another node than the address. If an admin released the address while the setup was pending, the VM is recreated as a release would have left it (without the edge NIC KisaVM added, with a NIC on `default` back for a public-IP-only VM).
+
+A reinstall of a VM without public IP keeps its NICs and MACs the same way when they can all be recreated; otherwise it falls back to the historical single NIC on `default`.
 
 ## One-time setup of a new edge
 

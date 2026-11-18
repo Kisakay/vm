@@ -21,6 +21,7 @@ fn pending(id: &str, display: &str, owner: &str) -> NewPendingVm {
         disk: 40,
         pool: "fast".into(),
         quota: Some(5),
+        reinstall_net: None,
     }
 }
 
@@ -576,6 +577,61 @@ fn pending_list_order_and_defaults() {
     assert_eq!(l[1].pool, "default");
     assert_eq!(l[1].quota, None);
     assert_eq!(l[1].expires_at, None);
+}
+
+#[test]
+fn pending_reinstall_net_round_trip_and_private() {
+    let db = mem();
+    // Legacy row (created any other way): no network data.
+    assert_eq!(db.create_pending(&pending("a", "vma", "u")).unwrap().reinstall_net, None);
+    assert_eq!(db.get_pending("a").unwrap().unwrap().reinstall_net, None);
+    let mut b = pending("b", "vmb", "u");
+    let net = ReinstallNet {
+        prev_vm: "0b9e-old".into(),
+        nics: vec![SavedNic {
+            kind: "network".into(),
+            source: "pub-m".into(),
+            mac: "52:54:00:aa:bb:cc".into(),
+            model: Some("virtio".into()),
+            filter: Some("clean-traffic".into()),
+            filter_ip: Some("10.99.1.3".into()),
+        }],
+        public_ip: Some(SavedPublicIp { address: "11.22.33.34".into(), mac: "52:54:00:aa:bb:cc".into(), nic_added: true, dedicated: true }),
+    };
+    b.reinstall_net = Some(net.clone());
+    db.create_pending(&b).unwrap();
+    let got = db.get_pending("b").unwrap().unwrap();
+    assert_eq!(got.reinstall_net.as_ref(), Some(&net));
+    assert_eq!(db.list_pending().unwrap().iter().filter(|p| p.reinstall_net.is_some()).count(), 1);
+    // Never sent to clients (users list their pendings).
+    let j = serde_json::to_value(&got).unwrap();
+    assert!(j.get("reinstallNet").is_none() && !j.to_string().contains("pub-m"));
+    // Unreadable JSON is kept as a marker (finishing refuses it), not dropped.
+    db.conn().execute("UPDATE vm_pending SET reinstall_net = '{nope' WHERE id = 'b'", []).unwrap();
+    let bad = db.get_pending("b").unwrap().unwrap().reinstall_net.unwrap();
+    assert!(bad.prev_vm.is_empty() && bad.nics.is_empty());
+}
+
+#[test]
+fn pending_column_added_to_1x_table() {
+    // A 1.x vm_pending (no reinstall_net) gains the column, rows intact.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p1x.db");
+    {
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE vm_pending(
+    id TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL, description TEXT NOT NULL DEFAULT '',
+    expires_at TEXT, owner TEXT NOT NULL, cpu INTEGER NOT NULL, mem INTEGER NOT NULL,
+    disk INTEGER NOT NULL, pool TEXT NOT NULL DEFAULT 'default', quota INTEGER, created_at INTEGER NOT NULL);
+             INSERT INTO vm_pending VALUES('p', 'old', '', NULL, 'u', 1, 512, 10, 'default', NULL, 7);",
+        )
+        .unwrap();
+    }
+    let db = Db::open(path.to_str().unwrap()).unwrap();
+    assert!(cols(&db, "vm_pending").iter().any(|c| c == "reinstall_net"));
+    let p = db.get_pending("p").unwrap().unwrap();
+    assert_eq!((p.display.as_str(), p.reinstall_net), ("old", None));
 }
 
 #[test]

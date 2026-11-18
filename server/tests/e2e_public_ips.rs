@@ -2,7 +2,9 @@
 //! assignment (DHCP reservation, network card, dedicated mode, state pushed to the
 //! relay and validated by the real helper) → unreachable relay (fail closed) →
 //! release → takeover of a VM already on the network (manual migration) →
-//! VM deletion. Fake binaries: `tests/fakebin-pubip`.
+//! VM deletion → reinstall (same networks + MAC, IP kept,
+//! setup finished by the owner) → cancelled reinstall (IP
+//! released). Fake binaries: `tests/fakebin-pubip`.
 
 mod common;
 use common::*;
@@ -33,10 +35,24 @@ async fn e2e_public_ips() {
     std::fs::write(st.join("running/legacy-vm"), "").unwrap();
     std::fs::write(st.join("ifaces/legacy-vm"), "network pub-m 52:54:00:00:00:02\n").unwrap();
     std::fs::write(st.join("nethosts"), "52:54:00:00:00:02 10.99.1.2\n").unwrap();
+    // re-vm: stopped VM with a disk, one card on default, owner owner@ex.com.
+    let img = dir.join("img");
+    std::fs::create_dir_all(&img).unwrap();
+    std::fs::create_dir_all(st.join("disks")).unwrap();
+    std::fs::write(img.join("re-vm.qcow2"), "").unwrap();
+    std::fs::write(st.join("doms/re-vm"), "").unwrap();
+    std::fs::write(st.join("ifaces/re-vm"), "network default 52:54:00:44:55:66\n").unwrap();
+    std::fs::write(st.join("disks/re-vm"), format!("{}\n", img.join("re-vm.qcow2").display())).unwrap();
+    let db = dir.join("users.db");
+    {
+        let seed = Seed::create(&db);
+        let owner = seed.user("owner@ex.com", PASSWORD);
+        seed.assign_vm("re-vm", &owner);
+    }
 
     let mut c = Checks::new();
     let key = "p".repeat(40);
-    let srv = Server::start(dir, ServerOpts::new(&key).fakebin("fakebin-pubip").env("FAKE_STATE", &st)).await;
+    let srv = Server::start(dir, ServerOpts::new(&key).fakebin("fakebin-pubip").users_db(&db).env("FAKE_STATE", &st).env("IMAGE_DIR", &img)).await;
 
     // 1. Relay: validation, then creation (key generated, node + network checked).
     let bad = srv.k("POST", "/api/edges", Some(json!({"name":"relay1","ssh":"kisavm@relay.test","node":"default","subnet":"10.99.1.0/24","network":"nope"}))).await;
@@ -156,7 +172,61 @@ async fn e2e_public_ips() {
     let r = srv.k("POST", "/api/vms", Some(json!({"name":"tenant","iso":"/var/lib/libvirt/isos/debian.iso","network":"nope"}))).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("network 'nope' not found"), "creation: unknown network → 400");
 
-    // 12. Cleanup: IP then relay.
+    // 12. Reinstall of a public-IP VM (dedicated mode): same networks, same MAC.
+    let r = srv.k("POST", "/api/vms/re-vm/public-ip", Some(json!({"address":"11.22.33.34","dedicated":true}))).await;
+    c.ok(r["ok"] == true && r["assignment"]["dedicated"] == true, format!("re-vm: IP assigned in dedicated mode {r}"));
+    let rmac = r["assignment"]["mac"].as_str().unwrap_or_default().to_string();
+    let rint = r["assignment"]["internal"].as_str().unwrap_or_default().to_string();
+    let host_line = format!("{rmac} {rint}");
+    let edge_before = state_json(&st)["mappings"].clone();
+    c.ok(edge_before == json!([{"public":"11.22.33.34","internal":rint}]), "re-vm: relay up to date");
+    // Relay network missing: refusal BEFORE any destruction.
+    std::fs::write(st.join("net-gone-pub-m"), "").unwrap();
+    let r = srv.k("POST", "/api/vms/re-vm/reinstall", None).await;
+    c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("nothing was changed"), format!("reinstall refused if the network is gone {r}"));
+    c.ok(st.join("doms/re-vm").exists(), "refusal: the VM is not destroyed");
+    std::fs::remove_file(st.join("net-gone-pub-m")).unwrap();
+    let r = srv.k("POST", "/api/vms/re-vm/reinstall", None).await;
+    c.ok(r["ok"] == true && r["publicIp"] == "11.22.33.34", format!("reinstall: setup pending, IP kept {r}"));
+    let pid = r["pending"].as_str().unwrap_or_default().to_string();
+    c.ok(!st.join("doms/re-vm").exists(), "old domain deleted");
+    c.ok(read(st.join("nethosts")).contains(&host_line), "DHCP reservation intact while pending");
+    c.ok(state_json(&st)["mappings"] == edge_before, "relay unchanged while pending");
+    let ips = srv.k("GET", "/api/public-ips", None).await;
+    let row = ips["publicIps"].as_array().and_then(|a| a.iter().find(|i| i["address"] == "11.22.33.34").cloned()).unwrap_or(Value::Null);
+    c.ok(row["vm"] == "re-vm" && row["vmName"] == "re-vm" && row["reinstallPending"] == pid.as_str(), format!("IP still assigned, reinstall flagged {row}"));
+    // The setup never falls back to default: network gone → refusal, pending kept.
+    let lg = srv.j("POST", "/api/auth/user-login", Some(json!({ "email": "owner@ex.com", "password": PASSWORD })), "").await;
+    let us = lg["session"].as_str().unwrap_or_default().to_string();
+    let pend = srv.j("GET", "/api/vms/pending", None, &us).await;
+    c.ok(pend["pending"].as_array().is_some_and(|a| a.len() == 1 && a[0].get("reinstallNet").is_none() && !a[0].to_string().contains("pub-m")), "owner: pending visible, networks not exposed");
+    std::fs::write(st.join("net-gone-pub-m"), "").unwrap();
+    let setup = format!("/api/vms/pending/{pid}/setup");
+    let body = json!({"method":"iso","iso":"/srv/isos/debian.iso","network":"default"});
+    let r = srv.j("POST", &setup, Some(body.clone()), &us).await;
+    c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("network 'pub-m'"), format!("setup refused if pub-m is gone {r}"));
+    std::fs::remove_file(st.join("net-gone-pub-m")).unwrap();
+    // Setup by the owner (body "network" ignored).
+    let r = srv.j("POST", &setup, Some(body), &us).await;
+    c.ok(r["ok"] == true && r["publicIp"] == "11.22.33.34", format!("setup done, IP kept {r}"));
+    let nid = r["id"].as_str().unwrap_or_default().to_string();
+    let args = read(st.join(format!("virt-install-{nid}.args")));
+    c.ok(args.contains(&format!("network=pub-m,mac={rmac},model=virtio,filterref=clean-traffic")) && !args.contains("network=default"), format!("virt-install: same network, same MAC, filter, no default {args}"));
+    c.ok(read(st.join(format!("ifaces/{nid}"))).trim() == format!("network pub-m {rmac}"), "new domain: only the pub-m card (dedicated mode preserved)");
+    c.ok(read(st.join(format!("nic-{nid}-{rmac}.xml"))).contains(&format!("<parameter name='IP' value='{rint}'/>")), "anti-spoofing: filter IP re-pinned (update-device)");
+    let v = srv.k("GET", &format!("/api/vms/{nid}/public-ip"), None).await;
+    c.ok(v["publicIp"]["address"] == "11.22.33.34" && v["publicIp"]["mac"] == rmac.as_str() && v["publicIp"]["internal"] == rint.as_str() && v["publicIp"]["dedicated"] == 1, format!("IP attached to the new domain {v}"));
+    c.ok(read(st.join("nethosts")).contains(&host_line) && state_json(&st)["mappings"] == edge_before, "DHCP reservation and relay unchanged");
+    // 13. Reinstall cancelled: the IP is released as for a deletion.
+    let r = srv.k("POST", &format!("/api/vms/{nid}/reinstall"), None).await;
+    c.ok(r["ok"] == true, format!("second reinstall {r}"));
+    let pid2 = r["pending"].as_str().unwrap_or_default().to_string();
+    let r = srv.j("DELETE", &format!("/api/vms/pending/{pid2}"), None, &us).await;
+    c.ok(r["ok"] == true && r["warnings"].as_array().is_some_and(|w| w.iter().any(|x| x.as_str().unwrap_or("").contains("11.22.33.34 released"))), format!("cancellation → IP released {r}"));
+    c.ok(state_json(&st)["mappings"] == json!([]), "relay emptied after cancellation");
+    c.ok(!read(st.join("nethosts")).contains(&host_line), "reservation removed after cancellation");
+
+    // 14. Cleanup: IP then relay.
     for a in ["11.22.33.34", "11.22.35.9"] {
         let r = srv.k("DELETE", &format!("/api/public-ips/{a}"), None).await;
         c.ok(r["ok"] == true, format!("IP {a} deleted"));

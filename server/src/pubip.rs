@@ -18,7 +18,7 @@
 //! reach a remote shell are the four constant words of the helper call.
 
 use crate::config::cfg;
-use crate::db::{Assignment, Db, EdgeDef, EdgeRow, PublicIpRow};
+use crate::db::{Assignment, Db, EdgeDef, EdgeRow, PublicIpRow, SavedNic, SavedPublicIp};
 use crate::error::{ApiError, bad};
 use crate::exec::{Out, run_input, ssh_dir, virsh};
 use crate::parse::{attr_of, find_tags};
@@ -469,6 +469,143 @@ pub fn parse_domiflist(out: &str) -> Vec<DomIf> {
         .collect()
 }
 
+// ---------------------------------------------------------------- reinstall: saved NICs
+
+/// NICs of a domain definition (`virsh dumpxml --inactive`), in order.
+/// Raw: [`check_saved_nic`] decides whether one can be recreated.
+pub fn parse_dom_nics(xml: &str) -> Vec<SavedNic> {
+    let mut out = Vec::new();
+    for (s, e) in find_tags(xml, "interface") {
+        let tag = &xml[s..e];
+        let kind = attr_of(tag, "type").unwrap_or("").to_string();
+        let body = if tag.ends_with("/>") { "" } else { &xml[e..xml[e..].find("</interface>").map(|i| e + i).unwrap_or(xml.len())] };
+        let first = |name: &str| find_tags(body, name).first().map(|&(a, b)| &body[a..b]);
+        let source = first("source").and_then(|t| match kind.as_str() {
+            "network" => attr_of(t, "network"),
+            "bridge" => attr_of(t, "bridge"),
+            _ => attr_of(t, "dev").or_else(|| attr_of(t, "network")).or_else(|| attr_of(t, "bridge")),
+        });
+        let filter_tag = first("filterref");
+        let filter_ip = find_tags(body, "parameter")
+            .iter()
+            .map(|&(a, b)| &body[a..b])
+            .find(|t| attr_of(t, "name") == Some("IP"))
+            .and_then(|t| attr_of(t, "value"))
+            .map(str::to_string);
+        out.push(SavedNic {
+            kind,
+            source: source.unwrap_or("").to_string(),
+            mac: first("mac").and_then(|t| attr_of(t, "address")).unwrap_or("").to_ascii_lowercase(),
+            model: first("model").and_then(|t| attr_of(t, "type")).map(str::to_string),
+            filter: filter_tag.and_then(|t| attr_of(t, "filter")).map(str::to_string),
+            filter_ip: filter_tag.and(filter_ip),
+        });
+    }
+    out
+}
+
+/// Host bridge name (`br0`, `virbr-pub`): an interface name, never `-…`.
+pub fn valid_bridge(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 15 && s.as_bytes()[0].is_ascii_alphanumeric() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+fn valid_model(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 32 && s.as_bytes()[0].is_ascii_alphanumeric() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+
+/// Can this NIC be recreated as is by virt-install? Every value ends up in a
+/// comma-separated `--network` option: only plain names are accepted.
+pub fn check_saved_nic(n: &SavedNic) -> Result<(), String> {
+    match n.kind.as_str() {
+        "network" if valid_net_name(&n.source) => {}
+        "bridge" if valid_bridge(&n.source) => {}
+        "network" | "bridge" => return Err(format!("{} '{}' has an unsupported name", n.kind, n.source)),
+        k => return Err(format!("interface type '{k}' cannot be recreated (only network and bridge)")),
+    }
+    if !valid_mac(&n.mac) {
+        return Err(format!("NIC on {} has no usable MAC address", n.source));
+    }
+    if n.model.as_deref().is_some_and(|m| !valid_model(m)) {
+        return Err(format!("NIC {} has an unsupported model", n.mac));
+    }
+    if n.filter.as_deref().is_some_and(|f| !valid_net_name(f)) {
+        return Err(format!("NIC {} has an unsupported nwfilter name", n.mac));
+    }
+    if n.filter_ip.as_deref().is_some_and(|ip| parse_ipv4(ip).is_none()) {
+        return Err(format!("NIC {} has an unsupported nwfilter IP", n.mac));
+    }
+    Ok(())
+}
+
+/// virt-install `--network` value recreating `n` (checked before): same
+/// source, same MAC, same model, same nwfilter (its `IP` parameter is
+/// pinned afterwards with `update-device`, virt-install cannot set it).
+pub fn saved_nic_arg(n: &SavedNic) -> String {
+    let mut a = format!("{}={},mac={}", n.kind, n.source, n.mac);
+    if let Some(m) = &n.model {
+        a.push_str(&format!(",model={m}"));
+    }
+    if let Some(f) = &n.filter {
+        a.push_str(&format!(",filterref={f}"));
+    }
+    a
+}
+
+/// Full `<interface>` of a saved NIC with its nwfilter IP (`update-device`).
+pub fn saved_nic_xml(n: &SavedNic) -> String {
+    let src = if n.kind == "bridge" { format!("<source bridge='{}'/>", n.source) } else { format!("<source network='{}'/>", n.source) };
+    let model = n.model.as_deref().map(|m| format!("<model type='{m}'/>")).unwrap_or_default();
+    let filter = match (&n.filter, &n.filter_ip) {
+        (Some(f), Some(ip)) => format!("<filterref filter='{f}'><parameter name='IP' value='{ip}'/></filterref>"),
+        (Some(f), None) => format!("<filterref filter='{f}'/>"),
+        _ => String::new(),
+    };
+    format!("<interface type='{}'>{src}<mac address='{}'/>{model}{filter}</interface>", n.kind, n.mac)
+}
+
+/// The public IP was released while the reinstall was pending: recreate
+/// the NICs as a release would have left them (the edge NIC KisaVM added
+/// goes away, a dedicated VM gets its NIC on `default` back).
+pub fn nics_after_release(nics: &[SavedNic], ip: &SavedPublicIp) -> Vec<SavedNic> {
+    let mut out: Vec<SavedNic> = nics.iter().filter(|n| !(ip.nic_added && n.mac == ip.mac)).cloned().collect();
+    if ip.dedicated && !out.iter().any(|n| n.kind == "network" && n.source == "default") {
+        let mut m = random_mac();
+        while out.iter().any(|n| n.mac == m) {
+            m = random_mac();
+        }
+        out.push(SavedNic { kind: "network".into(), source: "default".into(), mac: m, model: Some("virtio".into()), filter: None, filter_ip: None });
+    }
+    out
+}
+
+/// Pin the nwfilter `IP` parameter of the recreated NICs (best effort,
+/// warnings returned): virt-install set the filter, not its parameter.
+pub async fn pin_nic_filters(hv: &Hv, vm: &str, nics: &[SavedNic]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let todo: Vec<&SavedNic> = nics.iter().filter(|n| n.filter.is_some() && n.filter_ip.is_some()).collect();
+    if todo.is_empty() {
+        return warnings;
+    }
+    let live = dom_live(hv, vm).await.unwrap_or(false);
+    for n in todo {
+        let x = match TmpXml::new(&saved_nic_xml(n)) {
+            Ok(x) => x,
+            Err(e) => {
+                warnings.push(format!("nwfilter of NIC {}: {e}", n.mac));
+                continue;
+            }
+        };
+        let path = x.path();
+        let mut args = vec!["update-device", vm, path.as_str()];
+        args.extend(persist_flags(live));
+        let r = virsh(hv, &args).await;
+        if !r.ok() {
+            warnings.push(format!("{} - the NIC keeps the {} filter in learning mode", err_of(&r, &format!("nwfilter IP of NIC {}", n.mac)), n.filter.as_deref().unwrap_or("")));
+        }
+    }
+    warnings
+}
+
 /// `<host mac='…' ip='…'/>` (values validated before).
 pub fn dhcp_host_xml(mac: &str, ip: &str) -> String {
     format!("<host mac='{mac}' ip='{ip}'/>")
@@ -821,6 +958,89 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    fn nic(kind: &str, source: &str, mac: &str) -> SavedNic {
+        SavedNic { kind: kind.into(), source: source.into(), mac: mac.into(), model: Some("virtio".into()), filter: None, filter_ip: None }
+    }
+
+    #[test]
+    fn dom_nics_from_xml() {
+        let xml = "<domain type='kvm'><name>x</name><devices>
+          <disk type='file' device='disk'><source file='/img/x.qcow2'/></disk>
+          <interface type='network'>
+            <mac address='52:54:00:AA:BB:CC'/>
+            <source network='pub-m' portid='1f' bridge='virbr-pub'/>
+            <target dev='vnet3'/>
+            <model type='virtio'/>
+            <filterref filter='clean-traffic'>
+              <parameter name='IP' value='10.99.1.3'/>
+            </filterref>
+            <address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/>
+          </interface>
+          <interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/><model type='e1000e'/></interface>
+          <interface type='direct'><mac address='52:54:00:00:00:02'/><source dev='eth0' mode='bridge'/></interface>
+          <interface type='user'/>
+        </devices></domain>";
+        let n = parse_dom_nics(xml);
+        assert_eq!(n.len(), 4);
+        assert_eq!(
+            n[0],
+            SavedNic { kind: "network".into(), source: "pub-m".into(), mac: "52:54:00:aa:bb:cc".into(), model: Some("virtio".into()), filter: Some("clean-traffic".into()), filter_ip: Some("10.99.1.3".into()) }
+        );
+        assert_eq!((n[1].kind.as_str(), n[1].source.as_str(), n[1].model.as_deref(), n[1].filter.as_deref()), ("bridge", "br0", Some("e1000e"), None));
+        assert_eq!((n[2].kind.as_str(), n[2].source.as_str()), ("direct", "eth0"));
+        assert_eq!((n[3].kind.as_str(), n[3].mac.as_str()), ("user", ""));
+        assert!(check_saved_nic(&n[0]).is_ok() && check_saved_nic(&n[1]).is_ok());
+        assert!(check_saved_nic(&n[2]).unwrap_err().contains("direct"));
+        assert!(check_saved_nic(&n[3]).is_err());
+        assert!(parse_dom_nics("<domain><devices/></domain>").is_empty());
+    }
+
+    #[test]
+    fn saved_nic_args_are_injection_free() {
+        let mut n = nic("network", "pub-m", "52:54:00:aa:bb:cc");
+        n.filter = Some("clean-traffic".into());
+        n.filter_ip = Some("10.99.1.3".into());
+        assert_eq!(saved_nic_arg(&n), "network=pub-m,mac=52:54:00:aa:bb:cc,model=virtio,filterref=clean-traffic");
+        assert_eq!(
+            saved_nic_xml(&n),
+            "<interface type='network'><source network='pub-m'/><mac address='52:54:00:aa:bb:cc'/><model type='virtio'/><filterref filter='clean-traffic'><parameter name='IP' value='10.99.1.3'/></filterref></interface>"
+        );
+        let b = SavedNic { model: None, ..nic("bridge", "br-lan", "52:54:00:00:00:01") };
+        assert_eq!(saved_nic_arg(&b), "bridge=br-lan,mac=52:54:00:00:00:01");
+        // Anything that could add a virt-install sub-option or an XML attribute is refused.
+        for bad in [
+            nic("network", "pub-m,mac=x", "52:54:00:aa:bb:cc"),
+            nic("network", "-x", "52:54:00:aa:bb:cc"),
+            nic("bridge", "br0,model=e1000", "52:54:00:aa:bb:cc"),
+            nic("bridge", "br'0", "52:54:00:aa:bb:cc"),
+            nic("network", "pub-m", "52:54:00:aa:bb:cc,x"),
+            nic("network", "pub-m", ""),
+            SavedNic { model: Some("virtio,x=1".into()), ..nic("network", "pub-m", "52:54:00:aa:bb:cc") },
+            SavedNic { filter: Some("clean'".into()), ..nic("network", "pub-m", "52:54:00:aa:bb:cc") },
+            SavedNic { filter: Some("clean-traffic".into()), filter_ip: Some("10.99.1.3'/>".into()), ..nic("network", "pub-m", "52:54:00:aa:bb:cc") },
+        ] {
+            assert!(check_saved_nic(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn nics_after_a_release_during_reinstall() {
+        let pubm = nic("network", "pub-m", "52:54:00:aa:bb:cc");
+        let def = nic("network", "default", "52:54:00:11:22:33");
+        let ip = |nic_added, dedicated| SavedPublicIp { address: "11.22.33.34".into(), mac: "52:54:00:aa:bb:cc".into(), nic_added, dedicated };
+        // NIC added by KisaVM, not dedicated: it goes, default stays.
+        assert_eq!(nics_after_release(&[def.clone(), pubm.clone()], &ip(true, false)), vec![def.clone()]);
+        // Pre-existing NIC (manual setup): kept as is.
+        assert_eq!(nics_after_release(std::slice::from_ref(&pubm), &ip(false, false)), vec![pubm.clone()]);
+        // Dedicated: the edge NIC goes, a NIC on default comes back.
+        let n = nics_after_release(std::slice::from_ref(&pubm), &ip(true, true));
+        assert_eq!(n.len(), 1);
+        assert_eq!((n[0].kind.as_str(), n[0].source.as_str()), ("network", "default"));
+        assert!(valid_mac(&n[0].mac) && check_saved_nic(&n[0]).is_ok());
+        // Dedicated but a default NIC is already there: not doubled.
+        assert_eq!(nics_after_release(&[def.clone(), pubm], &ip(true, true)), vec![def]);
     }
 
     #[test]

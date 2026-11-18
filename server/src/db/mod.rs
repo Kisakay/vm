@@ -36,7 +36,7 @@ pub use tokens::{ConsumedToken, PeekedToken, TokenRow};
 #[allow(unused_imports)]
 pub use users::{EmailChangeRow, PublicUser, UserRow};
 #[allow(unused_imports)]
-pub use vms::{DEFAULT_QUOTA, NewPendingVm, PendingVm, VmMeta, VmMetaEntry, VmMetaPatch};
+pub use vms::{DEFAULT_QUOTA, NewPendingVm, PendingVm, ReinstallNet, SavedNic, SavedPublicIp, VmMeta, VmMetaEntry, VmMetaPatch};
 
 use rusqlite::Connection;
 use std::path::Path;
@@ -174,6 +174,8 @@ const COLUMN_MIGRATIONS: &[(&str, &str, &str)] = &[
     ("users", "totp_pending", "TEXT"),
     ("vm_meta", "description", "TEXT NOT NULL DEFAULT ''"),
     ("vm_meta", "expires_at", "TEXT"),
+    // KisaVM 2.2: NICs (networks + MACs) and public IP a reinstall keeps.
+    ("vm_pending", "reinstall_net", "TEXT"),
 ];
 
 fn table_columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {

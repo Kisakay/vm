@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Fake virt-install (public IP e2e): argv in $FAKE_STATE/virt-install-<name>.args,
+# domain created in doms/, cards (--network) in ifaces/<name>, disk in disks/<name>.
+ST="${FAKE_STATE:?FAKE_STATE}"
+mkdir -p "$ST/doms" "$ST/ifaces" "$ST/disks"
+name=""; prev=""; nets=(); disk=""
+for a in "$@"; do
+  case "$prev" in
+    --name) name="$a" ;;
+    --network) nets+=("$a") ;;
+    --disk) [ -z "$disk" ] && disk="$a" ;;
+  esac
+  prev="$a"
+done
+[ -n "$name" ] || { echo "fake-virt-install: --name missing" >&2; exit 1; }
+printf '%s\n' "$@" > "$ST/virt-install-$name.args"
+: > "$ST/ifaces/$name"
+n=0
+for v in "${nets[@]}"; do
+  [ "$v" = "none" ] && continue
+  n=$((n + 1))
+  kind=${v%%=*}; rest=${v#*=}; src=${rest%%,*}
+  mac=$(sed -n 's/.*mac=\([0-9a-f:]*\).*/\1/p' <<<"$v"); [ -n "$mac" ] || mac=$(printf '52:54:00:ee:00:%02x' "$n")
+  echo "$kind $src $mac" >> "$ST/ifaces/$name"
+  f=$(sed -n 's/.*filterref=\([a-z-]*\).*/\1/p' <<<"$v")
+  [ -n "$f" ] && echo "<interface type='$kind'><source $kind='$src'/><mac address='$mac'/><filterref filter='$f'/></interface>" > "$ST/nic-$name-$mac.xml"
+done
+p=$(sed -n 's/^path=\([^,]*\).*/\1/p' <<<"$disk"); [ -n "$p" ] && echo "$p" > "$ST/disks/$name"
+touch "$ST/doms/$name"
+exit 0

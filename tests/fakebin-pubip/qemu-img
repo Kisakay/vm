@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake qemu-img: create touches the output file, info returns 20 GiB.
+case "$1" in
+  create) touch "${@: -1}" ;;
+  info) printf 'image: %s\nfile format: qcow2\nvirtual size: 20 GiB (21474836480 bytes)\ndisk size: 1 GiB\n' "${@: -1}" ;;
+  *) echo "fake-qemu-img: unexpected call: $*" >&2; exit 1 ;;
+esac
+exit 0

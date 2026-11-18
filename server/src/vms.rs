@@ -358,8 +358,15 @@ pub struct InstallSpec {
     pub disk: String,
     pub media: Media,
     pub vnc_listen: String,
-    /// libvirt network of the first NIC (`default` unless the admin picked one).
-    pub network: String,
+    /// One `--network` value per NIC (`network=default,model=virtio` unless
+    /// the admin picked a network or a reinstall restores the old NICs).
+    /// Empty = `--network none` (a reinstalled VM that had no NIC).
+    pub nets: Vec<String>,
+}
+
+/// `--network` value of a creation without saved NICs.
+pub fn default_net_arg(network: &str) -> String {
+    format!("network={network},model=virtio")
 }
 
 /// virt-install argv (spawned directly, no shell).
@@ -408,8 +415,11 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
     }
     // Before `--boot uefi --noautoconsole` (kept last).
     let at = a.len() - 3;
-    a.insert(at, "--network".into());
-    a.insert(at + 1, format!("network={},model=virtio", s.network));
+    let nets: Vec<String> = if s.nets.is_empty() { vec!["none".into()] } else { s.nets.clone() };
+    for (i, n) in nets.into_iter().enumerate() {
+        a.insert(at + 2 * i, "--network".into());
+        a.insert(at + 2 * i + 1, n);
+    }
     a
 }
 
@@ -478,7 +488,7 @@ pub async fn create_pending_vm(c: &Ctx, b: &serde_json::Value) -> Result<Respons
     };
     let (description, expires_at) = check_meta(b)?;
     let id = uuid_v4();
-    let row = NewPendingVm { id: id.clone(), display: display.clone(), description, expires_at, owner: uid, cpu, mem, disk, pool: rp.pool, quota: own.quota };
+    let row = NewPendingVm { id: id.clone(), display: display.clone(), description, expires_at, owner: uid, cpu, mem, disk, pool: rp.pool, quota: own.quota, reinstall_net: None };
     if let Err(e) = d.create_pending(&row) {
         return Err(if crate::db::is_unique_violation(&e) { bad(format!("name '{display}' already reserved (pending setup)"), 409) } else { e.into() });
     }
@@ -607,14 +617,23 @@ mod tests {
             disk: "vol=default/0b9e.qcow2".into(),
             media: Media::Cdrom("/isos/debian 13.iso".into()),
             vnc_listen: "0.0.0.0".into(),
-            network: "default".into(),
+            nets: vec![default_net_arg("default")],
         };
         let a = virt_install_args(&spec);
         let n = a.iter().position(|x| x == "--network").expect("network");
         assert_eq!(a[n + 1], "network=default,model=virtio");
         assert_eq!(&a[a.len() - 3..], ["--boot", "uefi", "--noautoconsole"]);
-        let pubm = virt_install_args(&InstallSpec { network: "pub-m".into(), ..spec.clone() });
+        let pubm = virt_install_args(&InstallSpec { nets: vec![default_net_arg("pub-m")], ..spec.clone() });
         assert!(pubm.contains(&"network=pub-m,model=virtio".to_string()));
+        // Saved NICs (reinstall): one --network each, in order, before --boot.
+        let two = virt_install_args(&InstallSpec { nets: vec!["network=pub-m,mac=52:54:00:aa:bb:cc".into(), "bridge=br0,mac=52:54:00:00:00:01".into()], ..spec.clone() });
+        let ix: Vec<usize> = two.iter().enumerate().filter(|(_, x)| *x == "--network").map(|(i, _)| i).collect();
+        assert_eq!(ix.len(), 2);
+        assert_eq!((two[ix[0] + 1].as_str(), two[ix[1] + 1].as_str()), ("network=pub-m,mac=52:54:00:aa:bb:cc", "bridge=br0,mac=52:54:00:00:00:01"));
+        assert_eq!(&two[two.len() - 3..], ["--boot", "uefi", "--noautoconsole"]);
+        let none = virt_install_args(&InstallSpec { nets: vec![], ..spec.clone() });
+        let n = none.iter().position(|x| x == "--network").expect("network");
+        assert_eq!(none[n + 1], "none", "a VM that had no NIC gets none back");
         assert_eq!(&a[..11], ["virt-install", "--connect", "qemu+ssh://root@h/system?keyfile=/k", "--name", "0b9e", "--memory", "2048", "--vcpus", "2", "--disk", "vol=default/0b9e.qcow2"]);
         assert_eq!(&a[11..13], ["--cdrom", "/isos/debian 13.iso"], "path with a space stays ONE argument");
         assert!(a.contains(&"vnc,listen=0.0.0.0".to_string()));

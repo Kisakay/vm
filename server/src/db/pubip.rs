@@ -255,6 +255,16 @@ impl Db {
         Ok(())
     }
 
+    /// Move an assignment from a destroyed domain to the domain that replaces
+    /// it (reinstall): MAC, internal address and node facts are unchanged.
+    /// `Ok(false)` when the address is no longer assigned to `from`.
+    pub fn rebind_public_ip(&self, address: &str, from: &str, to: &str) -> rusqlite::Result<bool> {
+        Ok(self.conn().execute(
+            "UPDATE public_ips SET vm = ?, updated_at = ? WHERE address = ? AND vm = ?",
+            params![to, now_ms(), address, from],
+        )? > 0)
+    }
+
     pub fn clear_assignment(&self, address: &str) -> rusqlite::Result<()> {
         self.conn().execute(
             "UPDATE public_ips SET vm = NULL, hv = NULL, internal = NULL, mac = NULL, nic_added = 0, dedicated = 0, updated_at = ? WHERE address = ?",
@@ -341,6 +351,13 @@ mod tests {
         d.update_public_ip("11.22.33.34", "other", "x", "n").unwrap();
         let r = d.get_public_ip("11.22.33.34").unwrap().unwrap();
         assert_eq!((r.edge_id.as_str(), r.label.as_str(), r.nic_added), (e.id.as_str(), "x", 1));
+        // Rebind (reinstall): only from the current holder.
+        assert!(!d.rebind_public_ip("11.22.33.34", "uuid-x", "uuid-9").unwrap());
+        assert!(d.rebind_public_ip("11.22.33.34", "uuid-1", "uuid-9").unwrap());
+        let r = d.public_ip_of_vm("uuid-9").unwrap().unwrap();
+        assert_eq!((r.address.as_str(), r.internal.as_deref(), r.mac.as_deref()), ("11.22.33.34", Some("10.99.1.2"), Some("52:54:00:aa:bb:cc")));
+        assert!(d.public_ip_of_vm("uuid-1").unwrap().is_none());
+        assert!(d.rebind_public_ip("11.22.33.34", "uuid-9", "uuid-1").unwrap());
         d.clear_assignment("11.22.33.34").unwrap();
         assert!(d.public_ip_of_vm("uuid-1").unwrap().is_none());
         assert!(d.edge_mappings(&e.id).unwrap().is_empty());
