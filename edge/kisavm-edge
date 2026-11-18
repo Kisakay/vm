@@ -342,6 +342,12 @@ ensure_unit() {
 		systemctl daemon-reload >/dev/null 2>&1 || true
 	fi
 	systemctl is-enabled kisavm-edge.service >/dev/null 2>&1 || systemctl enable kisavm-edge.service >/dev/null 2>&1 || true
+	# Enabled is not enough: ReloadPropagatedFrom=nftables.service only reaches
+	# an *active* unit, and nftables.conf usually starts with `flush ruleset`.
+	# Left inactive after the first apply, the next `systemctl reload nftables`
+	# would wipe our table until reboot. --no-block: this may run from the
+	# unit's own ExecStart.
+	systemctl is-active kisavm-edge.service >/dev/null 2>&1 || systemctl start --no-block kisavm-edge.service >/dev/null 2>&1 || true
 }
 
 # apply_file FILE - the whole apply transaction for a desired-state file.
@@ -517,7 +523,7 @@ cmd_check() {
 	else
 		add boot_unit info false "kisavm-edge.service not enabled yet (first apply installs it)"
 	fi
-	jq -R -s --arg subnet "$_s" '
+	jq -c -R -s --arg subnet "$_s" '
 		split("\n") | map(select(length > 0) | split("\t") | {id: .[0], level: .[1], ok: (.[2] == "true"), detail: .[3]}) as $c
 		| {ok: ([$c[] | select(.level == "error" and (.ok | not))] | length == 0), subnet: $subnet, checks: $c}' <"$_f"
 }

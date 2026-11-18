@@ -125,7 +125,7 @@ STATE="$STATE_DIR/edge-state.json"
 MANAGED="$STATE_DIR/edge-managed"
 UNIT="$T/kisavm-edge.service"
 LOCK="$T/lock"
-systemctl() { return 0; }
+systemctl() { echo "$*" >>"$T/systemctl.log"; case "$1" in is-active) return 3 ;; esac; return 0; }
 exec 3>/dev/null
 ip link add ens3 type dummy && ip link set ens3 up
 ip link add wg0 type dummy && ip link set wg0 up
@@ -138,6 +138,9 @@ printf '{%s,"mappings":[{"public":"11.22.33.34","internal":"10.99.1.2"},{"public
 out=$(apply_file "$T/s1.json") || { echo "FAIL apply1 $out"; exit 1; }
 echo "apply1 $out"
 nft list table ip kisavm_pubip | grep -q 'ip daddr 11.22.33.34 dnat to 10.99.1.2' || { echo "FAIL table1"; exit 1; }
+grep -qx 'start --no-block kisavm-edge.service' "$T/systemctl.log" || { echo "FAIL unit not started after first apply (a later nftables reload would wipe the table)"; exit 1; }
+chk=$(cmd_check </dev/null) || { echo "FAIL check $chk"; exit 1; }
+[ "$(printf '%s\n' "$chk" | wc -l)" = 1 ] || { echo "FAIL check output spans several lines (the panel parses one JSON line)"; exit 1; }
 [ "$(addrs)" = "11.22.33.34/32 11.22.35.10/32 51.0.0.10/24" ] || { echo "FAIL addrs1 $(addrs)"; exit 1; }
 [ "$(cat "$MANAGED")" = "11.22.33.34" ] || { echo "FAIL managed1"; exit 1; }
 jq -e '.mappings | length == 2' "$STATE" >/dev/null || { echo "FAIL state1"; exit 1; }
