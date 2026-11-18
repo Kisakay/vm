@@ -432,6 +432,25 @@ mod tests {
         assert!(a("POST", "/api/vms/web/action/extra").is_none());
     }
 
+    /// docs/api.md lists exactly the catalogue, with the right level.
+    #[test]
+    fn api_doc_lists_every_scope() {
+        let doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/api.md"));
+        let section = doc.split("### Scopes").nth(1).expect("### Scopes section").split("\n### ").next().unwrap();
+        let rows: Vec<(String, String)> = section
+            .lines()
+            .filter_map(|l| {
+                let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+                let id = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
+                Some((id.to_string(), cells.get(2)?.to_string()))
+            })
+            .collect();
+        assert_eq!(rows.len(), SCOPES.len(), "docs/api.md scope table: {rows:?}");
+        for (s, (id, level)) in SCOPES.iter().zip(&rows) {
+            assert_eq!((s.id, s.level.as_str()), (id.as_str(), level.as_str()), "docs/api.md row order / level");
+        }
+    }
+
     #[test]
     fn pat_roles_follow_levels() {
         assert_eq!(pat_roles(Access::Scope("vms:read")), &["user", "admin"]);

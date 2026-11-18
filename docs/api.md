@@ -5,6 +5,8 @@
 
 `Authorization: Bearer <key>` header required (`X-TOTP` when TOTP is active). `?hv=<name>` on bound routes (400 if unknown). Except: `/api/auth/*`, `/api/hypervisors`, `/api/audit`, `/api/jobs/*`, `/api/users*` (global).
 
+The bearer is one of: an account **session** (sign-in), the server **API key** (`vm_…`, plus `X-TOTP` when enforced) or a **personal access token** (`kvm_pat_…`, see [below](#personal-api-tokens)).
+
 <details>
 <summary>Route reference</summary>
 
@@ -71,6 +73,73 @@ Browsers cannot send `Authorization` on a WebSocket, so each channel starts with
 | `POST /api/live-ticket` (60 s, single use) | `/ws/live?ticket=` | inventory every 10 s, host stats every 5 s (admins), filtered by role |
 
 Serial console over SSH (when `SERIAL_SSH_PORT` is set): `ssh -p 2222 <vm-uuid>@panel-host`, authenticated by a public key registered on an account that owns the VM.
+
+## Personal API tokens
+
+Scoped tokens that belong to an account, for scripts, CI or home automation - without the account password and without a TOTP code.
+
+**Create** one in the panel: *Settings → API tokens → New token* (name, expiry: 30 / 90 / 365 days, a date or never, permissions). The token (`kvm_pat_<id>_<secret>`, 256 random bits) is shown **once**; only its sha256 is stored. An account holds at most 20 active tokens. Creating and revoking tokens needs a signed-in session: a token can never mint or revoke tokens. Admins see and revoke any account's tokens in *Accounts → ⋯ → API tokens*.
+
+```bash
+TOKEN=kvm_pat_0123abcd_…                       # copied from the panel
+curl -H "Authorization: Bearer $TOKEN" https://vm.example/api/auth/verify   # role + effective scopes
+curl -H "Authorization: Bearer $TOKEN" https://vm.example/api/vms           # vms:read
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"action":"start"}' https://vm.example/api/vms/web-prod/action     # vms:power
+```
+
+### How a request is authorised
+
+1. **Role** - the owner's *current* role (`admin` or `user`), read on every request. A disabled or deleted account's tokens stop working at once.
+2. **Allowed scopes** - `user` accounts may hold the user scopes below; admins may also hold the `admin:*` scopes. There is no wildcard.
+3. **Effective scopes** = token scopes ∩ allowed scopes. An admin token whose owner is demoted loses its `admin:*` scopes on the next request (and gets them back if the account is promoted again).
+4. **Operation** - every API operation maps to one required scope in a single table (`server/src/scopes.rs`), also published per operation in the OpenAPI document (`x-kisavm-scopes`, `x-kisavm-roles`, `patAuth` requirement). Operations without a scope - sign-in, password, TOTP, email, SSH-key changes, sessions, avatar, token creation/revocation - are session-only; anything not in the table is refused (fail closed).
+5. **Ownership** - unchanged: a `user` token only reaches the machines assigned to its account.
+
+A missing scope returns `403 {"error":"token scope required: <scope>"}`. Tokens share the IP rate limit and ban of other credentials (wrong tokens count as failed attempts). Revoked, expired or unknown tokens get `401`.
+
+### Scopes
+
+| Scope | Level | Grants |
+|---|---|---|
+| `account:read` | user | `GET /api/auth/verify`, own SSH keys, own avatar, node list, own tokens, scope catalogue |
+| `vms:read` | user | VM inventory and reservations, stats, history, XML, stats ticket, live channel, job status |
+| `vms:power` | user | start, shut down, reboot, suspend, resume (`POST /api/vms/:name/action`) |
+| `vms:install` | user | finish / cancel a reservation, reinstall a VM (wipes its disk) |
+| `vms:console` | user | graphical console and serial-console tickets |
+| `vms:backups` | user | list, run, restore, delete backups |
+| `containers:read` | user | container inventory and configuration |
+| `containers:power` | user | start, stop, restart, freeze, unfreeze |
+| `containers:shell` | user | container shell ticket |
+| `containers:snapshots` | user | list, take, restore, delete container snapshots |
+| `admin:vms` | admin | create, adopt (define), config, owner, quota, rename, meta, disks, migrate, delete; VM snapshots and schedules |
+| `admin:containers` | admin | create, limits, owner, meta, delete; image catalogue |
+| `admin:users` | admin | accounts, their machines and SSH keys; list their tokens |
+| `admin:nodes` | admin | add, probe, trust, edit, reload, remove hypervisors |
+| `admin:isos` | admin | ISO library, uploads, downloads, cloud images |
+| `admin:networks` | admin | virtual networks, storage pools |
+| `admin:audit` | admin | audit log |
+| `admin:host` | admin | host stats, network history, test status |
+| `admin:settings` | admin | SMTP test |
+
+This table is checked against the catalogue by `cargo test` (`scopes::tests::api_doc_lists_every_scope`). The authoritative per-route mapping is `GET /api/openapi.json` (`/docs` shows it next to each operation).
+
+### Routes
+
+| Method | Route | Auth | Usage |
+|---|---|---|---|
+| GET | `/api/auth/scopes` | any (`account:read` for a token) | scopes the caller's role may grant, FR/EN labels |
+| GET | `/api/auth/tokens` | account (`account:read`) | own tokens: `id, name, prefix, scopes, created_at, last_used_at, last_used_ip, expires_at, expired` - never the secret |
+| POST | `/api/auth/tokens` | account session | `{name, scopes:[…], expiresInDays? \| expiresAt?(ms)}` → `{token, item}` (409 at 20 active tokens) |
+| DELETE | `/api/auth/tokens/:id` | account session | revoke own token |
+| GET | `/api/users/:id/tokens` | admin (`admin:users`) | an account's tokens |
+| DELETE | `/api/users/:id/tokens/:tokenId` | admin session | revoke an account's token |
+
+### Security notes
+
+- Treat a token like a password: keep it in a secret manager, give it the fewest scopes and an expiry. `last_used_at` / `last_used_ip` (updated at most once a minute) help spot a leaked one.
+- All tokens of an account are revoked when it is disabled, deleted or its password is reset (by an admin or through a reset link). A role change keeps them but re-applies the role on each request. Changing your own password keeps them (revoke them in the same screen if needed).
+- Audit log: `token-create`, `token-revoke` and `token-denied` (a refused scope; at most one line per token and reason every 10 minutes).
 
 ## CLI
 

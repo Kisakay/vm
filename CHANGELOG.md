@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Personal API tokens**: every account can create scoped tokens (`kvm_pat_…`) in *Settings → API tokens* - name, expiry, permissions from a catalogue of user scopes (`vms:read`, `vms:power`, `containers:shell`…) and, for admins, `admin:*` scopes. Shown once, stored hashed, 20 active per account. A token acts with its owner's current role (token scopes ∩ role, re-checked on every request: a demoted admin's token loses its admin scopes), keeps the usual ownership rules, needs no TOTP code, and can never create or revoke tokens. Every API operation maps to one scope in a single table; unknown routes are refused. Admins list and revoke an account's tokens in *Accounts*; tokens are revoked when an account is disabled, deleted or its password reset. See [docs/api.md](docs/api.md#personal-api-tokens).
+- **OpenAPI**: `sessionAuth` / `apiKeyAuth` / `patAuth` security schemes, per-operation `x-kisavm-scopes` and `x-kisavm-roles` generated from the scope table, permission logic in the document description; `/docs` shows the scope of each operation.
+
 ## 2.1.0 - new panel, LXC containers
 
 - **Panel rewritten from scratch** (identity "Slate"): machines shown as rack units with LEDs and segmented meters, a framework-free core (`h()` DOM builder with no `innerHTML`, signals, per-view cleanup, typed i18n), a component kit, every screen rebuilt and checked at 1280/360 px in both themes. Fixes found on the way: TOTP sign-in never worked in the old panel, the admin-claim screen was unreachable, ISO uploads with spaces in the name failed.

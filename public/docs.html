@@ -23,6 +23,13 @@ nav a:hover{background:var(--panel);color:var(--tx)}
 .path{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
 .sum{color:var(--mut);font-size:12px;margin-left:auto;text-align:right}
 .role{font-size:10px;border:1px solid var(--line);border-radius:20px;padding:1px 8px;color:var(--mut)}
+.role.scope{color:var(--acc);border-color:var(--acc)}
+.perm{margin:0 0 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.perm summary{cursor:pointer;padding:10px 14px;font-weight:600}
+.perm div{padding:0 14px 12px;color:var(--mut);white-space:pre-wrap;font-size:13px}
+.perm table{border-collapse:collapse;margin:8px 14px 14px;font-size:12px}
+.perm td{border-top:1px solid var(--line);padding:4px 10px 4px 0;vertical-align:top}
+.perm code{color:var(--acc)}
 .detail{display:none;border-top:1px solid var(--line);padding:12px 14px}
 .op.open .detail{display:block}
 .detail label{font-size:12px;color:var(--mut);display:block;margin:8px 0 4px}
@@ -41,7 +48,7 @@ h2.tag{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--
 <body>
 <header>
 <h1>KisaVM API <span id="ver"></span></h1>
-<input id="tok" type="password" placeholder="Bearer token (API key or session)" autocomplete="off">
+<input id="tok" type="password" placeholder="Bearer token (session, API key or kvm_pat_…)" autocomplete="off">
 <input id="totp" placeholder="X-TOTP (if enforced)" style="width:150px" autocomplete="off">
 <input id="q" placeholder="Filter paths…">
 </header>
@@ -69,15 +76,20 @@ function render(f){
   f=f.toLowerCase();
   const nav=$("#nav");nav.innerHTML="";
   const list=$("#list");list.innerHTML="";
+  const cat=spec["x-kisavm-scopes"]||[];
+  if(!f)list.insertAdjacentHTML("beforeend",`<details class="perm"><summary>Authentication &amp; token permissions</summary><div>${esc(spec.info.description||"")}</div>`
+    +(cat.length?`<table>${cat.map(s=>`<tr><td><code>${esc(s.id)}</code></td><td>${esc(s.level)}</td><td>${esc(s.description&&s.description.en||"")}</td></tr>`).join("")}</table>`:"")+`</details>`);
   const tags=[...new Set(ops().map(o=>o.op.tags[0]))];
   for(const t of tags){
-    const items=ops().filter(o=>o.op.tags[0]===t&&(!f||o.path.toLowerCase().includes(f)||(o.op.summary||"").toLowerCase().includes(f)));
+    const items=ops().filter(o=>o.op.tags[0]===t&&(!f||o.path.toLowerCase().includes(f)||(o.op.summary||"").toLowerCase().includes(f)||(o.op["x-kisavm-scopes"]||[]).some(s=>s.includes(f))));
     if(!items.length)continue;
     nav.insertAdjacentHTML("beforeend",`<a href="#t-${esc(t)}">${esc(t)} (${items.length})</a>`);
     list.insertAdjacentHTML("beforeend",`<h2 class="tag" id="t-${esc(t)}">${esc(t)}</h2>`);
     for(const{path,m,op}of items){
       const id="op"+Math.random().toString(36).slice(2);
-      const roles=(op["x-roles"]||[]).map(r=>`<span class="role">${esc(r)}</span>`).join(" ");
+      const sc=op["x-kisavm-scopes"]||[];
+      const roles=(op["x-roles"]||[]).map(r=>`<span class="role">${esc(r)}</span>`).join(" ")
+        +(op.security&&op.security.length?" "+(sc.length?sc.map(s=>`<span class="role scope" title="Personal access token scope (roles: ${esc((op["x-kisavm-roles"]||[]).join(", "))})">token: ${esc(s)}</span>`).join(" "):`<span class="role" title="Not reachable with a personal access token">session only</span>`):"");
       const params=(op.parameters||[]).map(p=>`<div><label>${esc(p.in)} · ${esc(p.name)}${p.required?" (required)":""}</label><input data-p="${esc(p.name)}" data-in="${esc(p.in)}" placeholder="${esc(p.description||"")}"></div>`).join("");
       const body=op.requestBody?`<label>JSON body - ${esc(op.requestBody.content["application/json"].schema.description||"")}</label><textarea data-body placeholder="{}"></textarea>`:"";
       list.insertAdjacentHTML("beforeend",
