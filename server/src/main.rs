@@ -24,6 +24,7 @@ mod openapi;
 mod parse;
 mod pty;
 mod probe;
+mod pubip;
 mod routes;
 mod scheduler;
 mod smtp;

@@ -286,6 +286,8 @@ pub fn user_forbidden(method: &Method, p: &str) -> bool {
         || pre("/api/isos")
         || pre("/api/cloud-images")
         || pre("/api/networks")
+        || pre("/api/edges")
+        || pre("/api/public-ips")
         || p == "/api/host/stats"
         || p == "/api/host/net-history"
 }
@@ -386,6 +388,9 @@ async fn dispatch_routes(c: &Ctx) -> Handled {
     if let Some(r) = routes::self_::handle(c).await? {
         return Ok(Some(r));
     }
+    if let Some(r) = routes::pubip::handle(c).await? {
+        return Ok(Some(r));
+    }
     if let Some(r) = routes::misc::handle(c).await? {
         return Ok(Some(r));
     }
@@ -452,5 +457,8 @@ mod tests {
         assert!(!user_forbidden(&Method::GET, "/api/containers"));
         assert!(user_forbidden(&Method::GET, "/api/containers/images"));
         assert!(!user_forbidden(&Method::POST, "/api/containers/web/action"));
+        assert!(user_forbidden(&Method::GET, "/api/edges"));
+        assert!(user_forbidden(&Method::POST, "/api/public-ips/11.22.34.85/assign"));
+        assert!(!user_forbidden(&Method::GET, "/api/vms/web/public-ip"));
     }
 }

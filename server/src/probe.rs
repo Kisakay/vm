@@ -49,6 +49,46 @@ pub async fn keyscan(host: &str) -> Option<HostKey> {
     parse_keyscan(&ks.out)
 }
 
+/// Is `host` already in the panel's known_hosts?
+pub async fn host_trusted(host: &str) -> bool {
+    let kh = cfg().ssh_known_hosts_file.clone();
+    if kh.is_empty() || !is_safe_host(host) || !std::path::Path::new(&kh).exists() {
+        return false;
+    }
+    let f = run_timeout(&s(&["ssh-keygen", "-F", host, "-f", &kh]), PROBE_TIMEOUT).await;
+    f.ok() && !f.out.trim().is_empty()
+}
+
+/// Scan `host` ONCE, compare with the fingerprint the admin read on the
+/// machine, and append exactly the compared lines to known_hosts.
+pub async fn pin_host_key(host: &str, want: &str) -> Result<(), crate::error::ApiError> {
+    use crate::error::bad;
+    use std::io::Write;
+    if !want.starts_with("SHA256:") {
+        return Err(bad("SHA256 fingerprint required (see test)", 400));
+    }
+    let Some(key) = keyscan(host).await else { return Err(bad("keyscan failed: host unreachable", 502)) };
+    if key.fingerprint != want {
+        return Err(bad(format!("fingerprint mismatch (expected {want}, got {}) - refused", key.fingerprint), 400));
+    }
+    let kh = cfg().ssh_known_hosts_file.clone();
+    if !kh.is_empty() {
+        let known = std::fs::read_to_string(&kh).unwrap_or_default();
+        let add = crate::routes::hypervisors::missing_known_hosts(&known, &key.lines);
+        if !add.is_empty() {
+            let res = std::fs::create_dir_all(crate::exec::ssh_dir()).and_then(|_| {
+                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&kh)?;
+                let sep = if known.is_empty() || known.ends_with('\n') { "" } else { "\n" };
+                writeln!(f, "{sep}{}", add.join("\n"))
+            });
+            if let Err(e) = res {
+                return Err(bad(format!("cannot write known_hosts: {e}"), 500));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub async fn probe_hv(uri: &str, ssh: &str, key_file: &str) -> ProbeResult {
     let host = hv_host_of(ssh, uri);
     let kh = cfg().ssh_known_hosts_file.clone();

@@ -6,6 +6,7 @@ pub mod hypervisors;
 pub mod isos;
 pub mod misc;
 pub mod networks;
+pub mod pubip;
 pub mod self_;
 pub mod users;
 pub mod vms;

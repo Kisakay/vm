@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Fake ssh to the relay: accepts ONLY "... target -- sudo -n /usr/local/sbin/kisavm-edge <cmd>".
+# apply actually validates the received state with the real helper (render) then
+# keeps it in $FAKE_STATE/edge-state.json; $FAKE_STATE/edge-down simulates an unreachable relay.
+ST="${FAKE_STATE:?FAKE_STATE}"
+echo "$*" >> "$ST/ssh.log"
+if [ -f "$ST/edge-down" ]; then echo "ssh: connect to host relay.test port 22: Connection refused" >&2; exit 255; fi
+n=$#
+tail4=("${@:n-4:5}")
+if [ "${tail4[0]}" != "--" ] || [ "${tail4[1]}" != "sudo" ] || [ "${tail4[2]}" != "-n" ] || [ "${tail4[3]}" != "/usr/local/sbin/kisavm-edge" ]; then
+  echo "fake-ssh: unexpected remote command: $*" >&2; exit 1
+fi
+cmd="${tail4[4]}"
+helper="${KISAVM_ROOT:?}/edge/kisavm-edge"
+case "$cmd" in
+  apply)
+    cat > "$ST/edge-in.json"
+    if out=$(KISAVM_EDGE_PATH="$PATH" sh "$helper" render < "$ST/edge-in.json" 2>/dev/null); then
+      cp "$ST/edge-in.json" "$ST/edge-state.json"
+      printf '%s\n' "$out" > "$ST/edge-table.nft"
+      n=$(grep -c 'dnat to' "$ST/edge-table.nft")
+      echo "{\"ok\":true,\"mappings\":$n,\"added\":[],\"removed\":[],\"adopted\":[]}"
+    else
+      echo "$out"; exit 2
+    fi ;;
+  check)
+    cat > /dev/null
+    echo '{"ok":true,"subnet":"10.99.1.0/24","checks":[{"id":"ip_forward","level":"error","ok":true,"detail":"net.ipv4.ip_forward = 1"},{"id":"main_forward_in","level":"warn","ok":false,"detail":"main forward chain: add a rule"}]}' ;;
+  status) echo '{"ok":true,"version":1,"tableLoaded":true,"bootUnit":true,"state":null,"managedAddresses":[]}' ;;
+  *) echo "fake-ssh: unknown subcommand $cmd" >&2; exit 1 ;;
+esac

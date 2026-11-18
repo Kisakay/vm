@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Fake virsh of the public IP e2e (local node): domains in $FAKE_STATE/doms,
+# network cards in $FAKE_STATE/ifaces/<dom> ("type source mac"), reservations
+# DHCP of the pub-m network in $FAKE_STATE/nethosts ("mac ip"). Every call is
+# logged in $FAKE_STATE/calls.log.
+ST="${FAKE_STATE:?FAKE_STATE}"
+mkdir -p "$ST/doms" "$ST/ifaces" "$ST/running"
+touch "$ST/nethosts"
+args=()
+skip=0
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  if [ "$a" = "-c" ]; then skip=1; continue; fi
+  args+=("$a")
+done
+set -- "${args[@]}"
+echo "$*" >> "$ST/calls.log"
+dom_or_die() { [ -f "$ST/doms/$1" ] || { echo "error: failed to get domain '$1'" >&2; exit 1; }; }
+case "$1" in
+  list) ls "$ST/doms" ;;
+  dominfo)
+    dom_or_die "$2"
+    echo "Id:             -"; echo "Name:           $2"
+    if [ -f "$ST/running/$2" ]; then echo "State:          running"; else echo "State:          shut off"; fi
+    echo "CPU(s):         2"; echo "Max memory:     2097152 KiB"; echo "Used memory:    2097152 KiB"; echo "Autostart:      disable" ;;
+  domstate)
+    dom_or_die "$2"
+    if [ -f "$ST/running/$2" ]; then echo running; else echo "shut off"; fi ;;
+  domblklist) dom_or_die "$2"; printf ' Type   Device   Target   Source\n----\n' ;;
+  dumpxml) dom_or_die "$2"; echo "<domain type='kvm'><name>$2</name></domain>" ;;
+  domiflist)
+    dom_or_die "$2"
+    echo " Interface   Type      Source    Model    MAC"
+    echo "-------------------------------------------------"
+    [ -f "$ST/ifaces/$2" ] && while read -r t s m; do echo " -           $t   $s   virtio   $m"; done < "$ST/ifaces/$2"
+    exit 0 ;;
+  net-info)
+    [ "$2" = "pub-m" ] || [ "$2" = "default" ] || { echo "error: network '$2' not found" >&2; exit 1; }
+    echo "Name:           $2"; echo "Active:         yes"; echo "Bridge:         virbr-x" ;;
+  net-dumpxml)
+    [ "$2" = "pub-m" ] || { echo "error: network '$2' not found" >&2; exit 1; }
+    echo "<network><name>pub-m</name><forward mode='open'/><bridge name='virbr-pub' stp='on' delay='0'/><mtu size='1420'/>"
+    echo "  <ip address='10.99.1.1' netmask='255.255.255.0'><dhcp><range start='10.99.1.2' end='10.99.1.2'/>"
+    while read -r m i; do [ -n "$m" ] && echo "    <host mac='$m' ip='$i'/>"; done < "$ST/nethosts"
+    echo "  </dhcp></ip></network>" ;;
+  nwfilter-list) printf ' UUID                                  Name\n----\n 0a1b  clean-traffic\n 0a1c  no-ip-spoofing\n' ;;
+  net-update)
+    # net-update NET add-last|delete ip-dhcp-host XML --config [--live]
+    [ "$2" = "pub-m" ] || { echo "error: network not found" >&2; exit 1; }
+    mac=$(sed -n "s/.*mac='\([^']*\)'.*/\1/p" <<<"$5"); ip=$(sed -n "s/.*ip='\([^']*\)'.*/\1/p" <<<"$5")
+    if [ "$3" = "add-last" ]; then
+      grep -q "^$mac " "$ST/nethosts" && { echo "error: there is an existing dhcp host entry" >&2; exit 1; }
+      echo "$mac $ip" >> "$ST/nethosts"
+    else
+      grep -qx "$mac $ip" "$ST/nethosts" || { echo "error: couldn't locate a matching dhcp host entry" >&2; exit 1; }
+      grep -vx "$mac $ip" "$ST/nethosts" > "$ST/nethosts.t"; mv "$ST/nethosts.t" "$ST/nethosts"
+    fi ;;
+  attach-device)
+    dom_or_die "$2"
+    cp "$3" "$ST/nic-$2.xml"
+    mac=$(sed -n "s/.*mac address='\([^']*\)'.*/\1/p" "$3"); net=$(sed -n "s/.*source network='\([^']*\)'.*/\1/p" "$3")
+    echo "network $net $mac" >> "$ST/ifaces/$2" ;;
+  attach-interface)
+    # attach-interface DOM network NET --model virtio --config [--live]
+    dom_or_die "$2"
+    echo "network $4 52:54:00:de:fa:01" >> "$ST/ifaces/$2" ;;
+  detach-interface)
+    # detach-interface DOM network --mac M --config [--live]
+    dom_or_die "$2"
+    grep -q " $5\$" "$ST/ifaces/$2" || { echo "error: no interface with MAC $5" >&2; exit 1; }
+    grep -v " $5\$" "$ST/ifaces/$2" > "$ST/ifaces/$2.t"; mv "$ST/ifaces/$2.t" "$ST/ifaces/$2" ;;
+  destroy) exit 0 ;;
+  vol-delete) echo "error: no storage vol" >&2; exit 1 ;;
+  undefine)
+    n=""; for a in "${@:2}"; do [[ "$a" == -* ]] && continue; n="$a"; break; done
+    rm -f "$ST/doms/$n" "$ST/ifaces/$n" ;;
+  pool-list) printf ' Name   State   Autostart\n----\n default   active   yes\n' ;;
+  *) echo "fake-virsh: unexpected call: $*" >&2; exit 1 ;;
+esac
+exit 0

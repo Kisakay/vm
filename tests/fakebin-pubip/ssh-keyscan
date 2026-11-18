@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake ssh-keyscan: fixed host key for the relay.
+h="${!#}"
+echo "# $h:22 SSH-2.0-OpenSSH_9.6"
+echo "$h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL3mw1LuQAT2PUc88BmtBy3l629wVJOI69IW1D9RV10+"

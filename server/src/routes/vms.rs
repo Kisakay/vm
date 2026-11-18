@@ -106,6 +106,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
     let mem = parse_mem_to_mib(&jstr_or(b, "memory", "4G")).map_err(|e| bad(e, 400))?;
     let disk = parse_disk_to_g(&jstr_or(b, "diskSize", "40G")).map_err(|e| bad(e, 400))?;
     let vcpus = check_cpu(b)?;
+    let network = check_network(c, b).await?;
     let db = udb();
     if let Some(d) = db {
         if d.resolve_vm_id(&display)?.is_some() {
@@ -207,6 +208,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
             disk: format!("vol={pool}/{vol}"),
             media: if is_cloud { Media::CloudSeed(seed.clone()) } else { Media::Cdrom(iso.clone()) },
             vnc_listen: cfg().vnc_listen.clone(),
+            network: network.clone(),
         };
         let inst = run(&virt_install_args(&spec)).await;
         if !inst.ok() {
@@ -219,7 +221,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         }
         let rh = remote_host(hv).unwrap_or_default();
         let cloud_tag = img.map(|i| format!(" cloud:{}", i.id)).unwrap_or_default();
-        c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} pool={pool} @{rh}{cloud_tag}"));
+        c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} pool={pool} net={network} @{rh}{cloud_tag}"));
         notify("vm.created", json!({ "hv": hv.name, "vm": display, "cpu": vcpus, "memory": mem, "disk": disk }));
         if let Some(d) = db {
             let _ = d.set_vm_pool(&vm_id, &pool);
@@ -283,6 +285,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         disk: format!("path={disk_path},format=qcow2"),
         media: if is_cloud { Media::CloudSeed(seed.clone()) } else { Media::Cdrom(iso.clone()) },
         vnc_listen: cfg().vnc_listen.clone(),
+        network: network.clone(),
     };
     let inst = run(&virt_install_args(&spec)).await;
     if !inst.ok() {
@@ -294,7 +297,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         return Err(bad(if inst.err.is_empty() { format!("virt-install: exit {}", inst.code) } else { inst.err }, 500));
     }
     let cloud_tag = cloud.as_ref().map(|co| format!(" cloud:{}", co.distro)).unwrap_or_default();
-    c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} local{cloud_tag}"));
+    c.audit("create", &format!("{}{display}", c.t), &format!("{vcpus}c/{mem}M/{disk} net={network} local{cloud_tag}"));
     notify("vm.created", json!({ "hv": hv.name, "vm": display, "cpu": vcpus, "memory": mem, "disk": disk }));
     apply_owner(&vm_id, &own, "created", Some(&c.ip));
     if let Some(d) = db {
@@ -307,6 +310,27 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>) -> Result<Response
         "method": method,
         "message": format!("VM '{display}' created ({vcpus} CPU, {mem} MiB, {disk}){label}"),
     })))
+}
+
+/// Optional `network` of the creation body (admin): an existing libvirt
+/// network of the node, e.g. the edge network of a tenant VM that gets a
+/// public IP. Absent / empty = `default`.
+async fn check_network(c: &Ctx, b: &Value) -> Result<String, ApiError> {
+    let n = jstr(b, "network").trim().to_string();
+    if n.is_empty() || n == "default" {
+        return Ok("default".into());
+    }
+    if !c.is_admin() {
+        return Err(bad("only an admin can choose the network", 403));
+    }
+    if !crate::pubip::valid_net_name(&n) {
+        return Err(bad("invalid network name", 400));
+    }
+    let r = virsh(&c.hv, &["net-info", &n]).await;
+    if !r.ok() {
+        return Err(bad(format!("network '{n}' not found on node {}", c.hv.name), 400));
+    }
+    Ok(n)
 }
 
 /// `qemu-img create` argv of a local cloud overlay (size included, V-24).
@@ -573,6 +597,7 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             }))
         }
         ("/reinstall", &Method::POST) => reinstall(c, &name, &dname).await.map(Some),
+        ("/public-ip", &Method::GET | &Method::POST | &Method::DELETE) => crate::routes::pubip::vm_route(c, &name).await,
         ("/action", &Method::POST) => {
             let b = c.json().await?;
             let action = jstr(&b, "action");
@@ -673,6 +698,9 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             let b = c.json().await?;
             let dest = if b.get("dest").is_some_and(|v| !v.is_null()) { jstr(&b, "dest") } else { cfg().migrate_dest.clone() }.trim().to_string();
             check_migrate_dest(&dest).map_err(|e| bad(e, 400))?;
+            if let Some(ip) = udb().and_then(|d| d.public_ip_of_vm(&name).ok().flatten()) {
+                return Err(bad(format!("migration refused: the VM has the public IP {} on this node's edge network - release it first", ip.address), 409));
+            }
             if storage::vol_has_backing(hv, &vm_pool(&name), &format!("{name}.qcow2")).await {
                 return Err(bad("migration refused: cloud-init overlay disk (full copy required - qemu-img convert, see CLOUD-INIT.md §4)", 400));
             }
@@ -861,6 +889,7 @@ async fn delete_vm(c: &Ctx, name: &str, dname: &str, t: &str) -> Result<Response
     for sp in &seeds {
         rm_on(hv, sp).await;
     }
+    warnings.extend(crate::routes::pubip::on_vm_deleted(name).await);
     c.audit("delete", t, if del_storage { "+disk" } else { "" });
     notify("vm.deleted", json!({ "vm": dname }));
     if let Some(d) = udb() {

@@ -156,6 +156,13 @@ fn with_meta(mut v: serde_json::Value) -> serde_json::Value {
             v["description"] = m.description.into();
             v["expiresAt"] = m.expires_at.into();
         }
+    // Public IP relayed by an edge (docs/public-ips.md): address + internal.
+    if let (Some(d), Some(uuid)) = (udb(), v["uuid"].as_str().map(str::to_string)) {
+        v["publicIp"] = match d.public_ip_of_vm(&uuid) {
+            Ok(Some(ip)) => serde_json::json!({ "address": ip.address, "internal": ip.internal }),
+            _ => serde_json::Value::Null,
+        };
+    }
     v
 }
 
@@ -351,6 +358,8 @@ pub struct InstallSpec {
     pub disk: String,
     pub media: Media,
     pub vnc_listen: String,
+    /// libvirt network of the first NIC (`default` unless the admin picked one).
+    pub network: String,
 }
 
 /// virt-install argv (spawned directly, no shell).
@@ -391,14 +400,16 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
         "unix,target.type=virtio,name=org.qemu.guest_agent.0",
         "--console",
         "pty,target.type=serial",
-        "--network",
-        "network=default,model=virtio",
         "--boot",
         "uefi",
         "--noautoconsole",
     ] {
         a.push(x.to_string());
     }
+    // Before `--boot uefi --noautoconsole` (kept last).
+    let at = a.len() - 3;
+    a.insert(at, "--network".into());
+    a.insert(at + 1, format!("network={},model=virtio", s.network));
     a
 }
 
@@ -596,8 +607,14 @@ mod tests {
             disk: "vol=default/0b9e.qcow2".into(),
             media: Media::Cdrom("/isos/debian 13.iso".into()),
             vnc_listen: "0.0.0.0".into(),
+            network: "default".into(),
         };
         let a = virt_install_args(&spec);
+        let n = a.iter().position(|x| x == "--network").expect("network");
+        assert_eq!(a[n + 1], "network=default,model=virtio");
+        assert_eq!(&a[a.len() - 3..], ["--boot", "uefi", "--noautoconsole"]);
+        let pubm = virt_install_args(&InstallSpec { network: "pub-m".into(), ..spec.clone() });
+        assert!(pubm.contains(&"network=pub-m,model=virtio".to_string()));
         assert_eq!(&a[..11], ["virt-install", "--connect", "qemu+ssh://root@h/system?keyfile=/k", "--name", "0b9e", "--memory", "2048", "--vcpus", "2", "--disk", "vol=default/0b9e.qcow2"]);
         assert_eq!(&a[11..13], ["--cdrom", "/isos/debian 13.iso"], "path with a space stays ONE argument");
         assert!(a.contains(&"vnc,listen=0.0.0.0".to_string()));

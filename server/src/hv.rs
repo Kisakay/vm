@@ -100,7 +100,7 @@ pub fn hv_by_name(name: Option<&str>) -> Option<Hv> {
 }
 
 /// Routes that are not hypervisor-scoped (always the default node).
-pub const HV_GLOBAL_ROUTES: [&str; 5] = ["/api/auth/", "/api/hypervisors", "/api/audit", "/api/jobs/", "/api/users"];
+pub const HV_GLOBAL_ROUTES: [&str; 7] = ["/api/auth/", "/api/hypervisors", "/api/audit", "/api/jobs/", "/api/users", "/api/edges", "/api/public-ips"];
 
 /// Per-request hv: global routes → default, otherwise `?hv=` (None = unknown).
 pub fn hv_from_param(v: Option<&str>, path: &str) -> Option<Hv> {
@@ -158,5 +158,8 @@ mod tests {
         assert!(is_global_route("/api/hypervisors"));
         assert!(!is_global_route("/api/usersfoo"));
         assert!(!is_global_route("/api/vms"));
+        assert!(is_global_route("/api/edges/0123/test"));
+        assert!(is_global_route("/api/public-ips"));
+        assert!(!is_global_route("/api/vms/web/public-ip"));
     }
 }

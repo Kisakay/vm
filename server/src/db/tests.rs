@@ -76,7 +76,7 @@ fn schema_has_all_tables_and_columns() {
         st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
     };
     for t in [
-        "acct_tokens", "email_changes", "hypervisors", "meta", "user_sessions", "user_ssh_keys", "users",
+        "acct_tokens", "edges", "email_changes", "hypervisors", "public_ips", "meta", "user_sessions", "user_ssh_keys", "users",
         "vm_meta", "vm_names", "vm_owners", "vm_pending", "vm_quota",
     ] {
         assert!(names.iter().any(|n| n == t), "missing table {t}");

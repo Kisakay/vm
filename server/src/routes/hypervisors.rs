@@ -7,11 +7,10 @@ use crate::error::{Handled, bad, done};
 use crate::exec::{hv_host_of, hv_key_file, remote_host, run, s, ssh_dir, virsh_cmd};
 use crate::hv;
 use crate::hv_mgmt::{hv_active, purge_hv_control_masters, reload_hvs, row_to_hv, validate_hv_input};
-use crate::probe::{keyscan, probe_hv};
+use crate::probe::probe_hv;
 use crate::types::Role;
 use axum::http::Method;
 use serde_json::{Value, json};
-use std::io::Write;
 
 pub async fn handle(c: &Ctx) -> Handled {
     handle_db(c, udb()).await
@@ -158,32 +157,11 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
             c.audit("hv-trust", &row.name, "local (nothing to verify)");
             return done(&json!({ "ok": true }));
         }
-        if !want.starts_with("SHA256:") {
-            return Err(bad("SHA256 fingerprint required (see test)", 400));
-        }
         // ONE scan; the lines written to known_hosts are exactly the
         // ones whose fingerprint was compared (the TS compared a first scan
         // and then wrote whatever a second, unverified scan returned).
         let host = hv_host_of(&node.ssh, &node.uri);
-        let Some(key) = keyscan(&host).await else { return Err(bad("keyscan failed: host unreachable", 502)) };
-        if key.fingerprint != want {
-            return Err(bad(format!("fingerprint mismatch (expected {want}, got {}) - refused", key.fingerprint), 400));
-        }
-        let kh = cfg().ssh_known_hosts_file.clone();
-        if !kh.is_empty() {
-            let known = std::fs::read_to_string(&kh).unwrap_or_default();
-            let add = missing_known_hosts(&known, &key.lines);
-            if !add.is_empty() {
-                let res = std::fs::create_dir_all(ssh_dir()).and_then(|_| {
-                    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&kh)?;
-                    let sep = if known.is_empty() || known.ends_with('\n') { "" } else { "\n" };
-                    writeln!(f, "{sep}{}", add.join("\n"))
-                });
-                if let Err(e) = res {
-                    return Err(bad(format!("cannot write known_hosts: {e}"), 500));
-                }
-            }
-        }
+        crate::probe::pin_host_key(&host, &want).await?;
         d.set_hypervisor_active(&row.id, true)?;
         reload_hvs();
         purge_hv_control_masters();

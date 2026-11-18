@@ -3,7 +3,7 @@
 > Interactive reference: open **`/docs`** in the panel (try-it-out console included),
 > raw schema at **`GET /api/openapi.json`** (OpenAPI 3.1).
 
-`Authorization: Bearer <key>` header required (`X-TOTP` when TOTP is active). `?hv=<name>` on bound routes (400 if unknown). Except: `/api/auth/*`, `/api/hypervisors`, `/api/audit`, `/api/jobs/*`, `/api/users*` (global).
+`Authorization: Bearer <key>` header required (`X-TOTP` when TOTP is active). `?hv=<name>` on bound routes (400 if unknown). Except: `/api/auth/*`, `/api/hypervisors`, `/api/audit`, `/api/jobs/*`, `/api/users*`, `/api/edges*`, `/api/public-ips*` (global).
 
 <details>
 <summary>Route reference</summary>
@@ -23,7 +23,7 @@
 | GET | `/api/networks` | networks (+ POST create, POST `:net/:action`) |
 | GET | `/api/audit?limit=` | server log (admin) |
 | GET | `/api/jobs/:id` | backup/migration tracking |
-| POST | `/api/vms` | `{name, iso, diskSize:"40G", memory:"4G", cpu:2, owner?, backupQuota?}` |
+| POST | `/api/vms` | `{name, iso, diskSize:"40G", memory:"4G", cpu:2, owner?, backupQuota?, network?}` (`network`: admin, an existing libvirt network of the node, default `default`) |
 | POST | `/api/vms/define` | `{xml}` - adopt existing XML |
 | POST | `/api/vms/:name/action` | `{action: start\|shutdown\|reboot\|destroy\|suspend\|resume\|autostart\|noautostart}` |
 | POST | `/api/vms/:name/config` | `{cpu?, memory?}` (next boot) |
@@ -47,8 +47,27 @@
 | GET/PUT | `/api/vms/:name/schedule` | HH:MM + days scheduling |
 | POST | `/api/vms/:name/migrate` | `{dest?}` → live job |
 | GET | `/api/vms/:name/xml` | raw dumpxml |
-| DELETE | `/api/vms/:name?deleteStorage=true` | destroy + undefine + disk |
+| DELETE | `/api/vms/:name?deleteStorage=true` | destroy + undefine + disk (releases its public IP) |
+| GET | `/api/vms/:name/public-ip` | `{publicIp: {address, internal} \| null}` (full row for admins); also `publicIp` on each `/api/vms` row |
+| POST | `/api/vms/:name/public-ip` | `{address, dedicated?, internal?}` - assign (admin) |
+| DELETE | `/api/vms/:name/public-ip?force=1` | release (admin) |
 | * | `/api/containers*` | LXC containers through Incus (503 on a node without Incus) |
+
+Public IPs (admin, see [public-ips.md](public-ips.md)):
+
+| Method | Route | Usage |
+|---|---|---|
+| GET | `/api/edges/helper` | the `kisavm-edge` script shipped with this version (`helperSha256` in the list) |
+| GET / POST | `/api/edges` | list / add `{name, ssh:"kisavm@relay", node, subnet:"10.99.1.0/24", network:"pub-m", outIface?:"ens3", wgIface?:"wg0"}` (node network checked, SSH key generated, inactive) |
+| GET / PUT / DELETE | `/api/edges/:id` | detail / update (or `{active}` alone) / delete (refused while it carries addresses) |
+| POST | `/api/edges/:id/test` | host key fingerprint, then `kisavm-edge check` findings once trusted |
+| POST | `/api/edges/:id/trust` | `{fingerprint}` - pin the host key, activate |
+| POST | `/api/edges/:id/sync` | push the desired state again |
+| GET | `/api/edges/:id/status` | `kisavm-edge status` |
+| GET / POST | `/api/public-ips` | list / register `{address, edgeId, label?, notes?}` (public IPv4 only) |
+| GET / PUT / DELETE | `/api/public-ips/:addr` | detail / `{label?, notes?, edgeId?}` / delete (free only) |
+| POST | `/api/public-ips/:addr/assign` | `{vm, dedicated?, internal?}` |
+| POST | `/api/public-ips/:addr/release` | `{force?}` - edge first; refused (502) if unreachable unless `force` |
 
 Accounts (admin): `PUT /api/users/:id/vms {vms:[{vm, quota?}]}` (desired state), `POST /api/users/:id/enable`, `DELETE` = disable + revoke sessions.
 

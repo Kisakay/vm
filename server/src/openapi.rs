@@ -96,7 +96,7 @@ const OPS: &[Op] = &[
     op!("post", "/api/smtp-test", "Users", "Send SMTP test mail", ADMIN, body "{to}"),
     // ---- VMs ----
     op!("get", "/api/vms", "VMs", "List VMs (scoped to owned VMs for user role)", ALL, hv),
-    op!("post", "/api/vms", "VMs", "Create VM (or pending:true reservation)", ADMIN, hv, body "{name, iso?, method?, diskSize?, memory?, cpu?, owner?, backupQuota?}"),
+    op!("post", "/api/vms", "VMs", "Create VM (or pending:true reservation)", ADMIN, hv, body "{name, iso?, method?, diskSize?, memory?, cpu?, owner?, backupQuota?, network? (admin, default: default)}"),
     op!("post", "/api/vms/define", "VMs", "Adopt existing libvirt XML", ADMIN, hv, body "{xml, name?, owner?}"),
     op!("get", "/api/vms/pending", "VMs", "List pending reservations (own only for user)", ADMIN_USER, hv),
     op!("post", "/api/vms/pending/{id}/setup", "VMs", "Finalize reserved VM (owner installs software)", ADMIN_USER, hv, body "{method, iso?, cloud?}"),
@@ -119,7 +119,10 @@ const OPS: &[Op] = &[
     op!("get", "/api/vms/{name}/disks", "VMs", "File disks with virtual/used sizes", ADMIN, hv),
     op!("post", "/api/vms/{name}/disks/resize", "VMs", "Grow disk (shutoff VM, grow-only)", ADMIN, hv, body "{target?, size}"),
     op!("post", "/api/vms/{name}/reinstall", "VMs", "Destroy + reserve identical pending setup (owner reconfigures)", ADMIN_USER, hv),
-    op!("delete", "/api/vms/{name}", "VMs", "Destroy + undefine (+disk unless ?deleteStorage=false)", ADMIN, hv),
+    op!("delete", "/api/vms/{name}", "VMs", "Destroy + undefine (+disk unless ?deleteStorage=false; releases its public IP)", ADMIN, hv),
+    op!("get", "/api/vms/{name}/public-ip", "Public IPs", "Public IP of this VM ({address, internal} or null; full row for admins)", ALL, hv),
+    op!("post", "/api/vms/{name}/public-ip", "Public IPs", "Assign a free public IP to this VM (node of the edge only)", ADMIN, hv, body "{address, dedicated?, internal?}"),
+    op!("delete", "/api/vms/{name}/public-ip", "Public IPs", "Release this VM's public IP (?force=1 when the edge is unreachable)", ADMIN, hv),
     // ---- Backups (user: owned VMs) ----
     op!("get", "/api/vms/{name}/backups", "Backups", "List qcow2 backups", ALL, hv),
     op!("post", "/api/vms/{name}/backups", "Backups", "Run backup (stopped VM, rotation)", ADMIN_USER, hv),
@@ -166,6 +169,24 @@ const OPS: &[Op] = &[
     op!("post", "/api/hypervisors/{id}/test", "Hypervisors", "Probe node (virsh + host key fingerprint)", ADMIN),
     op!("post", "/api/hypervisors/{id}/trust", "Hypervisors", "Pin host key + activate", ADMIN, body "{fingerprint}"),
     op!("post", "/api/hypervisors/reload", "Hypervisors", "Reload nodes from DB", ADMIN),
+    // ---- Public IPs: edges (relay VPS) + addresses (global, admin) ----
+    op!("get", "/api/edges", "Public IPs", "List edges (+ publicKey, counts, last sync)", ADMIN),
+    op!("post", "/api/edges", "Public IPs", "Add edge (node network checked, SSH key generated, inactive until trust)", ADMIN, body "{name, ssh, node, subnet, network, outIface?, wgIface?}"),
+    op!("get", "/api/edges/helper", "Public IPs", "Download the edge helper script (sha256 in GET /api/edges)", ADMIN),
+    op!("get", "/api/edges/{id}", "Public IPs", "Edge detail", ADMIN),
+    op!("put", "/api/edges/{id}", "Public IPs", "Update edge, or toggle it with {active} alone (node/subnet/network locked while addresses are assigned)", ADMIN, body "{name?, ssh?, node?, subnet?, network?, outIface?, wgIface?} | {active}"),
+    op!("delete", "/api/edges/{id}", "Public IPs", "Delete edge (refused while it carries addresses)", ADMIN),
+    op!("post", "/api/edges/{id}/test", "Public IPs", "Host key fingerprint + `kisavm-edge check` findings once trusted", ADMIN),
+    op!("post", "/api/edges/{id}/trust", "Public IPs", "Pin the edge host key + activate", ADMIN, body "{fingerprint}"),
+    op!("post", "/api/edges/{id}/sync", "Public IPs", "Push the desired state again (`kisavm-edge apply`)", ADMIN),
+    op!("get", "/api/edges/{id}/status", "Public IPs", "`kisavm-edge status` (table loaded, managed addresses)", ADMIN),
+    op!("get", "/api/public-ips", "Public IPs", "List public IPs (+ edgeName, vmName)", ADMIN),
+    op!("post", "/api/public-ips", "Public IPs", "Register a public IPv4 on an edge", ADMIN, body "{address, edgeId, label?, notes?}"),
+    op!("get", "/api/public-ips/{addr}", "Public IPs", "Public IP detail", ADMIN),
+    op!("put", "/api/public-ips/{addr}", "Public IPs", "Label / notes, edge while free", ADMIN, body "{label?, notes?, edgeId?}"),
+    op!("delete", "/api/public-ips/{addr}", "Public IPs", "Delete a free public IP", ADMIN),
+    op!("post", "/api/public-ips/{addr}/assign", "Public IPs", "Assign to a VM: DHCP reservation, NIC on the edge network, edge state", ADMIN, body "{vm, dedicated?, internal?}"),
+    op!("post", "/api/public-ips/{addr}/release", "Public IPs", "Release (edge first; refused if unreachable unless force)", ADMIN, body "{force?}"),
     // ---- Host / jobs / misc ----
     op!("get", "/api/host/stats", "Host", "CPU/RAM/pool/network/uptime", ADMIN, hv),
     op!("get", "/api/host/net-history", "Host", "Background interface throughput (?range=live|1h|24h|7d)", ADMIN, hv),
@@ -175,7 +196,7 @@ const OPS: &[Op] = &[
     op!("post", "/api/live-ticket", "Misc", "Ticket for /ws/live inventory channel", ALL, hv),
 ];
 
-const TAG_ORDER: [&str; 14] = ["Onboarding", "Auth", "Account", "Users", "VMs", "Backups", "Snapshots", "Containers", "ISOs", "Networks", "Hypervisors", "Host", "Jobs", "Misc"];
+const TAG_ORDER: [&str; 15] = ["Onboarding", "Auth", "Account", "Users", "VMs", "Backups", "Snapshots", "Containers", "ISOs", "Networks", "Public IPs", "Hypervisors", "Host", "Jobs", "Misc"];
 
 /// `{name}` path parameters, in order.
 fn path_params(path: &str) -> Vec<&str> {

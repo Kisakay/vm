@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 mod hypervisors;
+mod pubip;
 mod sessions;
 mod ssh_keys;
 mod tokens;
@@ -22,6 +23,8 @@ mod tests;
 // Public API for the route modules (unused until they are ported).
 #[allow(unused_imports)]
 pub use hypervisors::{HypervisorPatch, HypervisorRow};
+#[allow(unused_imports)]
+pub use pubip::{Assignment, EdgeDef, EdgeRow, PublicIpRow};
 #[allow(unused_imports)]
 pub use sessions::SessionRow;
 #[allow(unused_imports)]
@@ -143,6 +146,20 @@ const SCHEMA: &[&str] = &[
     id TEXT PRIMARY KEY, display TEXT UNIQUE NOT NULL, description TEXT NOT NULL DEFAULT '',
     expires_at TEXT, owner TEXT NOT NULL, cpu INTEGER NOT NULL, mem INTEGER NOT NULL,
     disk INTEGER NOT NULL, pool TEXT NOT NULL DEFAULT 'default', quota INTEGER, created_at INTEGER NOT NULL);",
+    // Public IPs relayed by an edge VPS (KisaVM 2.2, docs/public-ips.md).
+    "CREATE TABLE IF NOT EXISTS edges(
+    id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, ssh TEXT NOT NULL,
+    out_iface TEXT NOT NULL DEFAULT 'ens3', wg_iface TEXT NOT NULL DEFAULT 'wg0',
+    node TEXT NOT NULL, subnet TEXT NOT NULL, network TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 0, sync_ok INTEGER, sync_at INTEGER NOT NULL DEFAULT 0,
+    sync_error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS public_ips(
+    address TEXT PRIMARY KEY, edge_id TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '', vm TEXT, hv TEXT, internal TEXT, mac TEXT,
+    nic_added INTEGER NOT NULL DEFAULT 0, dedicated INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_pubip_vm ON public_ips(vm) WHERE vm IS NOT NULL;",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_pubip_internal ON public_ips(edge_id, internal) WHERE internal IS NOT NULL;",
 ];
 
 /// Additive column migrations: (table, column, DDL) - `ensureUserColumns` +

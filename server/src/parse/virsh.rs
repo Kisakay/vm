@@ -381,16 +381,16 @@ pub struct Graphics {
     pub passwd: bool,
 }
 
-struct Attr<'a> {
-    name: &'a str,
-    value: &'a str,
+pub(crate) struct Attr<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) value: &'a str,
     /// Byte span in the tag, *including* the leading whitespace.
     span: (usize, usize),
 }
 
 /// Byte ranges of every `<tag …>` element start, scanning quoted attribute
 /// values properly (a raw `>` inside a value does not end the tag).
-fn find_tags(xml: &str, tag: &str) -> Vec<(usize, usize)> {
+pub(crate) fn find_tags(xml: &str, tag: &str) -> Vec<(usize, usize)> {
     let b = xml.as_bytes();
     let open = format!("<{tag}");
     let mut out = Vec::new();
@@ -425,7 +425,12 @@ fn find_tags(xml: &str, tag: &str) -> Vec<(usize, usize)> {
 }
 
 /// Attributes of a start tag (`<name a='1' b="2"/>`).
-fn tag_attrs(tag: &str) -> Vec<Attr<'_>> {
+/// Value of attribute `name` in a start tag.
+pub(crate) fn attr_of<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    tag_attrs(tag).into_iter().find(|a| a.name == name).map(|a| a.value)
+}
+
+pub(crate) fn tag_attrs(tag: &str) -> Vec<Attr<'_>> {
     let b = tag.as_bytes();
     let mut i = 1;
     while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' && b[i] != b'/' {
