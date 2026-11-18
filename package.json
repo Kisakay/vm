@@ -8,6 +8,7 @@
     "dev": "cd server && cargo run -- serve",
     "test": "(cd server && cargo test) && bun run test:front",
     "test:front": "bun test public/ts",
+    "test:edge": "sh edge/tests/run.sh",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json",
     "sprite": "scripts/sprite.sh"
   },

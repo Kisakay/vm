@@ -61,6 +61,7 @@ With Nix: `nix build` produces the binary with its assets, `nix develop` gives a
 | [docs/host-setup.md](docs/host-setup.md) | Prepare a hypervisor (Debian/NixOS, pools, remote mode, firewall) |
 | [docs/deployment.md](docs/deployment.md) | Run the panel: environment reference, NixOS module, reverse proxy, security, upgrading from 1.x |
 | [docs/architecture.md](docs/architecture.md) | How the server is organised: request flow, auth, background tasks, WebSockets, tests |
+| [docs/public-ips.md](docs/public-ips.md) | Give a VM its own public IPv4 through an edge VPS (WireGuard + `kisavm-edge` helper) |
 | [docs/api.md](docs/api.md) | REST routes, WebSockets and the `vm` CLI (live reference at `/docs`) |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
 

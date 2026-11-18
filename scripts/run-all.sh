@@ -48,6 +48,7 @@ if command -v "$BUN_BIN" >/dev/null; then
   run_suite "front:unit" "$BUN_BIN" run test:front
   run_suite "front:typecheck" "$BUN_BIN" run typecheck
 fi
+run_suite "edge:helper" sh edge/tests/run.sh
 run_suite "smoke:onboarding" sh -c "curl -fsS '$PROD/api/onboarding' | grep -q '\"ok\":true'"
 
 T=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)

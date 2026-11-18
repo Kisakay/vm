@@ -19,6 +19,7 @@ browser ──HTTP/WS──▶ kisavm ──spawn──▶ virsh -c qemu+ssh://n
 | Auth | `auth.rs` (API keys, single-use TOTP, sessions memory + SQLite, rate limiting, trusted client IP), `accounts.rs` (public login / reset routes, argon2id + bcrypt verification), `onboarding.rs`, `tickets.rs` (WebSocket tickets) |
 | Data | `db/` (accounts DB: users, sessions, tokens, SSH keys, VM ownership/quotas/meta/names, pending VMs, nodes), `metrics.rs` (stats DB + recorder) |
 | Hypervisors | `hv.rs` (live node registry), `hv_mgmt.rs` (DB ↔ registry, SSH client config, node validation), `probe.rs`, `exec.rs` (process spawning with timeouts, quoting, `virsh -c` URIs) |
+| Public IPs | `pubip.rs` (validation, internal address allocation, `virsh net-update`/`attach-device`, desired state pushed over SSH to `edge/kisavm-edge`), `routes/pubip.rs`, `db/pubip.rs` - see [public-ips.md](public-ips.md) |
 | VMs | `vms.rs` (inventory, owner checks, pending setups), `storage.rs` (pools, backups, snapshots, per-VM disk-job lock), `cloud.rs` (cloud-init seeds, base images), `jobs.rs` (job table, SSRF-guarded downloads), `scheduler.rs` (scheduled actions, expirations) |
 | Live | `ws.rs` (VNC/SPICE byte bridge, serial console, stats and live channels), `ssh_serial.rs` (built-in SSH server → serial console), `host.rs` (host stats) |
 | Mail & misc | `smtp.rs` (lettre transport + templates), `mailer.rs`, `avatars.rs`, `audit.rs` (JSONL audit, webhooks, shared HTTP client), `openapi.rs` |

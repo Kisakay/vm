@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - public IPs
+
+- **Public IPs through an edge VPS** (`docs/public-ips.md`): declare relay VPSes (SSH key per edge, host key trusted like nodes), register public IPv4 addresses, assign them to VMs (DHCP reservation + NIC on the edge network with anti-spoofing, optional "public IP only"), release them; new admin screen `#/public-ips`, public IP section on the VM page, network choice in the creation wizard.
+- **`edge/kisavm-edge`**: auditable POSIX sh + nft helper installed on the VPS behind a single sudoers line; strict JSON input, own nftables table loaded atomically, managed /32 addresses, boot restore unit, `status` / `check` / `uninstall`; shell test harness with a real `nft -c` and an end-to-end run in a network namespace.
+
 ## 2.1.0 - new panel, LXC containers
 
 - **Panel rewritten from scratch** (identity "Slate"): machines shown as rack units with LEDs and segmented meters, a framework-free core (`h()` DOM builder with no `innerHTML`, signals, per-view cleanup, typed i18n), a component kit, every screen rebuilt and checked at 1280/360 px in both themes. Fixes found on the way: TOTP sign-in never worked in the old panel, the admin-claim screen was unreachable, ISO uploads with spaces in the name failed.
