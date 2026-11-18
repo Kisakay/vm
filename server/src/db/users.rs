@@ -314,6 +314,7 @@ impl Db {
         tx.execute("DELETE FROM acct_tokens WHERE user_id = ?", [id])?;
         tx.execute("DELETE FROM user_ssh_keys WHERE user_id = ?", [id])?;
         tx.execute("DELETE FROM user_sessions WHERE user_id = ?", [id])?;
+        tx.execute("DELETE FROM api_tokens WHERE user_id = ?", [id])?;
         tx.execute("DELETE FROM email_changes WHERE user_id = ?", [id])?;
         tx.execute("DELETE FROM vm_owners WHERE user_id = ?", [id])?;
         let n = tx.execute("DELETE FROM users WHERE id = ?", [id])?;

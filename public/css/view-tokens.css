@@ -1,0 +1,140 @@
+/* ------------------------------------------------------------------------
+   Personal API tokens - #/settings?tab=tokens and the accounts dialog.
+   Blocks: tok (list row, on top of set-item), tok-reveal (one-time card),
+   tok-form / tok-scopes / tok-group / tok-scope (creation dialog).
+   ------------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------ list */
+.tok__scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.tok__scopes .tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tok--expired .set-item__title,
+.tok--expired .tok__scopes {
+  opacity: 0.6;
+}
+
+/* ------------------------------------------------------- reveal card */
+.tok-reveal {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--seam);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r1);
+  background: var(--granite);
+  min-width: 0;
+}
+.tok-reveal__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tok-reveal__title .ic {
+  color: var(--accent-text);
+  flex: none;
+}
+.tok-reveal__hint {
+  color: var(--lichen-grey);
+  font-size: var(--fs-14);
+  max-width: 75ch;
+}
+.tok-reveal__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.tok-reveal .code__pre {
+  font-size: var(--fs-12);
+}
+
+/* ----------------------------------------------------- create dialog */
+.tok-form .field[hidden] {
+  display: none;
+}
+.tok-scopes {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.tok-scopes__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.tok-scopes__head .field__label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: 0;
+}
+.tok-scopes__n {
+  color: var(--lichen-grey);
+  font-size: var(--fs-14);
+  font-weight: 400;
+}
+.tok-group {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--seam);
+  min-width: 0;
+}
+.tok-group__title {
+  padding: 0;
+  font-family: var(--font-sign);
+  font-weight: 600;
+  font-size: var(--fs-16);
+}
+.tok-group--admin .tok-group__title {
+  color: var(--accent-text);
+}
+.tok-group__desc {
+  color: var(--lichen-grey);
+  font-size: var(--fs-14);
+}
+.tok-group__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3) var(--s5);
+}
+@media (min-width: 720px) {
+  .tok-group__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.tok-scope {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+}
+.tok-scope .check__box {
+  flex: none;
+}
+.tok-scope__id {
+  margin-left: 28px;
+  color: var(--lichen-grey);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .tok-scope .check {
+    min-height: var(--hit);
+  }
+}

@@ -81,6 +81,13 @@ const OPS: &[Op] = &[
     op!("delete", "/api/auth/avatar", "Account", "Delete own avatar", ACCOUNT),
     op!("get", "/api/avatar/me", "Account", "Get own avatar image", ACCOUNT),
     op!("get", "/api/avatar/{id}", "Account", "Get avatar by user id (auth-free img URL)", &["public", "admin", "reader", "user"]),
+    // ---- Personal access tokens (creation / revocation: session only)
+    op!("get", "/api/auth/scopes", "Account", "Scope catalogue the caller's role may grant (FR/EN labels)", ALL),
+    op!("get", "/api/auth/tokens", "Account", "List own personal access tokens (never the secret)", ACCOUNT),
+    op!("post", "/api/auth/tokens", "Account", "Create a personal access token - the secret is returned ONCE (max 20 active)", ACCOUNT, body "{name, scopes:[…], expiresInDays? | expiresAt?(ms)}"),
+    op!("delete", "/api/auth/tokens/{id}", "Account", "Revoke own personal access token", ACCOUNT),
+    op!("get", "/api/users/{id}/tokens", "Users", "List an account's personal access tokens", ADMIN),
+    op!("delete", "/api/users/{id}/tokens/{tokenId}", "Users", "Revoke an account's personal access token", ADMIN),
     // ---- Users (admin) ----
     op!("get", "/api/users", "Users", "List accounts (+ owned VMs)", ADMIN),
     op!("post", "/api/users", "Users", "Create account (invite mail)", ADMIN, body "{email, role?, first_name?, last_name?}"),
@@ -203,6 +210,23 @@ fn path_params(path: &str) -> Vec<&str> {
     path.split('/').filter_map(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}'))).collect()
 }
 
+const DESCRIPTION: &str = "Multi-host QEMU/KVM + LXC dashboard API.
+
+## Authentication
+`Authorization: Bearer <credential>`, one of:
+- **session** - returned by `POST /api/auth/user-login` (account) or `POST /api/auth/login` (API key);
+- **API key** - `vm_…` server key (`admin` or `reader`), plus the `X-TOTP` header when TOTP is enforced;
+- **personal access token (PAT)** - `kvm_pat_<id>_<secret>`, created by an account in Settings → API tokens (shown once). No `X-TOTP`.
+
+## Permissions of a personal access token
+1. **Role** - the owner's *current* role, read on every request (`admin` or `user`). A disabled account's tokens stop working; a password reset or a disabled account revokes them.
+2. **Scopes the role allows** - `user` accounts may hold the `user` scopes; admins may also hold the `admin:*` scopes (catalogue: `x-kisavm-scopes` at the root of this document, `GET /api/auth/scopes`).
+3. **Effective scopes** = token scopes ∩ scopes the role allows: an admin token whose owner is demoted loses its `admin:*` scopes immediately.
+4. **Operation** - each operation lists the scope a PAT needs (`x-kisavm-scopes`, `patAuth` requirement) and the roles that can hold it (`x-kisavm-roles`). Operations without a scope (credentials, sessions, token management) are session-only; anything else is refused to PATs (fail closed).
+5. **Ownership** - unchanged: a `user` token only ever reaches the machines assigned to its account.
+
+Denied scope → `403 token scope required: <scope>` (audited, rate-limited).";
+
 pub fn document() -> Value {
     let mut paths: Map<String, Value> = Map::new();
     for op in OPS {
@@ -214,18 +238,28 @@ pub fn document() -> Value {
             params.push(json!({ "name": "hv", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Hypervisor name (multi-node setups)" }));
         }
         let public = op.roles.contains(&"public");
+        // PAT requirements come from scopes::ROUTES (an operation missing
+        // there is session-only, like the gateway does).
+        let access = crate::scopes::rule_of(op.m, op.path).map(|r| r.access).unwrap_or(crate::scopes::Access::Session);
+        let (pat_scopes, security) = match access {
+            _ if public => (vec![], json!([])),
+            crate::scopes::Access::Scope(s) => (vec![s], json!([{ "sessionAuth": [] }, { "apiKeyAuth": [] }, { "patAuth": [s] }])),
+            _ => (vec![], json!([{ "sessionAuth": [] }, { "apiKeyAuth": [] }])),
+        };
         let mut o = json!({
             "tags": [op.tag],
             "summary": op.summary,
             "x-roles": op.roles,
+            "x-kisavm-scopes": pat_scopes,
+            "x-kisavm-roles": crate::scopes::pat_roles(access),
             "responses": {
                 "200": { "description": "OK - {ok:true, …}" },
                 "400": { "description": "Bad request - {ok:false, error}" },
                 "401": { "description": "Missing/invalid bearer" },
-                "403": { "description": "Role or ownership insufficient" },
+                "403": { "description": "Role, ownership or token scope insufficient" },
                 "429": { "description": "Rate-limited" },
             },
-            "security": if public { json!([]) } else { json!([{ "bearerAuth": [] }]) },
+            "security": security,
         });
         if !params.is_empty() {
             o["parameters"] = Value::Array(params);
@@ -241,15 +275,18 @@ pub fn document() -> Value {
         "info": {
             "title": "KisaVM API",
             "version": crate::config::cfg().app_version,
-            "description": "Multi-host QEMU/KVM dashboard API. Auth: Authorization: Bearer <key|session>, plus X-TOTP header when TOTP is enforced.",
+            "description": DESCRIPTION,
         },
         "servers": [{ "url": "/", "description": "This panel" }],
         "tags": TAG_ORDER.iter().map(|n| json!({ "name": n })).collect::<Vec<_>>(),
         "paths": paths,
+        "x-kisavm-scopes": crate::scopes::SCOPES.iter().map(crate::scopes::scope_json).collect::<Vec<_>>(),
         "components": {
             "securitySchemes": {
-                "bearerAuth": { "type": "http", "scheme": "bearer", "description": "API key (vm_…) or 12h session token" },
-                "totpHeader": { "type": "apiKey", "in": "header", "name": "X-TOTP", "description": "6-digit code when TOTP is enforced" },
+                "sessionAuth": { "type": "http", "scheme": "bearer", "description": "Account session token (sign-in); no X-TOTP needed" },
+                "apiKeyAuth": { "type": "http", "scheme": "bearer", "description": "Server API key (vm_…, admin or reader), plus X-TOTP when TOTP is enforced" },
+                "patAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "kvm_pat_<id>_<secret>", "description": "Personal access token of an account; the requirement lists the scope it needs (x-kisavm-scopes)" },
+                "totpHeader": { "type": "apiKey", "in": "header", "name": "X-TOTP", "description": "6-digit code when TOTP is enforced (API keys only)" },
             },
         },
     })
@@ -308,7 +345,59 @@ mod tests {
         for path in ["/api/auth/user-login", "/api/auth/set-password", "/api/auth/reset-request", "/api/onboarding/admin", "/api/onboarding/hypervisor", "/api/onboarding/finish"] {
             assert_eq!(p[path]["post"]["security"], json!([]), "{path}");
         }
-        assert_eq!(p["/api/users"]["get"]["security"][0]["bearerAuth"], json!([]));
+        assert_eq!(p["/api/users"]["get"]["security"][0]["sessionAuth"], json!([]));
         assert!(p["/api/vms"]["get"]["parameters"].as_array().unwrap().iter().any(|x| x["name"] == "hv"));
+    }
+
+    /// The PAT route table and the documented operations are the same set:
+    /// a new endpoint must say what a token needs (or that it is
+    /// session-only), and a rule cannot outlive its endpoint.
+    #[test]
+    fn every_operation_has_a_scope_rule_and_vice_versa() {
+        let ops: HashSet<(&str, &str)> = OPS.iter().map(|o| (o.m, o.path)).collect();
+        let rules: HashSet<(&str, &str)> = crate::scopes::ROUTES.iter().map(|r| (r.m, r.path)).collect();
+        let undocumented: Vec<_> = rules.difference(&ops).collect();
+        let unruled: Vec<_> = ops.difference(&rules).collect();
+        assert!(undocumented.is_empty(), "rules without an OpenAPI operation: {undocumented:?}");
+        assert!(unruled.is_empty(), "operations without a scope rule in scopes::ROUTES: {unruled:?}");
+        // Public operations agree on both sides.
+        for op in OPS {
+            let public = op.roles.contains(&"public") && op.roles.len() == 1;
+            let rule = crate::scopes::rule_of(op.m, op.path).unwrap();
+            if public {
+                assert_eq!(rule.access, crate::scopes::Access::Public, "{} {}", op.m, op.path);
+            }
+        }
+    }
+
+    #[test]
+    fn scopes_are_documented_per_operation() {
+        let d = document();
+        let p = &d["paths"];
+        let vm = &p["/api/vms/{name}/action"]["post"];
+        assert_eq!(vm["x-kisavm-scopes"], json!(["vms:power"]));
+        assert_eq!(vm["x-kisavm-roles"], json!(["user", "admin"]));
+        assert_eq!(vm["security"][2]["patAuth"], json!(["vms:power"]));
+        let a = &p["/api/audit"]["get"];
+        assert_eq!((a["x-kisavm-scopes"].clone(), a["x-kisavm-roles"].clone()), (json!(["admin:audit"]), json!(["admin"])));
+        // Session-only: no patAuth requirement.
+        let t = &p["/api/auth/tokens"]["post"];
+        assert_eq!(t["x-kisavm-scopes"], json!([]));
+        assert!(t["security"].as_array().unwrap().iter().all(|s| s.get("patAuth").is_none()));
+        // Every non-public operation carries the session requirement; every
+        // scope named in an operation exists in the root catalogue.
+        let catalogue: HashSet<String> = d["x-kisavm-scopes"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(catalogue.len(), crate::scopes::SCOPES.len());
+        for (path, item) in p.as_object().unwrap() {
+            for (m, o) in item.as_object().unwrap() {
+                for s in o["x-kisavm-scopes"].as_array().unwrap() {
+                    assert!(catalogue.contains(s.as_str().unwrap()), "{m} {path}");
+                }
+            }
+        }
+        for k in ["sessionAuth", "apiKeyAuth", "patAuth"] {
+            assert!(d["components"]["securitySchemes"][k].is_object(), "{k}");
+        }
+        assert!(d["info"]["description"].as_str().unwrap().contains("token scopes ∩"));
     }
 }

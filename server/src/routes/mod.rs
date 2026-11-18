@@ -8,5 +8,6 @@ pub mod misc;
 pub mod networks;
 pub mod pubip;
 pub mod self_;
+pub mod tokens;
 pub mod users;
 pub mod vms;

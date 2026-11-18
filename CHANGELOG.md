@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased - public IPs
+## Unreleased
 
+- **Personal API tokens**: every account can create scoped tokens (`kvm_pat_…`) in *Settings → API tokens* - name, expiry, permissions from a catalogue of user scopes (`vms:read`, `vms:power`, `containers:shell`…) and, for admins, `admin:*` scopes. Shown once, stored hashed, 20 active per account. A token acts with its owner's current role (token scopes ∩ role, re-checked on every request: a demoted admin's token loses its admin scopes), keeps the usual ownership rules, needs no TOTP code, and can never create or revoke tokens. Every API operation maps to one scope in a single table; unknown routes are refused. Admins list and revoke an account's tokens in *Accounts*; tokens are revoked when an account is disabled, deleted or its password reset. See [docs/api.md](docs/api.md#personal-api-tokens).
+- **OpenAPI**: `sessionAuth` / `apiKeyAuth` / `patAuth` security schemes, per-operation `x-kisavm-scopes` and `x-kisavm-roles` generated from the scope table, permission logic in the document description; `/docs` shows the scope of each operation.
 - **Public IPs through an edge VPS** (`docs/public-ips.md`): declare relay VPSes (SSH key per edge, host key trusted like nodes), register public IPv4 addresses, assign them to VMs (DHCP reservation + NIC on the edge network with anti-spoofing, optional "public IP only"), release them; new admin screen `#/public-ips`, public IP section on the VM page, network choice in the creation wizard.
 - **`edge/kisavm-edge`**: auditable POSIX sh + nft helper installed on the VPS behind a single sudoers line; strict JSON input, own nftables table loaded atomically, managed /32 addresses, boot restore unit, `status` / `check` / `uninstall`; shell test harness with a real `nft -c` and an end-to-end run in a network namespace.
 
