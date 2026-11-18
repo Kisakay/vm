@@ -1,1 +1,1 @@
-{"version":1,"subnet":"10.99.1.0/24","outIface":"ens3","wgIface":"wg0","mappings":[{"public":"11.22.34.85","internal":"10.99.1.2"},{"public":"11.22.35.9","internal":"10.99.1.3"}]}
+{"version":1,"subnet":"10.99.1.0/24","outIface":"ens3","wgIface":"wg0","mappings":[{"public":"11.22.33.34","internal":"10.99.1.2"},{"public":"11.22.35.9","internal":"10.99.1.3"}]}

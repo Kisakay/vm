@@ -9,13 +9,13 @@ table ip kisavm_pubip {
 
 	chain prerouting {
 		type nat hook prerouting priority dstnat - 10; policy accept;
-		iifname "ens3" ip daddr 11.22.34.85 dnat to 10.99.1.2
+		iifname "ens3" ip daddr 11.22.33.34 dnat to 10.99.1.2
 		iifname "ens3" ip daddr 11.22.35.9 dnat to 10.99.1.3
 	}
 
 	chain postrouting {
 		type nat hook postrouting priority srcnat - 10; policy accept;
-		oifname "ens3" ip saddr 10.99.1.2 snat to 11.22.34.85
+		oifname "ens3" ip saddr 10.99.1.2 snat to 11.22.33.34
 		oifname "ens3" ip saddr 10.99.1.3 snat to 11.22.35.9
 	}
 

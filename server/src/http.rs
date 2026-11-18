@@ -458,7 +458,7 @@ mod tests {
         assert!(user_forbidden(&Method::GET, "/api/containers/images"));
         assert!(!user_forbidden(&Method::POST, "/api/containers/web/action"));
         assert!(user_forbidden(&Method::GET, "/api/edges"));
-        assert!(user_forbidden(&Method::POST, "/api/public-ips/11.22.34.85/assign"));
+        assert!(user_forbidden(&Method::POST, "/api/public-ips/11.22.33.34/assign"));
         assert!(!user_forbidden(&Method::GET, "/api/vms/web/public-ip"));
     }
 }

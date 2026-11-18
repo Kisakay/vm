@@ -55,13 +55,13 @@ async fn e2e_public_ips() {
     // 2. Public IPs.
     let r = srv.k("POST", "/api/public-ips", Some(json!({"address":"192.168.1.10","edgeId":eid}))).await;
     c.ok(r["ok"] != true, "private IP refused");
-    let r = srv.k("POST", "/api/public-ips", Some(json!({"address":"11.22.34.85","edgeId":eid,"label":"client A"}))).await;
+    let r = srv.k("POST", "/api/public-ips", Some(json!({"address":"11.22.33.34","edgeId":eid,"label":"client A"}))).await;
     c.ok(r["ok"] == true && r["publicIp"]["vm"].is_null(), "IP added (free)");
     let r = srv.k("POST", "/api/public-ips", Some(json!({"address":"11.22.35.9","edgeId":eid}))).await;
     c.ok(r["ok"] == true, "second IP added");
 
     // 3. Assignment refused until the host key is approved.
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/assign", Some(json!({"vm":"rent-vm"}))).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"rent-vm"}))).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("not trusted"), "assignment before trust → refused");
     c.ok(!read(st.join("nethosts")).contains("10.99.1.3"), "no DHCP reservation created");
 
@@ -80,11 +80,11 @@ async fn e2e_public_ips() {
     c.ok(ssh_log.contains("StrictHostKeyChecking=yes") && ssh_log.contains(&format!("edge-{eid}")) && ssh_log.contains("-- sudo -n /usr/local/sbin/kisavm-edge check"), "ssh: relay key, strict host, constant command");
 
     // 5. Assignment to rent-vm, dedicated mode.
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/assign", Some(json!({"vm":"a;b"}))).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"a;b"}))).await;
     c.ok(r["ok"] != true, "hostile VM name → 400");
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/assign", Some(json!({"vm":"rent-vm","internal":"10.99.1.1"}))).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"rent-vm","internal":"10.99.1.1"}))).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("not a host address"), "internal address = gateway → 400");
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/assign", Some(json!({"vm":"rent-vm","dedicated":true}))).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"rent-vm","dedicated":true}))).await;
     c.ok(r["ok"] == true, format!("assignment {r}"));
     let a = &r["assignment"];
     c.ok(a["internal"] == "10.99.1.3", "internal address: first free outside the dynamic range (.3)");
@@ -97,25 +97,25 @@ async fn e2e_public_ips() {
     let calls = read(st.join("calls.log"));
     c.ok(calls.contains("--config") && !calls.lines().any(|l| l.starts_with("attach-device") && l.contains("--live")), "VM stopped: persistent change only");
     let s1 = state_json(&st);
-    c.ok(s1["mappings"] == json!([{"public":"11.22.34.85","internal":"10.99.1.3"}]) && s1["subnet"] == "10.99.1.0/24", format!("state pushed to the relay (validated by the helper) {s1}"));
-    c.ok(read(st.join("edge-table.nft")).contains("iifname \"ens3\" ip daddr 11.22.34.85 dnat to 10.99.1.3"), "nft table rendered by the real helper");
+    c.ok(s1["mappings"] == json!([{"public":"11.22.33.34","internal":"10.99.1.3"}]) && s1["subnet"] == "10.99.1.0/24", format!("state pushed to the relay (validated by the helper) {s1}"));
+    c.ok(read(st.join("edge-table.nft")).contains("iifname \"ens3\" ip daddr 11.22.33.34 dnat to 10.99.1.3"), "nft table rendered by the real helper");
 
     // 6. VM view, inventory, safeguards.
     let v = srv.k("GET", "/api/vms/rent-vm/public-ip", None).await;
-    c.ok(v["publicIp"]["address"] == "11.22.34.85" && v["publicIp"]["internal"] == "10.99.1.3", "GET /api/vms/:name/public-ip");
+    c.ok(v["publicIp"]["address"] == "11.22.33.34" && v["publicIp"]["internal"] == "10.99.1.3", "GET /api/vms/:name/public-ip");
     let inv = srv.k("GET", "/api/vms", None).await;
     let row = inv["vms"].as_array().and_then(|a| a.iter().find(|v| v["name"] == "rent-vm").cloned()).unwrap_or(Value::Null);
-    c.ok(row["publicIp"]["address"] == "11.22.34.85", "inventory: publicIp on the VM");
+    c.ok(row["publicIp"]["address"] == "11.22.33.34", "inventory: publicIp on the VM");
     let r = srv.k("POST", "/api/public-ips/11.22.35.9/assign", Some(json!({"vm":"rent-vm"}))).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("already has"), "only one public IP per VM");
     let r = srv.k("POST", "/api/vms/rent-vm/migrate", Some(json!({"dest":"qemu+ssh://root@h3/system"}))).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("public IP"), "migration refused while the IP is assigned");
-    let r = srv.k("DELETE", "/api/public-ips/11.22.34.85", None).await;
+    let r = srv.k("DELETE", "/api/public-ips/11.22.33.34", None).await;
     c.ok(r["ok"] != true, "deleting an assigned IP refused");
 
     // 7. Unreachable relay: release refused (nothing changes), sync fails.
     std::fs::write(st.join("edge-down"), "").unwrap();
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/release", None).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/release", None).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("nothing was changed"), "unreachable relay → release refused");
     c.ok(read(st.join("nethosts")).contains("10.99.1.3"), "reservation intact");
     let r = srv.k("POST", &format!("/api/edges/{eid}/sync"), None).await;
@@ -125,13 +125,13 @@ async fn e2e_public_ips() {
     std::fs::remove_file(st.join("edge-down")).unwrap();
 
     // 8. Release: relay first, then reservation, card, default card restored.
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/release", None).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/release", None).await;
     c.ok(r["ok"] == true && r["released"] == true, format!("release {r}"));
     c.ok(state_json(&st)["mappings"] == json!([]), "relay: no more mappings");
     c.ok(!read(st.join("nethosts")).contains("10.99.1.3"), "DHCP reservation removed");
     let ifs = read(st.join("ifaces/rent-vm"));
     c.ok(!ifs.contains("pub-m") && ifs.contains("network default"), "pub-m card removed, default card re-attached");
-    let r = srv.k("POST", "/api/public-ips/11.22.34.85/release", None).await;
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/release", None).await;
     c.ok(r["ok"] == true && r["released"] == false, "idempotent release");
     let v = srv.k("GET", "/api/vms/rent-vm/public-ip", None).await;
     c.ok(v["publicIp"].is_null(), "VM without public IP");
@@ -157,7 +157,7 @@ async fn e2e_public_ips() {
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("network 'nope' not found"), "creation: unknown network → 400");
 
     // 12. Cleanup: IP then relay.
-    for a in ["11.22.34.85", "11.22.35.9"] {
+    for a in ["11.22.33.34", "11.22.35.9"] {
         let r = srv.k("DELETE", &format!("/api/public-ips/{a}"), None).await;
         c.ok(r["ok"] == true, format!("IP {a} deleted"));
     }

@@ -500,24 +500,24 @@ mod tests {
         let d = Db::open_in_memory().unwrap();
         let e = edge(&d);
         let add = |addr: &str| json!({"address": addr, "edgeId": e.id, "label": "leased vm"}).to_string();
-        for bad_addr in ["10.0.0.1", "192.168.1.1", "100.64.1.1", "224.0.0.1", "11.22.34.085", "11.22.34.85/32", "nope", "2001:db8::1"] {
+        for bad_addr in ["10.0.0.1", "192.168.1.1", "100.64.1.1", "224.0.0.1", "11.22.33.034", "11.22.33.34/32", "nope", "2001:db8::1"] {
             let (st, _) = run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &add(bad_addr)), &d).await;
             assert_eq!(st, 400, "{bad_addr}");
         }
-        let (st, j) = run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &add("11.22.34.85")), &d).await;
+        let (st, j) = run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &add("11.22.33.34")), &d).await;
         assert_eq!((st, j["publicIp"]["edgeName"].as_str()), (200, Some("relay1")));
-        assert_eq!(run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &add("11.22.34.85")), &d).await.0, 409);
+        assert_eq!(run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &add("11.22.33.34")), &d).await.0, 409);
         let bad_edge = json!({"address":"11.22.35.9","edgeId":"ffff"}).to_string();
         assert_eq!(run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &bad_edge), &d).await.0, 404);
         let ctl = json!({"address":"11.22.35.9","edgeId": e.id, "label":"a\u{7}b"}).to_string();
         assert_eq!(run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips", &ctl), &d).await.0, 400);
         // Update label; path address validated.
-        let (st, j) = run_c(&ctx_key(Role::Admin, "PUT", "/api/public-ips/11.22.34.85", r#"{"label":"client A"}"#), &d).await;
+        let (st, j) = run_c(&ctx_key(Role::Admin, "PUT", "/api/public-ips/11.22.33.34", r#"{"label":"client A"}"#), &d).await;
         assert_eq!((st, j["publicIp"]["label"].as_str()), (200, Some("client A")));
-        assert_eq!(run_c(&ctx_key(Role::Admin, "GET", "/api/public-ips/11.22.34.999", ""), &d).await.0, 400);
+        assert_eq!(run_c(&ctx_key(Role::Admin, "GET", "/api/public-ips/11.22.33.999", ""), &d).await.0, 400);
         // Assigned → cannot be deleted, edge cannot be deleted.
-        d.set_assignment("11.22.34.85", &crate::db::Assignment { vm: "u1".into(), hv: "h2".into(), internal: "10.99.1.2".into(), mac: "52:54:00:aa:bb:cc".into(), nic_added: false, dedicated: false }).unwrap();
-        assert_eq!(run_c(&ctx_key(Role::Admin, "DELETE", "/api/public-ips/11.22.34.85", ""), &d).await.0, 409);
+        d.set_assignment("11.22.33.34", &crate::db::Assignment { vm: "u1".into(), hv: "h2".into(), internal: "10.99.1.2".into(), mac: "52:54:00:aa:bb:cc".into(), nic_added: false, dedicated: false }).unwrap();
+        assert_eq!(run_c(&ctx_key(Role::Admin, "DELETE", "/api/public-ips/11.22.33.34", ""), &d).await.0, 409);
         assert_eq!(run_c(&ctx_key(Role::Admin, "DELETE", &format!("/api/edges/{}", e.id), ""), &d).await.0, 409);
         // A second edge on the same node network is refused (before any I/O).
         let dup = json!({"name":"relay2","ssh":"k@h","node":"h2","subnet":"10.99.9.0/24","network":"pub-m"}).to_string();
@@ -530,7 +530,7 @@ mod tests {
         assert_eq!((j["edges"][0]["ips"].as_u64(), j["edges"][0]["assigned"].as_u64()), (Some(1), Some(1)));
         assert_eq!(j["edges"][0]["host"], "relay.example");
         // Release of an edge that is not trusted fails closed (nothing changes).
-        let (st, j) = run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips/11.22.34.85/release", "{}"), &d).await;
+        let (st, j) = run_c(&ctx_key(Role::Admin, "POST", "/api/public-ips/11.22.33.34/release", "{}"), &d).await;
         assert_eq!(st, 502, "{j}");
         assert!(d.public_ip_of_vm("u1").unwrap().is_some());
         // Activation needs a trusted host key.

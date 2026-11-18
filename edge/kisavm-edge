@@ -23,7 +23,7 @@
 #
 # Desired state (anything else is refused - fail closed):
 #   {"version":1,"subnet":"10.99.1.0/24","outIface":"ens3","wgIface":"wg0",
-#    "mappings":[{"public":"11.22.34.85","internal":"10.99.1.2"}]}
+#    "mappings":[{"public":"11.22.33.34","internal":"10.99.1.2"}]}
 #   - IPv4 only; subnet private (RFC 1918 / 100.64/10), /16 to /29, host bits 0
 #   - public: routable unicast (no private/reserved/multicast), unique
 #   - internal: inside the subnet, not its network/gateway (.1)/broadcast, unique

@@ -324,27 +324,27 @@ mod tests {
     fn assignment_invariants() {
         let d = Db::open_in_memory().unwrap();
         let e = d.create_edge(&def("relay1")).unwrap();
-        d.create_public_ip("11.22.34.85", &e.id, "rented vm", "").unwrap();
+        d.create_public_ip("11.22.33.34", &e.id, "rented vm", "").unwrap();
         d.create_public_ip("11.22.35.9", &e.id, "", "").unwrap();
         assert!(is_unique_violation(&d.create_public_ip("11.22.35.9", &e.id, "", "").unwrap_err()));
-        assert!(d.set_assignment("11.22.34.85", &asg("uuid-1", "10.99.1.2")).unwrap());
+        assert!(d.set_assignment("11.22.33.34", &asg("uuid-1", "10.99.1.2")).unwrap());
         // Already assigned → no-op.
-        assert!(!d.set_assignment("11.22.34.85", &asg("uuid-2", "10.99.1.3")).unwrap());
+        assert!(!d.set_assignment("11.22.33.34", &asg("uuid-2", "10.99.1.3")).unwrap());
         // Same VM twice / same internal twice → UNIQUE.
         assert!(is_unique_violation(&d.set_assignment("11.22.35.9", &asg("uuid-1", "10.99.1.3")).unwrap_err()));
         assert!(is_unique_violation(&d.set_assignment("11.22.35.9", &asg("uuid-2", "10.99.1.2")).unwrap_err()));
-        assert_eq!(d.public_ip_of_vm("uuid-1").unwrap().unwrap().address, "11.22.34.85");
-        assert_eq!(d.edge_mappings(&e.id).unwrap(), vec![("11.22.34.85".to_string(), "10.99.1.2".to_string())]);
+        assert_eq!(d.public_ip_of_vm("uuid-1").unwrap().unwrap().address, "11.22.33.34");
+        assert_eq!(d.edge_mappings(&e.id).unwrap(), vec![("11.22.33.34".to_string(), "10.99.1.2".to_string())]);
         assert_eq!(d.edge_internals(&e.id).unwrap(), vec!["10.99.1.2".to_string()]);
         // An assigned address can be neither deleted nor moved to another edge.
-        assert!(!d.delete_public_ip("11.22.34.85").unwrap());
-        d.update_public_ip("11.22.34.85", "other", "x", "n").unwrap();
-        let r = d.get_public_ip("11.22.34.85").unwrap().unwrap();
+        assert!(!d.delete_public_ip("11.22.33.34").unwrap());
+        d.update_public_ip("11.22.33.34", "other", "x", "n").unwrap();
+        let r = d.get_public_ip("11.22.33.34").unwrap().unwrap();
         assert_eq!((r.edge_id.as_str(), r.label.as_str(), r.nic_added), (e.id.as_str(), "x", 1));
-        d.clear_assignment("11.22.34.85").unwrap();
+        d.clear_assignment("11.22.33.34").unwrap();
         assert!(d.public_ip_of_vm("uuid-1").unwrap().is_none());
         assert!(d.edge_mappings(&e.id).unwrap().is_empty());
-        assert!(d.delete_public_ip("11.22.34.85").unwrap());
+        assert!(d.delete_public_ip("11.22.33.34").unwrap());
         assert_eq!(d.public_ips_of_edge(&e.id).unwrap().len(), 1);
     }
 }

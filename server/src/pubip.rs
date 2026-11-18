@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn strict_ipv4() {
-        assert_eq!(parse_ipv4("11.22.34.85"), Some(Ipv4Addr::new(11, 22, 34, 85)));
+        assert_eq!(parse_ipv4("11.22.33.34"), Some(Ipv4Addr::new(11, 22, 33, 34)));
         assert_eq!(parse_ipv4("0.0.0.0"), Some(Ipv4Addr::new(0, 0, 0, 0)));
         for b in ["", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1.2.3.256", "1.2.3.4/32", " 1.2.3.4", "1.2.3.4\n", "a.b.c.d", "1..2.3", "::1", "1.2.3.+4", "1.2.3.0x1"] {
             assert_eq!(parse_ipv4(b), None, "{b:?}");
@@ -834,7 +834,7 @@ mod tests {
 
     #[test]
     fn public_addresses() {
-        for ok in ["11.22.34.85", "11.22.35.9", "8.8.8.8", "100.63.255.255", "172.32.0.1", "223.255.255.254"] {
+        for ok in ["11.22.33.34", "11.22.35.9", "8.8.8.8", "100.63.255.255", "172.32.0.1", "223.255.255.254"] {
             assert!(is_public_v4(parse_ipv4(ok).unwrap()), "{ok}");
         }
         for no in ["10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.1.1", "172.16.0.1", "172.31.255.255", "192.168.1.1", "192.0.2.1", "198.18.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "255.255.255.255", "0.1.2.3", "192.88.99.1", "192.0.0.8"] {
@@ -854,7 +854,7 @@ mod tests {
         }
         assert!(Subnet::parse("192.168.0.0/16").is_ok());
         assert!(Subnet::parse("10.0.0.0/29").is_ok());
-        for b in ["10.99.1.1/24", "10.0.0.0/8", "10.0.0.0/30", "11.22.34.0/24", "10.99.1.0/024", "10.99.1.0", "10.99.1.0/", "10.99.1.0/24 ", "x/24"] {
+        for b in ["10.99.1.1/24", "10.0.0.0/8", "10.0.0.0/30", "11.22.33.0/24", "10.99.1.0/024", "10.99.1.0", "10.99.1.0/", "10.99.1.0/24 ", "x/24"] {
             assert!(Subnet::parse(b).is_err(), "{b}");
         }
     }
@@ -897,7 +897,7 @@ mod tests {
         assert!(with("outIface", "ens3\"; flush ruleset").is_err());
         assert!(with("wgIface", "ens3").is_err(), "same interfaces");
         assert!(with("subnet", "10.99.1.1/24").is_err());
-        assert!(with("subnet", "11.22.34.0/24").is_err());
+        assert!(with("subnet", "11.22.33.0/24").is_err());
         assert!(with("network", "--help").is_err());
         assert!(with("node", "a b").is_err());
         assert!(with("name", "").is_err());
@@ -907,17 +907,17 @@ mod tests {
 
     #[test]
     fn desired_state_json() {
-        let m = vec![("11.22.35.9".to_string(), "10.99.1.3".to_string()), ("11.22.34.85".to_string(), "10.99.1.2".to_string())];
+        let m = vec![("11.22.35.9".to_string(), "10.99.1.3".to_string()), ("11.22.33.34".to_string(), "10.99.1.2".to_string())];
         let v = desired_state(&edge(), &m);
         assert_eq!(
             v,
-            json!({"version":1,"subnet":"10.99.1.0/24","outIface":"ens3","wgIface":"wg0","mappings":[{"public":"11.22.34.85","internal":"10.99.1.2"},{"public":"11.22.35.9","internal":"10.99.1.3"}]})
+            json!({"version":1,"subnet":"10.99.1.0/24","outIface":"ens3","wgIface":"wg0","mappings":[{"public":"11.22.33.34","internal":"10.99.1.2"},{"public":"11.22.35.9","internal":"10.99.1.3"}]})
         );
         assert!(check_desired(&edge(), &m).is_ok());
         assert!(check_desired(&edge(), &[("10.0.0.1".into(), "10.99.1.2".into())]).is_err());
-        assert!(check_desired(&edge(), &[("11.22.34.85".into(), "10.99.2.2".into())]).is_err());
-        assert!(check_desired(&edge(), &[("11.22.34.85".into(), "10.99.1.1".into())]).is_err());
-        assert!(check_desired(&edge(), &[("11.22.34.85".into(), "10.99.1.2".into()), ("11.22.35.9".into(), "10.99.1.2".into())]).is_err());
+        assert!(check_desired(&edge(), &[("11.22.33.34".into(), "10.99.2.2".into())]).is_err());
+        assert!(check_desired(&edge(), &[("11.22.33.34".into(), "10.99.1.1".into())]).is_err());
+        assert!(check_desired(&edge(), &[("11.22.33.34".into(), "10.99.1.2".into()), ("11.22.35.9".into(), "10.99.1.2".into())]).is_err());
         assert!(check_desired(&edge(), &[]).is_ok());
     }
 
@@ -930,7 +930,7 @@ mod tests {
         }
         use std::io::Write;
         let helper = concat!(env!("CARGO_MANIFEST_DIR"), "/../edge/kisavm-edge");
-        let v = desired_state(&edge(), &[("11.22.34.85".into(), "10.99.1.2".into())]);
+        let v = desired_state(&edge(), &[("11.22.33.34".into(), "10.99.1.2".into())]);
         let mut ch = std::process::Command::new("sh")
             .args([helper, "render"])
             .env("KISAVM_EDGE_PATH", std::env::var("PATH").unwrap_or_default())
@@ -946,8 +946,8 @@ mod tests {
             return;
         }
         assert!(o.status.success(), "{text} {}", String::from_utf8_lossy(&o.stderr));
-        assert!(text.contains("iifname \"ens3\" ip daddr 11.22.34.85 dnat to 10.99.1.2"), "{text}");
-        assert!(text.contains("oifname \"ens3\" ip saddr 10.99.1.2 snat to 11.22.34.85"), "{text}");
+        assert!(text.contains("iifname \"ens3\" ip daddr 11.22.33.34 dnat to 10.99.1.2"), "{text}");
+        assert!(text.contains("oifname \"ens3\" ip saddr 10.99.1.2 snat to 11.22.33.34"), "{text}");
     }
 
     #[test]
