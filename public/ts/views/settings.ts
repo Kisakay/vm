@@ -7,7 +7,8 @@
  *   security  password, two-factor (TOTP with QR code)  (account session)
  *   ssh       SSH keys of the serial console            (account session)
  *   sessions  signed-in devices: rename, revoke         (account session)
- *   admin     SMTP test, round-the-clock test status    (admin)
+ *   tokens    personal API tokens with scopes           (account session)
+ *   admin    SMTP test, round-the-clock test status    (admin)
  *
  * The 2.x free-form palette (custom accent / background colour pickers,
  * background presets) and the navigation position are gone: "Slate"
@@ -26,8 +27,9 @@ import { themePref, accent, THEMES, THEME_LABEL, ACCENTS, ACCENT_LABEL, type The
 import { env, isAdmin, me } from "../store.js";
 import { clearActivity } from "../actions.js";
 import { profileTab, securityTab, sshTab, sessionsTab } from "./parts/settings-account.js";
+import { tokensTab } from "./parts/settings-tokens.js";
 
-type TabId = "general" | "profile" | "security" | "ssh" | "sessions" | "admin";
+type TabId = "general" | "profile" | "security" | "ssh" | "sessions" | "tokens" | "admin";
 
 export function mount(root: HTMLElement, ctx: ViewCtx): void {
   setTitle(t("nav_settings"));
@@ -38,7 +40,8 @@ export function mount(root: HTMLElement, ctx: ViewCtx): void {
       { id: "profile", label: t("settings_tab_profile"), render: (scope) => profileTab(scope) },
       { id: "security", label: t("settings_tab_security"), render: (scope) => securityTab(scope) },
       { id: "ssh", label: t("settings_tab_ssh"), render: (scope) => sshTab(scope) },
-      { id: "sessions", label: t("settings_tab_sessions"), render: (scope) => sessionsTab(scope) }
+      { id: "sessions", label: t("settings_tab_sessions"), render: (scope) => sessionsTab(scope) },
+      { id: "tokens", label: t("settings_tab_tokens"), render: (scope) => tokensTab(scope) }
     );
   }
   if (isAdmin()) defs.push({ id: "admin", label: t("settings_tab_admin"), render: (scope) => adminTab(scope) });

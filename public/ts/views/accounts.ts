@@ -59,6 +59,8 @@ import {
   type AssignRow,
   type Refusal,
 } from "./parts/accounts-logic.js";
+import { revokeToken, tokenRow } from "./parts/settings-tokens.js";
+import { sortTokens, type ApiToken, type ScopeInfo } from "./parts/tokens-logic.js";
 
 /**
  * Last invitation / reset link, kept while the panel is open so the admin
@@ -137,6 +139,7 @@ export function mount(root: HTMLElement, ctx: ViewCtx): void {
       const off = active ? undefined : t("acct_off_short");
       return [
         { label: t("acct_edit"), icon: "pencil", onSelect: () => editDialog(u, us, meId(), reload) },
+        { label: t("acct_tokens"), icon: "key-round", onSelect: () => tokensDialog(u) },
         "separator",
         { label: t("acct_resend"), icon: "send", disabled: !active, hint: off, onSelect: () => void linkAction(u, "invite") },
         { label: t("acct_reset"), icon: "key-round", disabled: !active, hint: off, onSelect: () => void linkAction(u, "reset") },
@@ -497,5 +500,43 @@ function assignDialog(u: UserAccount, reload: () => Promise<void>): void {
     dismissable: () => !busy(),
     body: listBody,
     actions: (close) => [button({ label: t("cancel"), onClick: () => close() }), button({ label: t("acct_save"), variant: "primary", icon: "check", busy: () => busy(), onClick: () => void save() })],
+  });
+}
+
+// ------------------------------------------------------------ API tokens
+
+/** An account's personal access tokens (read + revoke; creation is the owner's). */
+function tokensDialog(u: UserAccount): void {
+  const path = userPath(u, "/tokens");
+  const state = signal<{ tokens: ApiToken[]; catalogue: ScopeInfo[] } | { error: string } | null>(null);
+  const load = async () => {
+    try {
+      const [l, c] = await Promise.all([api<{ tokens: ApiToken[] }>(path, { hv: null }), api<{ scopes: ScopeInfo[] }>("/api/auth/scopes", { hv: null })]);
+      state.set({ tokens: sortTokens(l.tokens ?? [], Date.now()), catalogue: c.scopes ?? [] });
+    } catch (e) {
+      state.set({ error: errorText(e) });
+    }
+  };
+  const revoke = async (tk: ApiToken) => {
+    if (await revokeToken(tk, path + "/" + encodeURIComponent(tk.id), u.email)) await load();
+  };
+  const body = h("div", { class: "tok-admin" });
+  effect(() => {
+    const s = state();
+    if (!s) return void body.replaceChildren(skeleton("lines", 3));
+    if ("error" in s) return void body.replaceChildren(callout({ tone: "fault", title: t("tok_load_failed"), body: s.error, action: button({ label: t("retry"), icon: "refresh-cw", onClick: () => void load() }) }));
+    body.replaceChildren(
+      s.tokens.length
+        ? h("ul", { class: "set-list", "aria-label": t("acct_tokens_t", { name: label(u) }) }, s.tokens.map((tk) => tokenRow(tk, s.catalogue, (x) => void revoke(x))))
+        : emptyState({ icon: "key-round", title: t("acct_tokens_empty") })
+    );
+  });
+  void load();
+  openDialog({
+    title: t("acct_tokens_t", { name: label(u) }),
+    description: t("acct_tokens_d"),
+    size: "lg",
+    body,
+    actions: (close) => [button({ label: t("close"), onClick: () => close() })],
   });
 }
