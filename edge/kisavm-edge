@@ -1,0 +1,564 @@
+#!/bin/sh
+# kisavm-edge - KisaVM public-IP relay helper, run as root on the edge VPS.
+#
+# Installed at /usr/local/sbin/kisavm-edge (root:root, 0755) and reached by
+# KisaVM through ONE sudoers line:
+#
+#   kisavm ALL=(root) NOPASSWD: /usr/local/sbin/kisavm-edge
+#
+# Sub-commands:
+#   apply      read the desired state (JSON) on stdin, validate it, then
+#              atomically: load the table `ip kisavm_pubip`, add/remove the
+#              public addresses it manages on the out interface, save the
+#              state in /etc/kisavm/edge-state.json, install the boot unit
+#   restore    re-apply the saved state (boot unit, after `nft -f` of the main
+#              ruleset)
+#   status     JSON: saved state, table loaded?, managed addresses
+#   check      JSON: prerequisites (tools, forwarding, interfaces, WireGuard
+#              allowed-ips, main ruleset); desired state on stdin, or the
+#              saved one
+#   render     dry run, no root needed: validate stdin, print the nft text
+#   uninstall  delete the table, remove the managed addresses, the unit and
+#              the state (the main ruleset is never touched)
+#
+# Desired state (anything else is refused - fail closed):
+#   {"version":1,"subnet":"10.99.1.0/24","outIface":"ens3","wgIface":"wg0",
+#    "mappings":[{"public":"11.22.34.85","internal":"10.99.1.2"}]}
+#   - IPv4 only; subnet private (RFC 1918 / 100.64/10), /16 to /29, host bits 0
+#   - public: routable unicast (no private/reserved/multicast), unique
+#   - internal: inside the subnet, not its network/gateway (.1)/broadcast, unique
+#   - interface names: [a-z0-9]{1,15}; at most 256 mappings; 64 KiB of JSON
+#
+# The helper only ever owns: its nftables table, the /32 addresses listed in
+# /etc/kisavm/edge-managed, /etc/kisavm/edge-state.json and its systemd unit.
+# Requires: sh, jq, nft, ip (iproute2); wg and systemctl are optional.
+
+set -eu
+umask 077
+# Fixed PATH. KISAVM_EDGE_PATH only for unprivileged dry runs (tests on a
+# machine without /usr/bin); sudo's env_reset never passes it anyway.
+if [ -n "${KISAVM_EDGE_PATH:-}" ] && [ "$(id -u)" -ne 0 ]; then
+	PATH=$KISAVM_EDGE_PATH
+else
+	PATH=/usr/sbin:/usr/bin:/sbin:/bin
+fi
+LC_ALL=C
+export PATH LC_ALL
+
+VERSION=1
+TABLE=kisavm_pubip
+SELF=/usr/local/sbin/kisavm-edge
+STATE_DIR=/etc/kisavm
+STATE="$STATE_DIR/edge-state.json"
+MANAGED="$STATE_DIR/edge-managed"
+UNIT=/etc/systemd/system/kisavm-edge.service
+LOCK=/run/kisavm-edge.lock
+MAX_INPUT=65536
+MAX_MAPPINGS=256
+TAB=$(printf '\t')
+
+# ---------------------------------------------------------------- output
+
+json_err() {
+	# $1 = message (escaped by jq when available).
+	if command -v jq >/dev/null 2>&1; then
+		jq -cn --arg e "$1" '{ok:false,error:$e}'
+	else
+		printf '{"ok":false,"error":"kisavm-edge failed (jq missing)"}\n'
+	fi
+}
+
+# The JSON error goes to fd 3 (the original stdout, opened by main): a die()
+# inside a function whose output is redirected still reaches the caller.
+die() {
+	printf 'kisavm-edge: %s\n' "$1" >&2
+	json_err "$1" >&3
+	exit 2
+}
+
+# ---------------------------------------------------------------- IPv4 maths
+
+# Strict dotted quad: 4 decimal octets 0-255, no leading zero, no sign/space.
+is_ip4() {
+	case $1 in
+	'' | *[!0-9.]* | .* | *. | *..*) return 1 ;;
+	esac
+	_i4o=$(printf '%s' "$1" | tr '.' ' ')
+	# shellcheck disable=SC2086
+	set -- $_i4o
+	[ $# -eq 4 ] || return 1
+	for _i4x in "$@"; do
+		case $_i4x in
+		0) ;;
+		0*) return 1 ;;
+		esac
+		[ ${#_i4x} -le 3 ] || return 1
+		[ "$_i4x" -le 255 ] || return 1
+	done
+	return 0
+}
+
+ip2int() {
+	_i2o=$(printf '%s' "$1" | tr '.' ' ')
+	# shellcheck disable=SC2086
+	set -- $_i2o
+	echo $((($1 << 24) + ($2 << 16) + ($3 << 8) + $4))
+}
+
+int2ip() {
+	echo "$((($1 >> 24) & 255)).$((($1 >> 16) & 255)).$((($1 >> 8) & 255)).$(($1 & 255))"
+}
+
+# in_cidr INT NET PREFIX
+in_cidr() {
+	_icm=$(((0xFFFFFFFF << (32 - $3)) & 0xFFFFFFFF))
+	[ $(($1 & _icm)) -eq $(($2 & _icm)) ]
+}
+
+# Routable unicast? (refuses every special-purpose IPv4 block that can never
+# be a public address bought from a provider).
+is_public_int() {
+	_pn=$1
+	for _pc in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 \
+		192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.18.0.0/15 \
+		198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4; do
+		_pcn=$(ip2int "${_pc%/*}")
+		if in_cidr "$_pn" "$_pcn" "${_pc#*/}"; then return 1; fi
+	done
+	return 0
+}
+
+is_private_int() {
+	_vn=$1
+	for _vc in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10; do
+		_vcn=$(ip2int "${_vc%/*}")
+		if in_cidr "$_vn" "$_vcn" "${_vc#*/}"; then return 0; fi
+	done
+	return 1
+}
+
+is_iface() {
+	case $1 in
+	'' | *[!a-z0-9]*) return 1 ;;
+	esac
+	[ ${#1} -le 15 ]
+}
+
+# ---------------------------------------------------------------- validation
+
+# jq: structure only (types, keys, formats). Anchors are \A / \z: in jq's
+# Oniguruma regexes ^ and $ match at line boundaries.
+JQ_SCHEMA='
+def oct: "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
+def ip4: type == "string" and test("\\A" + oct + "(\\." + oct + "){3}\\z");
+def iface: type == "string" and test("\\A[a-z0-9]{1,15}\\z");
+if type != "object" then error("state must be a JSON object")
+elif (keys - ["mappings","outIface","subnet","version","wgIface"]) != [] then error("unknown key(s): " + ((keys - ["mappings","outIface","subnet","version","wgIface"]) | join(",")))
+elif .version != 1 then error("version must be 1")
+elif (.subnet | type) != "string" then error("subnet must be a string")
+elif (.subnet | test("\\A[0-9.]{7,15}/(1[6-9]|2[0-9])\\z") | not) then error("subnet must be a.b.c.d/16 to /29")
+elif (.subnet | split("/")[0] | ip4 | not) then error("subnet address is not an IPv4 address")
+elif (.outIface | iface | not) then error("outIface must match [a-z0-9]{1,15}")
+elif (.wgIface | iface | not) then error("wgIface must match [a-z0-9]{1,15}")
+elif .outIface == .wgIface then error("outIface and wgIface must differ")
+elif (.mappings | type) != "array" then error("mappings must be an array")
+elif (.mappings | length) > $max then error("too many mappings")
+elif ([.mappings[] | (type == "object") and (keys == ["internal","public"]) and (.public | ip4) and (.internal | ip4)] | all | not) then error("each mapping must be exactly {public, internal} with IPv4 strings")
+else
+  "S\t\(.subnet)\t\(.outIface)\t\(.wgIface)",
+  (.mappings[] | "M\t\(.public)\t\(.internal)")
+end
+'
+
+# validate_state FILE OUTDIR - on success OUTDIR holds:
+#   meta     "subnet out wg net_int prefix"
+#   maps     "public internal" per line (sorted by public)
+#   publics  one public per line (sorted)
+validate_state() {
+	_in=$1
+	_d=$2
+	[ -s "$_in" ] || die "empty desired state"
+	_size=$(wc -c <"$_in")
+	[ "$_size" -le "$MAX_INPUT" ] || die "desired state larger than $MAX_INPUT bytes"
+	command -v jq >/dev/null 2>&1 || die "jq is required (apt install jq)"
+	if ! jq -r --argjson max "$MAX_MAPPINGS" "$JQ_SCHEMA" <"$_in" >"$_d/lines" 2>"$_d/jqerr"; then
+		_e=$(sed -n -e 's/^jq: error (at [^)]*): //p' -e 's/^jq: error: //p' "$_d/jqerr" | head -n 1)
+		[ -n "$_e" ] || _e="invalid JSON"
+		die "invalid desired state: $_e"
+	fi
+	: >"$_d/maps"
+	_seen_s=0
+	while IFS=$TAB read -r _k _a _b _c; do
+		case $_k in
+		S)
+			[ $_seen_s -eq 0 ] || die "invalid desired state"
+			_seen_s=1
+			_net=${_a%/*}
+			_pfx=${_a#*/}
+			is_ip4 "$_net" || die "invalid subnet $_a"
+			case $_pfx in '' | *[!0-9]*) die "invalid subnet $_a" ;; esac
+			[ "$_pfx" -ge 16 ] && [ "$_pfx" -le 29 ] || die "subnet prefix must be /16 to /29"
+			_ni=$(ip2int "$_net")
+			_mask=$(((0xFFFFFFFF << (32 - _pfx)) & 0xFFFFFFFF))
+			[ $((_ni & _mask)) -eq "$_ni" ] || die "subnet $_a has host bits set"
+			is_private_int "$_ni" || die "subnet $_a is not a private range"
+			is_iface "$_b" || die "invalid outIface"
+			is_iface "$_c" || die "invalid wgIface"
+			printf '%s %s %s %s %s\n' "$_a" "$_b" "$_c" "$_ni" "$_pfx" >"$_d/meta"
+			;;
+		M)
+			[ $_seen_s -eq 1 ] || die "invalid desired state"
+			is_ip4 "$_a" || die "invalid public address $_a"
+			is_ip4 "$_b" || die "invalid internal address $_b"
+			_pi=$(ip2int "$_a")
+			is_public_int "$_pi" || die "public address $_a is private or reserved"
+			_ii=$(ip2int "$_b")
+			read -r _s _o _w _ni _pfx <"$_d/meta"
+			in_cidr "$_ii" "$_ni" "$_pfx" || die "internal address $_b is outside $_s"
+			_bc=$((_ni | (~((0xFFFFFFFF << (32 - _pfx)) & 0xFFFFFFFF) & 0xFFFFFFFF)))
+			[ "$_ii" -ne "$_ni" ] && [ "$_ii" -ne $((_ni + 1)) ] && [ "$_ii" -ne "$_bc" ] ||
+				die "internal address $_b is the network, gateway or broadcast address of $_s"
+			printf '%s %s\n' "$_a" "$_b" >>"$_d/maps"
+			;;
+		*) die "invalid desired state" ;;
+		esac
+	done <"$_d/lines"
+	[ $_seen_s -eq 1 ] || die "invalid desired state"
+	sort -t ' ' -k1,1 "$_d/maps" >"$_d/maps.sorted"
+	mv "$_d/maps.sorted" "$_d/maps"
+	cut -d ' ' -f 1 "$_d/maps" >"$_d/publics"
+	cut -d ' ' -f 2 "$_d/maps" | sort >"$_d/internals"
+	[ -z "$(uniq -d "$_d/publics")" ] || die "duplicate public address"
+	[ -z "$(uniq -d "$_d/internals")" ] || die "duplicate internal address"
+	return 0
+}
+
+# ---------------------------------------------------------------- rendering
+
+# render_nft DIR - the whole table, as one atomic `nft -f` transaction
+# ("table; delete table; table {…}" replaces it even if it did not exist).
+render_nft() {
+	read -r _s _o _w _ni _pfx <"$1/meta"
+	_els=$(cut -d ' ' -f 2 "$1/maps" | paste -sd ',' - | sed 's/,/, /g')
+	printf '# generated by kisavm-edge - do not edit (re-applied at boot)\n'
+	printf 'table ip %s\n' "$TABLE"
+	printf 'delete table ip %s\n' "$TABLE"
+	printf 'table ip %s {\n' "$TABLE"
+	printf '\tset mapped {\n\t\ttype ipv4_addr\n'
+	[ -z "$_els" ] || printf '\t\telements = { %s }\n' "$_els"
+	printf '\t}\n\n'
+	printf '\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat - 10; policy accept;\n'
+	while read -r _p _i; do
+		printf '\t\tiifname "%s" ip daddr %s dnat to %s\n' "$_o" "$_p" "$_i"
+	done <"$1/maps"
+	printf '\t}\n\n'
+	printf '\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat - 10; policy accept;\n'
+	while read -r _p _i; do
+		printf '\t\toifname "%s" ip saddr %s snat to %s\n' "$_o" "$_i" "$_p"
+	done <"$1/maps"
+	printf '\t}\n\n'
+	printf '\tchain forward {\n\t\ttype filter hook forward priority filter - 10; policy accept;\n'
+	printf '\t\t# tenants: out only through %s, only from an assigned address\n' "$_o"
+	printf '\t\tiifname "%s" ip saddr %s oifname "%s" ip saddr @mapped accept\n' "$_w" "$_s" "$_o"
+	printf '\t\tiifname "%s" ip saddr %s drop\n' "$_w" "$_s"
+	printf '\t\t# into the subnet: replies, or connections DNATed by this table\n'
+	printf '\t\toifname "%s" ip daddr %s ct state established,related accept\n' "$_w" "$_s"
+	printf '\t\toifname "%s" ip daddr %s ct status dnat ip daddr @mapped accept\n' "$_w" "$_s"
+	printf '\t\toifname "%s" ip daddr %s drop\n' "$_w" "$_s"
+	printf '\t}\n\n'
+	printf '\tchain input {\n\t\ttype filter hook input priority filter - 10; policy accept;\n'
+	printf '\t\t# tenants never reach the relay itself\n'
+	printf '\t\tiifname "%s" ip saddr %s drop\n' "$_w" "$_s"
+	printf '\t}\n'
+	printf '}\n'
+}
+
+# plan_addrs DESIRED MANAGED PRESENT MAINSRC - one line per address:
+#   add X     desired, absent: added and managed
+#   keep X    desired, present and managed
+#   adopt X   desired, present but configured by someone else: left alone,
+#             never removed by the helper
+#   del X     managed, no longer desired: removed
+# Fails if a desired address is the relay's own source address.
+plan_addrs() {
+	while read -r _a; do
+		[ -n "$_a" ] || continue
+		[ "$_a" != "$4" ] || die "public address $_a is the relay's own main address"
+		if grep -qxF "$_a" "$3"; then
+			if grep -qxF "$_a" "$2"; then echo "keep $_a"; else echo "adopt $_a"; fi
+		else
+			echo "add $_a"
+		fi
+	done <"$1"
+	while read -r _a; do
+		[ -n "$_a" ] || continue
+		grep -qxF "$_a" "$1" || echo "del $_a"
+	done <"$2"
+}
+
+# ---------------------------------------------------------------- system
+
+need_root() {
+	[ "$(id -u)" -eq 0 ] || die "must run as root (sudo -n $SELF $1)"
+}
+
+take_lock() {
+	if command -v flock >/dev/null 2>&1; then
+		exec 9>"$LOCK"
+		flock -w 60 9 || die "another kisavm-edge run is in progress"
+	fi
+}
+
+present_addrs() {
+	ip -4 -o addr show dev "$1" 2>/dev/null | awk '{ split($4, a, "/"); print a[1] }'
+}
+
+main_src() {
+	ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1
+}
+
+UNIT_TEXT='[Unit]
+Description=KisaVM public IP relay (re-apply the saved state)
+After=network-online.target nftables.service
+Wants=network-online.target
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/kisavm-edge restore
+ExecReload=/usr/local/sbin/kisavm-edge restore
+
+[Install]
+WantedBy=multi-user.target'
+
+ensure_unit() {
+	command -v systemctl >/dev/null 2>&1 || return 0
+	if [ ! -f "$UNIT" ] || [ "$(cat "$UNIT")" != "$UNIT_TEXT" ]; then
+		printf '%s\n' "$UNIT_TEXT" >"$UNIT.tmp"
+		chmod 0644 "$UNIT.tmp"
+		mv "$UNIT.tmp" "$UNIT"
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+	systemctl is-enabled kisavm-edge.service >/dev/null 2>&1 || systemctl enable kisavm-edge.service >/dev/null 2>&1 || true
+}
+
+# apply_file FILE - the whole apply transaction for a desired-state file.
+apply_file() {
+	_t=$(mktemp -d)
+	trap 'rm -rf "$_t"' EXIT
+	validate_state "$1" "$_t"
+	read -r _s _o _w _ni _pfx <"$_t/meta"
+	command -v nft >/dev/null 2>&1 || die "nft is required"
+	command -v ip >/dev/null 2>&1 || die "ip (iproute2) is required"
+	ip link show dev "$_o" >/dev/null 2>&1 || die "interface $_o not found"
+	mkdir -p "$STATE_DIR"
+	chmod 0700 "$STATE_DIR"
+	[ -f "$MANAGED" ] || : >"$MANAGED"
+	present_addrs "$_o" >"$_t/present"
+	plan_addrs "$_t/publics" "$MANAGED" "$_t/present" "$(main_src)" >"$_t/plan"
+	render_nft "$_t" >"$_t/table.nft"
+	nft -c -f "$_t/table.nft" >"$_t/nfterr" 2>&1 || die "nft check failed: $(head -c 300 "$_t/nfterr" | tr '\n' ' ')"
+	jq -S . <"$1" >"$_t/state.json" || die "cannot normalise the state"
+	nft -f "$_t/table.nft" >"$_t/nfterr" 2>&1 || die "nft load failed: $(head -c 300 "$_t/nfterr" | tr '\n' ' ')"
+	# Addresses: removals first, then additions; the managed list is
+	# rewritten from what actually happened.
+	cp "$MANAGED" "$_t/managed"
+	_fail=""
+	while read -r _op _a; do
+		case $_op in
+		del)
+			ip -4 addr del "$_a/32" dev "$_o" >/dev/null 2>&1 || true
+			grep -vxF "$_a" "$_t/managed" >"$_t/m2" || true
+			mv "$_t/m2" "$_t/managed"
+			;;
+		add)
+			if ip -4 addr add "$_a/32" dev "$_o" >"$_t/iperr" 2>&1; then
+				echo "$_a" >>"$_t/managed"
+			else
+				_fail="$_fail $_a"
+			fi
+			;;
+		esac
+	done <"$_t/plan"
+	sort -u "$_t/managed" >"$MANAGED.tmp"
+	mv "$MANAGED.tmp" "$MANAGED"
+	if [ "$1" != "$STATE" ]; then
+		cp "$_t/state.json" "$STATE.tmp"
+		mv "$STATE.tmp" "$STATE"
+	fi
+	ensure_unit
+	[ -z "$_fail" ] || die "nft table loaded but address(es) could not be added on $_o:$_fail"
+	_n=$(wc -l <"$_t/maps" | tr -d ' ')
+	jq -cn --argjson n "$_n" \
+		--arg added "$(sed -n 's/^add //p' "$_t/plan" | paste -sd ' ' -)" \
+		--arg removed "$(sed -n 's/^del //p' "$_t/plan" | paste -sd ' ' -)" \
+		--arg adopted "$(sed -n 's/^adopt //p' "$_t/plan" | paste -sd ' ' -)" \
+		'def l: split(" ") | map(select(. != "")); {ok:true, mappings:$n, added:($added|l), removed:($removed|l), adopted:($adopted|l)}'
+}
+
+read_stdin() {
+	# $1 = destination file. Bounded read: never slurp an unbounded stream.
+	head -c $((MAX_INPUT + 1)) >"$1"
+}
+
+cmd_apply() {
+	need_root apply
+	take_lock
+	_in=$(mktemp)
+	read_stdin "$_in"
+	_rc=0
+	(apply_file "$_in") || _rc=$?
+	rm -f "$_in"
+	exit $_rc
+}
+
+cmd_restore() {
+	need_root restore
+	take_lock
+	if [ ! -f "$STATE" ]; then
+		echo '{"ok":true,"restored":false}'
+		exit 0
+	fi
+	apply_file "$STATE"
+}
+
+cmd_render() {
+	_t=$(mktemp -d)
+	trap 'rm -rf "$_t"' EXIT
+	read_stdin "$_t/in"
+	validate_state "$_t/in" "$_t"
+	render_nft "$_t"
+}
+
+cmd_status() {
+	need_root status
+	_loaded=false
+	if nft list table ip "$TABLE" >/dev/null 2>&1; then _loaded=true; fi
+	_st=null
+	if [ -f "$STATE" ] && jq -e . "$STATE" >/dev/null 2>&1; then _st=$(jq -c . "$STATE"); fi
+	_man=""
+	[ ! -f "$MANAGED" ] || _man=$(paste -sd ' ' "$MANAGED")
+	_unit=false
+	if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled kisavm-edge.service >/dev/null 2>&1; then _unit=true; fi
+	jq -cn --argjson loaded "$_loaded" --argjson state "$_st" --arg managed "$_man" --argjson unit "$_unit" --argjson v "$VERSION" \
+		'{ok:true, version:$v, tableLoaded:$loaded, bootUnit:$unit, state:$state, managedAddresses:($managed|split(" ")|map(select(. != "")))}'
+}
+
+# check: findings as TSV "id level ok detail", turned into JSON by jq.
+cmd_check() {
+	need_root check
+	_t=$(mktemp -d)
+	trap 'rm -rf "$_t"' EXIT
+	read_stdin "$_t/in"
+	if [ ! -s "$_t/in" ]; then
+		[ -f "$STATE" ] || die "no desired state on stdin and no saved state"
+		cp "$STATE" "$_t/in"
+	fi
+	validate_state "$_t/in" "$_t"
+	read -r _s _o _w _ni _pfx <"$_t/meta"
+	_f="$_t/findings"
+	: >"$_f"
+	add() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >>"$_f"; }
+	for _c in nft ip jq; do
+		if command -v "$_c" >/dev/null 2>&1; then add "tool_$_c" error true "$_c found"; else add "tool_$_c" error false "$_c missing: apt install $([ "$_c" = ip ] && echo iproute2 || echo "$_c")"; fi
+	done
+	if [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null)" = 1 ]; then
+		add ip_forward error true "net.ipv4.ip_forward = 1"
+	else
+		add ip_forward error false "IPv4 forwarding is off: sysctl -w net.ipv4.ip_forward=1 (and persist it in /etc/sysctl.d)"
+	fi
+	if ip link show dev "$_o" >/dev/null 2>&1; then add out_iface error true "$_o exists"; else add out_iface error false "interface $_o not found (set the edge's out interface)"; fi
+	if ip link show dev "$_w" >/dev/null 2>&1; then add wg_iface error true "$_w is up"; else add wg_iface error false "interface $_w not found: is wg-quick@$_w running?"; fi
+	if command -v wg >/dev/null 2>&1; then
+		_cov=false
+		for _r in $(wg show "$_w" allowed-ips 2>/dev/null | cut -f 2- | tr '\t' ' '); do
+			case $_r in */*) ;; *) continue ;; esac
+			is_ip4 "${_r%/*}" || continue
+			_rp=${_r#*/}
+			case $_rp in '' | *[!0-9]*) continue ;; esac
+			[ "$_rp" -le "$_pfx" ] || continue
+			if in_cidr "$_ni" "$(ip2int "${_r%/*}")" "$_rp"; then _cov=true; fi
+		done
+		if [ $_cov = true ]; then
+			add wg_allowed_ips error true "a $_w peer routes $_s"
+		else
+			add wg_allowed_ips error false "no $_w peer has $_s in its AllowedIPs: add it to the hypervisor node's [Peer] (wg set $_w peer <key> allowed-ips <existing>,$_s) and in the wg-quick config"
+		fi
+	else
+		add wg_allowed_ips warn false "wg not installed: cannot verify that a peer routes $_s (apt install wireguard-tools)"
+	fi
+	# Main ruleset (everything except our table), as text.
+	nft list ruleset 2>/dev/null | awk -v t="table ip $TABLE {" '
+		$0 == t { skip = 1; next }
+		skip && /^}/ { skip = 0; next }
+		!skip { print }' >"$_t/main.nft" || true
+	if grep -q "ip daddr $_s" "$_t/main.nft" && grep "ip daddr $_s" "$_t/main.nft" | grep -q 'ct status dnat'; then
+		add main_forward_in warn true "main forward chain accepts DNATed traffic to $_s"
+	else
+		add main_forward_in warn false "main forward chain: add 'iifname \"$_o\" oifname \"$_w\" ip daddr $_s ct status dnat accept' (or inbound traffic is dropped by your policy)"
+	fi
+	if grep -E "iifname \"?$_w\"? .*oifname \"?$_o\"? .*accept|iifname \"?$_w\"? ip saddr $_s .*oifname \"?$_o\"? .*accept" "$_t/main.nft" >/dev/null 2>&1; then
+		add main_forward_out warn true "main forward chain accepts $_w -> $_o"
+	else
+		add main_forward_out warn false "main forward chain: add 'iifname \"$_w\" oifname \"$_o\" ip saddr $_s accept' (or tenants cannot reach the Internet)"
+	fi
+	if grep -E "ip daddr $_s oifname \"?$_w\"? accept|oifname \"?$_w\"? ip daddr $_s accept" "$_t/main.nft" >/dev/null 2>&1; then
+		add main_nat_in warn true "main postrouting keeps the client address towards $_s"
+	elif grep -q masquerade "$_t/main.nft"; then
+		add main_nat_in warn false "main nat postrouting masquerades: add 'ip daddr $_s oifname \"$_w\" accept' before it so tenants see the real client address"
+	else
+		add main_nat_in warn true "no masquerade in the main ruleset"
+	fi
+	if nft list table ip "$TABLE" >/dev/null 2>&1; then add table info true "table ip $TABLE loaded"; else add table info false "table ip $TABLE not loaded yet (first apply creates it)"; fi
+	if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled kisavm-edge.service >/dev/null 2>&1; then
+		add boot_unit info true "kisavm-edge.service enabled"
+	else
+		add boot_unit info false "kisavm-edge.service not enabled yet (first apply installs it)"
+	fi
+	jq -R -s --arg subnet "$_s" '
+		split("\n") | map(select(length > 0) | split("\t") | {id: .[0], level: .[1], ok: (.[2] == "true"), detail: .[3]}) as $c
+		| {ok: ([$c[] | select(.level == "error" and (.ok | not))] | length == 0), subnet: $subnet, checks: $c}' <"$_f"
+}
+
+cmd_uninstall() {
+	need_root uninstall
+	take_lock
+	nft delete table ip "$TABLE" >/dev/null 2>&1 || true
+	if [ -f "$MANAGED" ] && [ -f "$STATE" ]; then
+		_o=$(jq -r '.outIface' "$STATE" 2>/dev/null || true)
+		if is_iface "$_o"; then
+			while read -r _a; do
+				is_ip4 "$_a" || continue
+				ip -4 addr del "$_a/32" dev "$_o" >/dev/null 2>&1 || true
+			done <"$MANAGED"
+		fi
+	fi
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl disable kisavm-edge.service >/dev/null 2>&1 || true
+	fi
+	rm -f "$UNIT" "$STATE" "$MANAGED"
+	if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+	echo '{"ok":true,"uninstalled":true}'
+}
+
+usage() {
+	echo "usage: kisavm-edge apply|restore|status|check|render|uninstall  (state JSON on stdin)" >&2
+	exit 64
+}
+
+# Sourced by the test harness (functions only).
+[ "${KISAVM_EDGE_LIB:-}" != 1 ] || return 0
+
+exec 3>&1
+[ $# -eq 1 ] || usage
+case $1 in
+apply) cmd_apply ;;
+restore) cmd_restore ;;
+status) cmd_status ;;
+check) cmd_check ;;
+render) cmd_render ;;
+uninstall) cmd_uninstall ;;
+*) usage ;;
+esac
