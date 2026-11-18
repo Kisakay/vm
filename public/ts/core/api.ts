@@ -151,7 +151,9 @@ export const endpoints = {
   vmConsole: (name: string) => api<{ url: string; client: string; expiresIn: number }>("/api/vms/" + encodeURIComponent(name) + "/console", { method: "POST" }),
   ctAction: (name: string, action: string) => api<{ message?: string }>("/api/containers/" + encodeURIComponent(name) + "/action", { method: "POST", body: { action } }),
   pendingCancel: (id: string) => api("/api/vms/pending/" + encodeURIComponent(id), { method: "DELETE" }),
-  pendingSetup: (id: string, body: unknown) => api<{ message?: string }>("/api/vms/pending/" + encodeURIComponent(id) + "/setup", { method: "POST", body }),
+  pendingImages: (id: string, signal?: AbortSignal) =>
+    api<{ isos: IsoFile[]; cloudImages: Array<{ id: string; label: string; present: boolean }> }>("/api/vms/pending/" + encodeURIComponent(id) + "/images", { signal }),
+  pendingSetup: (id: string, body: unknown) => api<{ message?: string; id?: string; warnings?: string[] }>("/api/vms/pending/" + encodeURIComponent(id) + "/setup", { method: "POST", body }),
   isos: (signal?: AbortSignal) => api<{ isos: IsoFile[] }>("/api/isos", { signal }),
   audit: (limit: number, signal?: AbortSignal) => api<AuditList>("/api/audit?limit=" + limit, { signal }),
   liveTicket: () => api<{ path: string }>("/api/live-ticket", { method: "POST" }),

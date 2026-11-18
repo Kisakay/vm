@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { stepsOf, newVmDraft, newCtDraft, nameProblem, quotaOk, validateVmGeneral, validateVmSystem, validateCtGeneral, cloudHostname, vmBody, ctBody, mergeKeys, keyLine, nodeCaps, sliderMax, over } from "./create-model.js";
+import { stepsOf, newVmDraft, newCtDraft, nameProblem, quotaOk, validateVmGeneral, validateVmSystem, validateCtGeneral, cloudHostname, hostnameOf, vmBody, ctBody, mergeKeys, keyLine, nodeCaps, sliderMax, over, validateSetup, setupBody, defaultDistro } from "./create-model.js";
 import type { HostStats } from "../../core/types.js";
 
 test("steps per path", () => {
@@ -121,4 +121,53 @@ test("node capacity hints", () => {
   expect(over(9, 8)).toBe(true);
   expect(over(8, 8)).toBe(false);
   expect(over(99, null)).toBe(false);
+});
+
+test("host name derived from a machine name", () => {
+  expect(hostnameOf("web-prod")).toBe("web-prod");
+  expect(hostnameOf(" Web_1.prod ")).toBe("web-1-prod");
+  expect(hostnameOf("_x_")).toBe("x");
+  expect(hostnameOf("a".repeat(70) + "-b")).toBe("a".repeat(63));
+  // display names with "_" / "." no longer give an invalid cloud-init host name
+  const d = Object.assign(newVmDraft(), { name: "Web_1", method: "cloud" as const, username: "soren", sshKeys: "ssh-ed25519 AAA a@b" });
+  expect(cloudHostname(d)).toBe("web-1");
+  expect(validateVmSystem(d)).toEqual({});
+});
+
+const IMAGES = [
+  { id: "debian-13", label: "Debian 13", present: false },
+  { id: "ubuntu-24.04", label: "Ubuntu 24.04 LTS", present: true },
+];
+
+test("setup: default distribution is the first one on the node", () => {
+  expect(defaultDistro(IMAGES)).toBe("ubuntu-24.04");
+  expect(defaultDistro(IMAGES.map((i) => ({ ...i, present: false })))).toBe("debian-13");
+  expect(defaultDistro(null)).toBe("debian-13");
+  expect(defaultDistro([])).toBe("debian-13");
+});
+
+test("setup: validation (no upload, base must be on the node)", () => {
+  const d = Object.assign(newVmDraft(), { name: "web1" });
+  expect(validateSetup(d, IMAGES)).toEqual({ iso: "need_iso_path" });
+  d.isoManual = "/var/lib/libvirt/isos/x.iso";
+  expect(validateSetup(d, IMAGES)).toEqual({});
+  // a delegated draft is still validated (the setup is the system step)
+  expect(validateSetup({ ...d, isoManual: "", delegate: true }, IMAGES)).toEqual({ iso: "need_iso_path" });
+  Object.assign(d, { method: "cloud", distro: "debian-13", username: "soren", sshKeys: "ssh-ed25519 AAA a@b" });
+  expect(validateSetup(d, IMAGES)).toEqual({ distro: "base_unavailable" });
+  // list not loaded yet: the server decides
+  expect(validateSetup(d, null)).toEqual({});
+  d.distro = "ubuntu-24.04";
+  expect(validateSetup(d, IMAGES)).toEqual({});
+  Object.assign(d, { username: "root", sshKeys: "", hostname: "Bad" });
+  expect(validateSetup(d, IMAGES)).toEqual({ hostname: "bad_hostname", username: "reserved_username", sshKeys: "need_access" });
+});
+
+test("setup: body carries only the method, never hardware nor network", () => {
+  const d = Object.assign(newVmDraft(), { name: "Web_1", network: "pub-m", cpu: 8, iso: "/isos/a.iso" });
+  expect(setupBody(d)).toEqual({ method: "iso", iso: "/isos/a.iso" });
+  d.isoManual = " /isos/b.iso ";
+  expect(setupBody(d)).toEqual({ method: "iso", iso: "/isos/b.iso" });
+  Object.assign(d, { method: "cloud", distro: "debian-13", username: " soren ", sshKeys: "ssh-ed25519 AAA a@b\n\n", password: "", sudo: false });
+  expect(setupBody(d)).toEqual({ method: "cloud", cloud: { distro: "debian-13", hostname: "web-1", username: "soren", sshKeys: ["ssh-ed25519 AAA a@b"], password: undefined, sudo: false } });
 });

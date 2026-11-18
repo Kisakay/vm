@@ -139,7 +139,7 @@ export async function confirmDialog(o: ConfirmOpts): Promise<boolean> {
       class: "input input--mono",
       autocomplete: "off",
       spellcheck: "false",
-      onInput: () => typedOk.set(input.value === o.typed),
+      onInput: () => typedOk.set(input.value.trim() === o.typed),
     });
     body = h("div", { class: "field" }, h("label", { class: "field__label", for: id }, t("confirm_type", { text: o.typed })), input);
   }

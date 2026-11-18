@@ -39,7 +39,11 @@ pub async fn handle(c: &Ctx) -> Handled {
 }
 
 async fn list_isos(c: &Ctx) -> Handled {
-    let hv = &c.hv;
+    done(&json!({ "ok": true, "isos": iso_files(&c.hv).await }))
+}
+
+/// ISO library of a node: `[{path, size, distro}]` (cloud-init seeds left out).
+pub async fn iso_files(hv: &Hv) -> Vec<serde_json::Value> {
     let dirs = if hv.remote { cfg().remote_iso_dirs.clone() } else { cfg().local_iso_dirs.clone() };
     let mut out = Vec::new();
     for d in &dirs {
@@ -63,7 +67,7 @@ async fn list_isos(c: &Ctx) -> Handled {
             out.push(json!({ "path": f.path, "size": f.size, "distro": detect_iso_distro(&base) }));
         }
     }
-    done(&json!({ "ok": true, "isos": out }))
+    out
 }
 
 /// Writable ISO directory of the node.

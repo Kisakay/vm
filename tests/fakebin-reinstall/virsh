@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fake virsh of the reinstall → setup e2e: the one from fakebin-pubip (domains,
+# cards, disks in $FAKE_STATE) + the `default` pool in $FAKE_STATE/pool
+# (base cloud images: volumes = files in the folder, after pool-refresh).
+ST="${FAKE_STATE:?FAKE_STATE}"
+D="$(cd "$(dirname "$0")" && pwd)"
+args=()
+skip=0
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  if [ "$a" = "-c" ]; then skip=1; continue; fi
+  args+=("$a")
+done
+mkdir -p "$ST/pool" "$ST/vols"
+case "${args[0]}" in
+  pool-dumpxml) echo "<pool type='dir'><name>${args[1]}</name><target><path>$ST/pool</path></target></pool>" ;;
+  pool-refresh) for f in "$ST/pool"/*; do [ -f "$f" ] && touch "$ST/vols/$(basename "$f")"; done; exit 0 ;;
+  vol-info)
+    v=""; prev=""
+    for a in "${args[@]:1}"; do
+      if [ "$prev" = "--pool" ]; then prev=""; continue; fi
+      if [ "$a" = "--pool" ]; then prev="--pool"; continue; fi
+      v="$a"
+    done
+    [ -f "$ST/vols/$v" ] || { echo "error: no storage vol" >&2; exit 1; }
+    echo "Name: $v" ;;
+  *) exec "$D/../fakebin-pubip/virsh" "$@" ;;
+esac
+exit 0

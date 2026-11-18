@@ -63,7 +63,14 @@ const ERR: Record<string, Key> = {
   need_access: "create_err_access",
   need_image: "create_err_image",
   base_missing: "create_err_base",
+  base_unavailable: "setup_err_base",
+  need_iso_path: "setup_need_iso",
 };
+
+/** Message of a problem code of create-model. */
+export function problemText(code: string): string {
+  return t(ERR[code] ?? "form_required");
+}
 
 /** Applies problems to targets (in `order`), focuses the first; true when none. */
 export function applyProblems(p: Problems, targets: Record<string, ErrTarget>, order: string[]): boolean {
@@ -72,7 +79,7 @@ export function applyProblems(p: Problems, targets: Record<string, ErrTarget>, o
     const tgt = targets[k];
     if (!tgt) continue;
     const code = p[k];
-    tgt.setError(code ? t(ERR[code] ?? "form_required") : null);
+    tgt.setError(code ? problemText(code) : null);
     if (code && !first) first = tgt;
   }
   first?.focus();

@@ -46,6 +46,10 @@ The bearer is one of: an account **session** (sign-in), the server **API key** (
 | GET | `/api/vms/:name/disks` | file disks + sizes (admin) |
 | POST | `/api/vms/:name/disks/resize` | grow disk, shutoff VM only (admin) |
 | POST | `/api/vms/:name/reinstall` | destroy + reserve identical setup for owner (admin/user-owner) |
+| GET | `/api/vms/pending` | reservations waiting for their software (a user sees its own) |
+| GET | `/api/vms/pending/:id/images` | what the reservation can be installed from on this node, for its owner or an admin: `{isos: [{path, size, distro}], cloudImages: [{id, label, present}]}` (cloud base looked up where the creation looks; no URL, pool or download) |
+| POST | `/api/vms/pending/:id/setup` | `{method: "iso", iso}` or `{method: "cloud", cloud: {distro, hostname, username, sshKeys, password?, sudo}}` - hardware, owner and network come from the reservation; a user picks an ISO of the library |
+| DELETE | `/api/vms/pending/:id` | cancel the reservation (owner or admin; a cancelled reinstall releases its public IP) |
 | GET/PUT | `/api/vms/:name/schedule` | HH:MM + days scheduling |
 | POST | `/api/vms/:name/migrate` | `{dest?}` → live job |
 | GET | `/api/vms/:name/xml` | raw dumpxml |
@@ -124,7 +128,7 @@ A missing scope returns `403 {"error":"token scope required: <scope>"}`. Tokens 
 | `account:read` | user | `GET /api/auth/verify`, own SSH keys, own avatar, node list, own tokens, scope catalogue |
 | `vms:read` | user | VM inventory and reservations, stats, history, XML, public IP of a VM, stats ticket, live channel, job status |
 | `vms:power` | user | start, shut down, reboot, suspend, resume (`POST /api/vms/:name/action`) |
-| `vms:install` | user | finish / cancel a reservation, reinstall a VM (wipes its disk) |
+| `vms:install` | user | list what a reservation can be installed from, finish / cancel it, reinstall a VM (wipes its disk) |
 | `vms:console` | user | graphical console and serial-console tickets |
 | `vms:backups` | user | list, run, restore, delete backups |
 | `containers:read` | user | container inventory and configuration |

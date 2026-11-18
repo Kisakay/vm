@@ -170,9 +170,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
         }
         let vol = format!("{vm_id}.qcow2");
         let mk = if let Some(img) = img {
-            // The file may have arrived outside libvirt: rescan before concluding absence.
-            storage::refresh_pool(hv, &pool).await;
-            if !virsh(hv, &["vol-info", "--pool", &pool, &img.vol]).await.ok() {
+            if cloud_base_path(hv, &pool, img).await.is_none() {
                 return Err(bad(
                     format!("base image '{}' missing from pool '{pool}' - POST /api/cloud-images/fetch {{\"distro\":\"{}\"}} first", img.label, img.id),
                     400,
@@ -252,10 +250,9 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
     // Local daemon.
     let disk_path = format!("{}/{vm_id}.qcow2", cfg().image_dir);
     let mk = if let Some(img) = img {
-        let base = format!("{}/{}", cfg().iso_dir, img.vol);
-        if !tokio::fs::try_exists(&base).await.unwrap_or(false) {
-            return Err(bad(format!("base image '{}' missing ({base}) - POST /api/cloud-images/fetch {{\"distro\":\"{}\"}} first", img.label, img.id), 400));
-        }
+        let Some(base) = cloud_base_path(hv, &pool, img).await else {
+            return Err(bad(format!("base image '{}' missing (pool '{pool}' or {}) - POST /api/cloud-images/fetch {{\"distro\":\"{}\"}} first", img.label, cfg().iso_dir, img.id), 400));
+        };
         // the TS created the overlay WITHOUT a size, so a local cloud
         // VM got the base image's ~3 GB disk whatever `diskSize` said
         // (the remote path passes the size to vol-create-as).
@@ -348,6 +345,47 @@ pub fn cloud_overlay_args(base: &str, disk_path: &str, size: &str) -> Vec<String
     s(&["qemu-img", "create", "-b", base, "-F", "qcow2", "-f", "qcow2", disk_path, size])
 }
 
+/// Where the creation finds the base image of a cloud distro, if anywhere.
+/// Remote node: a volume of `pool` (rescanned first: the file may have
+/// arrived outside libvirt). Local daemon: the file in the pool directory -
+/// where `POST /api/cloud-images/fetch` puts it - else in `ISO_DIR` (older
+/// installs); before, only `ISO_DIR` was looked at, so a base fetched from
+/// the panel into a pool elsewhere was listed as present but refused.
+async fn cloud_base_path(hv: &Hv, pool: &str, img: &crate::parse::CloudImage) -> Option<String> {
+    if hv.remote {
+        storage::refresh_pool(hv, pool).await;
+        return virsh(hv, &["vol-info", "--pool", pool, &img.vol]).await.ok().then(|| img.vol.clone());
+    }
+    let mut cands = Vec::new();
+    if let Some(d) = storage::pool_dir_path(hv, pool).await {
+        cands.push(format!("{d}/{}", img.vol));
+    }
+    cands.push(format!("{}/{}", cfg().iso_dir, img.vol));
+    for p in cands {
+        if tokio::fs::try_exists(&p).await.unwrap_or(false) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// What the owner of a reservation can install it from, on this node: the
+/// ISO library (`{path, size, distro}`) and the cloud images (`{id, label,
+/// present}`, base looked up like the creation does, in the reserved pool).
+/// Nothing else of the admin catalogue (URLs, pools, downloads) leaks.
+async fn pending_images(c: &Ctx, pool: &str) -> Result<Value, ApiError> {
+    let hv = &c.hv;
+    let pool = match storage::resolve_pool(hv, Some(pool)).await {
+        Ok(p) => p.pool,
+        Err(_) => hv.pool.clone(),
+    };
+    let mut cloud = Vec::new();
+    for img in crate::parse::cloud_images().values() {
+        cloud.push(json!({ "id": img.id, "label": img.label, "present": cloud_base_path(hv, &pool, img).await.is_some() }));
+    }
+    Ok(json!({ "ok": true, "isos": crate::routes::isos::iso_files(hv).await, "cloudImages": cloud }))
+}
+
 /// ISO library directories of a node (where user-picked ISOs must live).
 fn iso_dirs(hv: &Hv) -> Vec<String> {
     if hv.remote { cfg().remote_iso_dirs.clone() } else { cfg().local_iso_dirs.clone() }
@@ -376,6 +414,9 @@ async fn pending_routes(c: &Ctx, tail: &str) -> Result<Response, ApiError> {
     let is_owner = c.is_user_session && c.user_id() == Some(pd.owner.as_str());
     if !c.is_admin() && !is_owner {
         return Err(bad("VM not assigned to this account", 403));
+    }
+    if rest == "/images" && c.method == Method::GET {
+        return Ok(json(&pending_images(c, &pd.pool).await?));
     }
     if rest == "/setup" && c.method == Method::POST {
         let b = c.json().await?;

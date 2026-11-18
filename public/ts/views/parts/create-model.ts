@@ -103,9 +103,23 @@ export function validateVmGeneral(d: VmDraft, taken: readonly string[], userIds:
   return p;
 }
 
-/** Effective cloud-init hostname: typed, else the lowercased name. */
+/**
+ * Host name derived from a machine name: lower case, any character a host
+ * name cannot hold (`_`, `.`) turned into "-", no edge dash, 63 max.
+ */
+export function hostnameOf(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 63)
+    .replace(/-+$/, "");
+}
+
+/** Effective cloud-init hostname: typed, else derived from the name. */
 export function cloudHostname(d: Pick<VmDraft, "hostname" | "name">): string {
-  return (d.hostname.trim() || d.name.trim().toLowerCase()).trim();
+  return d.hostname.trim() || hostnameOf(d.name);
 }
 
 export function validHostname(h: string): boolean {
@@ -168,6 +182,42 @@ export function vmBody(d: VmDraft): Record<string, unknown> {
     };
   }
   return { ...base, ...net, iso: d.isoManual.trim() || d.iso };
+}
+
+// ------------------------------------------------------------ pending setup
+
+/** A cloud image as the owner of a reservation sees it (no URL, no pool). */
+export interface SetupCloudImage {
+  id: string;
+  label: string;
+  /** Base image on the node: only those can be installed. */
+  present: boolean;
+}
+
+/** Distribution picked by default: the first one whose base is on the node. */
+export function defaultDistro(images: readonly SetupCloudImage[] | null): string {
+  return images?.find((i) => i.present)?.id ?? images?.[0]?.id ?? CLOUD_DISTROS[0];
+}
+
+/**
+ * Setup of a reservation (#/setup/:id): the system step of the wizard,
+ * `d.name` being the reserved name; a cloud image whose base is not on the
+ * node is refused here (the owner cannot download it, an admin must).
+ */
+export function validateSetup(d: VmDraft, images: readonly SetupCloudImage[] | null): Problems {
+  const p = validateVmSystem({ ...d, delegate: false });
+  // no upload here: "pick or type a path"
+  if (p.iso === "need_iso") p.iso = "need_iso_path";
+  if (d.method === "cloud" && !p.distro && images && !images.some((i) => i.id === d.distro && i.present)) p.distro = "base_unavailable";
+  return p;
+}
+
+/** POST /api/vms/pending/:id/setup body: hardware, owner and network come from the reservation. */
+export function setupBody(d: VmDraft): Record<string, unknown> {
+  if (d.method === "cloud") {
+    return { method: "cloud", cloud: { distro: d.distro, hostname: cloudHostname(d), username: d.username.trim(), sshKeys: sshKeyLines(d.sshKeys), password: d.password || undefined, sudo: d.sudo } };
+  }
+  return { method: "iso", iso: d.isoManual.trim() || d.iso };
 }
 
 /** POST /api/containers body; SSH keys dropped for images without cloud-init. */

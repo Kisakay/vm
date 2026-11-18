@@ -106,6 +106,7 @@ const OPS: &[Op] = &[
     op!("post", "/api/vms", "VMs", "Create VM (or pending:true reservation)", ADMIN, hv, body "{name, iso?, method?, diskSize?, memory?, cpu?, owner?, backupQuota?, network? (admin, default: default)}"),
     op!("post", "/api/vms/define", "VMs", "Adopt existing libvirt XML", ADMIN, hv, body "{xml, name?, owner?}"),
     op!("get", "/api/vms/pending", "VMs", "List pending reservations (own only for user)", ADMIN_USER, hv),
+    op!("get", "/api/vms/pending/{id}/images", "VMs", "What a reservation can be installed from: ISO library + cloud images with `present` (owner or admin)", ADMIN_USER, hv),
     op!("post", "/api/vms/pending/{id}/setup", "VMs", "Finalize reserved VM (owner installs software)", ADMIN_USER, hv, body "{method, iso?, cloud?}"),
     op!("delete", "/api/vms/pending/{id}", "VMs", "Cancel reservation (owner or admin)", ADMIN_USER, hv),
     op!("post", "/api/vms/{name}/action", "VMs", "Power action (user: start/shutdown/reboot/suspend/resume on owned VMs)", ADMIN_USER, hv, body "{action}"),
