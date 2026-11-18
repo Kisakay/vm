@@ -31,7 +31,7 @@ export function configureApi(c: ApiConfig): void {
 }
 
 /** Routes that are not node-scoped (no `?hv=`). */
-export const GLOBAL_PREFIXES = ["/api/auth/", "/api/hypervisors", "/api/audit", "/api/jobs/", "/api/users", "/api/onboarding", "/api/avatar/"];
+export const GLOBAL_PREFIXES = ["/api/auth/", "/api/hypervisors", "/api/audit", "/api/jobs/", "/api/users", "/api/onboarding", "/api/avatar/", "/api/edges", "/api/public-ips"];
 
 export class ApiError extends Error {
   readonly status: number;

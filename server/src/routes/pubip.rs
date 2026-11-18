@@ -75,6 +75,14 @@ fn draft_row(def: &EdgeDef) -> EdgeRow {
     }
 }
 
+/// One edge per node network: the node routes the subnet into ONE tunnel.
+fn check_network_free(d: &Db, def: &EdgeDef, me: Option<&str>) -> Result<(), ApiError> {
+    if let Some(o) = d.list_edges()?.iter().find(|x| Some(x.id.as_str()) != me && x.node == def.node && (x.network == def.network || x.subnet == def.subnet)) {
+        return Err(bad(format!("edge {} already uses network {} / {} on node {}", o.name, o.network, o.subnet, o.node), 409));
+    }
+    Ok(())
+}
+
 /// The node must be a live node and bridge the subnet with the network.
 async fn check_node_side(def: &EdgeDef) -> Result<(), ApiError> {
     let hv = crate::hv::hvs().into_iter().find(|h| h.name == def.node).ok_or_else(|| bad(format!("unknown or inactive node '{}'", def.node), 400))?;
@@ -112,6 +120,7 @@ pub async fn handle_db(c: &Ctx, d: &Db) -> Handled {
         if d.get_edge_by_name(&def.name)?.is_some() {
             return Err(bad("edge name already in use", 409));
         }
+        check_network_free(d, &def, None)?;
         check_node_side(&def).await?;
         let row = match d.create_edge(&def) {
             Ok(r) => r,
@@ -255,6 +264,7 @@ async fn edge_routes(c: &Ctx, d: &Db, e: EdgeRow, action: &str, m: &Method) -> H
                 if n > 0 {
                     return Err(bad(format!("{n} address(es) of this edge are assigned: release them before changing its node, subnet or network"), 409));
                 }
+                check_network_free(d, &def, Some(&e.id))?;
                 check_node_side(&def).await?;
             }
             match d.update_edge(&e.id, &def) {
@@ -509,6 +519,10 @@ mod tests {
         d.set_assignment("11.22.34.85", &crate::db::Assignment { vm: "u1".into(), hv: "h2".into(), internal: "10.99.1.2".into(), mac: "52:54:00:aa:bb:cc".into(), nic_added: false, dedicated: false }).unwrap();
         assert_eq!(run_c(&ctx_key(Role::Admin, "DELETE", "/api/public-ips/11.22.34.85", ""), &d).await.0, 409);
         assert_eq!(run_c(&ctx_key(Role::Admin, "DELETE", &format!("/api/edges/{}", e.id), ""), &d).await.0, 409);
+        // A second edge on the same node network is refused (before any I/O).
+        let dup = json!({"name":"relay2","ssh":"k@h","node":"h2","subnet":"10.99.9.0/24","network":"pub-m"}).to_string();
+        let (st, j) = run_c(&ctx_key(Role::Admin, "POST", "/api/edges", &dup), &d).await;
+        assert_eq!(st, 409, "{j}");
         // Changing the node of an edge with assignments is refused.
         let mv = json!({"node":"h3"}).to_string();
         assert_eq!(run_c(&ctx_key(Role::Admin, "PUT", &format!("/api/edges/{}", e.id), &mv), &d).await.0, 409);

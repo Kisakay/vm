@@ -13,12 +13,14 @@ import { resource } from "../../core/resource.js";
 import { vmStateKind } from "../../core/inventory.js";
 import { navigate, hrefOf } from "../../core/router.js";
 import { validName, validEmail } from "../../core/validate.js";
-import type { UserAccount } from "../../core/types.js";
-import { button, textField, textareaField, switchField, form, section, skeleton, callout, emptyState, facts, codeBlock, bargraph, confirmDialog, toast, FieldError, type Field } from "../../ui/index.js";
+import type { Edge, PublicIp, PublicIpAssignment, UserAccount } from "../../core/types.js";
+import { button, linkButton, selectField, textField, textareaField, switchField, form, section, skeleton, callout, emptyState, facts, codeBlock, bargraph, confirmDialog, toast, FieldError, type Field } from "../../ui/index.js";
 import { logActivity } from "../../actions.js";
 import { refreshInventory } from "../../store.js";
 import { parseMemMiB, memInput, parseDiskBytes, diskInput, validMigrateDest } from "./vm-model.js";
 import { reinstallVm, deleteVm, type VmCtx } from "./vm-ctx.js";
+import { freeIpsForNode } from "./pubip-model.js";
+import { releasePublicIp } from "./pubip-release.js";
 
 const isOff = (c: VmCtx) => {
   const k = vmStateKind(c.vm()?.state);
@@ -95,7 +97,7 @@ export function disksTab(c: VmCtx, scope: Scope): Node {
 // ---------------------------------------------------------------- settings
 
 export function settingsTab(c: VmCtx, scope: Scope): Node {
-  const parts: Array<HTMLElement | null> = [resources(c)];
+  const parts: Array<HTMLElement | null> = [resources(c), publicIpSection(c, scope)];
   if (c.admin) parts.push(identity(c), ownership(c, scope), migration(c));
   parts.push(definition(c, scope));
   if (c.operate) parts.push(danger(c));
@@ -278,6 +280,102 @@ function ownership(c: VmCtx, scope: Scope): HTMLElement {
     actions: (busy) => [button({ label: t("vm_own_save"), type: "submit", busy })],
   });
   return section({ title: t("vm_own"), description: t("vm_own_d") }, owners, f.el);
+}
+
+// ------------------------------------------------------------- public IP
+
+/**
+ * Public IP relayed by an edge: owners and readers see it when there is
+ * one; admins assign a free address of an edge serving this node (option:
+ * dedicated - only the public IP remains) or release it.
+ */
+function publicIpSection(c: VmCtx, scope: Scope): HTMLElement | null {
+  if (!c.admin) {
+    const box = section({ title: t("pip_vm_title"), description: t("pip_vm_d_user") });
+    const facts0 = h("div");
+    box.append(facts0);
+    effect(() => {
+      const p = c.vm()?.publicIp;
+      box.hidden = !p;
+      facts0.replaceChildren(p ? facts([[t("pip_vm_address"), h("code", { class: "pip-copyable" }, p.address)], [t("pip_vm_internal"), h("code", null, p.internal ?? "—")]]) : "");
+    });
+    return box;
+  }
+  type Data = { mine: PublicIp | null; free: PublicIp[]; edges: Edge[] };
+  const data = resource(scope, async (signal): Promise<Data> => {
+    const [mine, all, edges] = await Promise.all([
+      api<{ publicIp: PublicIp | null }>(c.path("/public-ip"), { signal }),
+      api<{ publicIps: PublicIp[] }>("/api/public-ips", { signal }),
+      api<{ edges: Edge[] }>("/api/edges", { signal }),
+    ]);
+    return { mine: mine.publicIp, free: freeIpsForNode(all.publicIps, edges.edges, c.hv), edges: edges.edges };
+  });
+  const reload = async () => {
+    await data.reload({ quiet: true });
+    await refreshInventory().catch(() => {});
+  };
+  const box = h("div");
+  effect(() => {
+    if (data.loading() && !data.data()) return void box.replaceChildren(skeleton("lines", 2));
+    if (data.error() && !data.data()) return void box.replaceChildren(callout({ tone: "fault", title: t("pip_vm_failed"), body: data.error()! }));
+    const d = data.data()!;
+    if (d.mine) {
+      const ip = d.mine;
+      const edge = d.edges.find((e) => e.id === ip.edgeId);
+      box.replaceChildren(
+        facts([
+          [t("pip_vm_address"), h("code", null, ip.address)],
+          [t("pip_vm_internal"), h("code", null, ip.internal ?? "—")],
+          [t("pip_vm_edge"), edge ? edge.name + " - " + edge.network : (ip.edgeName ?? "—")],
+          [t("pip_vm_mac"), h("code", null, ip.mac ?? "—")],
+          [t("pip_vm_mode"), ip.dedicated ? t("pip_vm_dedicated") : t("pip_vm_shared")],
+        ]),
+        h("div", { class: "vm-row pip-vm-row" }, button({ label: t("pip_release_named", { ip: ip.address }), variant: "danger", onClick: () => void releasePublicIp(ip.address, c.name, reload) }), linkButton({ label: t("pip_vm_manage"), href: "#/public-ips", variant: "ghost", icon: "globe" }))
+      );
+      return;
+    }
+    if (!d.free.length) {
+      box.replaceChildren(callout({ tone: "info", title: t("pip_vm_none"), body: t("pip_vm_none_d", { node: c.hv }), action: linkButton({ label: t("pip_vm_manage"), href: "#/public-ips", size: "sm", icon: "globe" }) }));
+      return;
+    }
+    box.replaceChildren(assignForm(c, d.free, d.edges, reload));
+  });
+  return section({ title: t("pip_vm_title"), description: t("pip_vm_d") }, box);
+}
+
+function assignForm(c: VmCtx, free: PublicIp[], edges: Edge[], reload: () => Promise<void>): HTMLElement {
+  const pick = selectField({
+    label: t("pip_vm_pick"),
+    required: true,
+    value: free[0]?.address ?? "",
+    options: free.map((i) => {
+      const e = edges.find((x) => x.id === i.edgeId);
+      return { value: i.address, label: i.address + (i.label ? " - " + i.label : "") + (e ? " (" + e.name + ")" : "") };
+    }),
+  });
+  const dedicated = signal(false);
+  const f = form({
+    label: t("pip_vm_title"),
+    class: "vm-inline-form",
+    fields: [pick],
+    extra: [switchField({ label: t("pip_f_dedicated"), hint: t("pip_f_dedicated_hint"), checked: dedicated, onChange: (v) => dedicated.set(v) })],
+    submit: async () => {
+      const address = pick.value();
+      const ok = await confirmDialog({ title: t("pip_cf_assign_t", { ip: address, name: c.name }), body: dedicated.peek() ? t("pip_cf_assign_dedicated_d") : t("pip_cf_assign_d"), confirmLabel: t("pip_assign") });
+      if (!ok) return;
+      try {
+        const j = await api<{ assignment: PublicIpAssignment }>(c.path("/public-ip"), { method: "POST", body: { address, dedicated: dedicated.peek() } });
+        const a = j.assignment;
+        toast.ok(t("pip_assigned", { ip: address, name: c.name, internal: a.internal }), a.warnings.length ? a.warnings.join(" · ") : undefined);
+        logActivity(t("pip_assigned", { ip: address, name: c.name, internal: a.internal }));
+      } catch (e) {
+        c.fail(t("pip_assign_failed", { ip: address, name: c.name }), e);
+      }
+      await reload();
+    },
+    actions: (busy) => [button({ label: t("pip_assign"), icon: "globe", type: "submit", variant: "primary", busy })],
+  });
+  return f.el;
 }
 
 function migration(c: VmCtx): HTMLElement {

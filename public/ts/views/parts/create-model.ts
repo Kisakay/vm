@@ -34,6 +34,8 @@ export interface VmDraft {
   /** GiB. */
   disk: number;
   pool: string;
+  /** libvirt network of the NIC (`default`, or an edge network such as pub-m). */
+  network: string;
   /** Hand the software step to the owner (pending setup). */
   delegate: boolean;
   method: VmMethod;
@@ -63,7 +65,7 @@ export interface CtDraft {
 }
 
 export function newVmDraft(iso = ""): VmDraft {
-  return { name: "", description: "", expiresAt: "", owner: "", quota: "", cpu: 2, mem: 4, disk: 40, pool: "", delegate: false, method: "iso", iso, isoManual: "", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true };
+  return { name: "", description: "", expiresAt: "", owner: "", quota: "", cpu: 2, mem: 4, disk: 40, pool: "", network: "default", delegate: false, method: "iso", iso, isoManual: "", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true };
 }
 
 export function newCtDraft(): CtDraft {
@@ -156,14 +158,16 @@ export function vmBody(d: VmDraft): Record<string, unknown> {
     expiresAt: d.expiresAt || undefined,
   };
   if (d.delegate) return { ...base, pending: true };
+  const net = d.network && d.network !== "default" ? { network: d.network } : {};
   if (d.method === "cloud") {
     return {
       ...base,
+      ...net,
       method: "cloud",
       cloud: { distro: d.distro, hostname: cloudHostname(d), username: d.username.trim(), sshKeys: sshKeyLines(d.sshKeys), password: d.password || undefined, sudo: d.sudo },
     };
   }
-  return { ...base, iso: d.isoManual.trim() || d.iso };
+  return { ...base, ...net, iso: d.isoManual.trim() || d.iso };
 }
 
 /** POST /api/containers body; SSH keys dropped for images without cloud-init. */

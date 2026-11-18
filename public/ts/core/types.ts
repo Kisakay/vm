@@ -41,6 +41,8 @@ export interface VM {
   /** Meta (wizard step 1): description + expiration date. */
   description?: string | null;
   expiresAt?: string | null;
+  /** Public IP relayed by an edge (docs/public-ips.md). */
+  publicIp?: { address: string; internal: string | null } | null;
 }
 
 /** Incus / LXC system container (`Container`). */
@@ -255,6 +257,74 @@ export interface VirtNet {
   state: string;
   autostart: boolean;
   persistent: boolean;
+}
+
+/** Relay VPS that owns public IPs (GET /api/edges). */
+export interface Edge {
+  id: string;
+  name: string;
+  ssh: string;
+  host: string;
+  outIface: string;
+  wgIface: string;
+  node: string;
+  subnet: string;
+  network: string;
+  /** 1 once the host key is trusted. */
+  active: number;
+  /** Last state push: null never, 1 ok, 0 failed. */
+  syncOk: number | null;
+  syncAt: number;
+  syncError: string;
+  publicKey: string | null;
+  ips: number;
+  assigned: number;
+}
+
+/** One finding of `kisavm-edge check`. */
+export interface EdgeCheck {
+  id: string;
+  level: "error" | "warn" | "info";
+  ok: boolean;
+  detail: string;
+}
+
+/** POST /api/edges/:id/test */
+export interface EdgeTest {
+  fingerprint: string | null;
+  trusted: boolean;
+  check: { ok: boolean; subnet?: string; checks: EdgeCheck[] } | null;
+  error: string;
+  publicKey: string | null;
+}
+
+/** GET /api/public-ips */
+export interface PublicIp {
+  address: string;
+  edgeId: string;
+  edgeName: string | null;
+  label: string;
+  notes: string;
+  /** libvirt uuid, null = free. */
+  vm: string | null;
+  vmName: string | null;
+  hv: string | null;
+  internal: string | null;
+  mac: string | null;
+  nicAdded: number;
+  dedicated: number;
+}
+
+/** Result of an assignment. */
+export interface PublicIpAssignment {
+  address: string;
+  internal: string;
+  mac: string;
+  nicAdded: boolean;
+  live: boolean;
+  antiSpoof: boolean;
+  dedicated: boolean;
+  warnings: string[];
 }
 
 export interface AuditEntry {

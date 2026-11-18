@@ -35,9 +35,10 @@ case "$1" in
     [ -f "$ST/ifaces/$2" ] && while read -r t s m; do echo " -           $t   $s   virtio   $m"; done < "$ST/ifaces/$2"
     exit 0 ;;
   net-info)
-    [ "$2" = "pub-m" ] || [ "$2" = "default" ] || { echo "error: network '$2' not found" >&2; exit 1; }
+    [ "$2" = "pub-m" ] || [ "$2" = "pub-b" ] || [ "$2" = "default" ] || { echo "error: network '$2' not found" >&2; exit 1; }
     echo "Name:           $2"; echo "Active:         yes"; echo "Bridge:         virbr-x" ;;
   net-dumpxml)
+    if [ "$2" = "pub-b" ]; then echo "<network><name>pub-b</name><ip address='10.99.2.1' prefix='24'><dhcp><range start='10.99.2.2' end='10.99.2.9'/></dhcp></ip></network>"; exit 0; fi
     [ "$2" = "pub-m" ] || { echo "error: network '$2' not found" >&2; exit 1; }
     echo "<network><name>pub-m</name><forward mode='open'/><bridge name='virbr-pub' stp='on' delay='0'/><mtu size='1420'/>"
     echo "  <ip address='10.99.1.1' netmask='255.255.255.0'><dhcp><range start='10.99.1.2' end='10.99.1.2'/>"
@@ -75,6 +76,8 @@ case "$1" in
     n=""; for a in "${@:2}"; do [[ "$a" == -* ]] && continue; n="$a"; break; done
     rm -f "$ST/doms/$n" "$ST/ifaces/$n" ;;
   pool-list) printf ' Name   State   Autostart\n----\n default   active   yes\n' ;;
+  net-list) printf ' Name      State    Autostart   Persistent\n----------------------------------------------\n default   active   yes         yes\n pub-m     active   yes         yes\n pub-b     active   yes         yes\n' ;;
+  domstats|dommemstat|pool-info|domifaddr) exit 0 ;;
   *) echo "fake-virsh: unexpected call: $*" >&2; exit 1 ;;
 esac
 exit 0

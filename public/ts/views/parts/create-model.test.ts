@@ -84,6 +84,9 @@ test("VM bodies: ISO, cloud, delegated", () => {
   const d = { ...newVmDraft("/iso/a.iso"), name: " web ", owner: "u1", quota: "3", description: "  ", pool: "default" };
   expect(vmBody(d)).toEqual({ name: "web", diskSize: "40G", memory: "4G", cpu: 2, pool: "default", owner: "u1", backupQuota: 3, description: undefined, expiresAt: undefined, iso: "/iso/a.iso" });
   expect(vmBody({ ...d, isoManual: "/srv/b.iso" }).iso).toBe("/srv/b.iso");
+  expect(vmBody({ ...d, network: "pub-m" }).network).toBe("pub-m");
+  expect(vmBody({ ...d, network: "pub-m", method: "cloud" }).network).toBe("pub-m");
+  expect("network" in vmBody({ ...d, network: "pub-m", delegate: true })).toBe(false);
   const p = vmBody({ ...d, delegate: true, quota: "" });
   expect(p.pending).toBe(true);
   expect(p.backupQuota).toBeUndefined();

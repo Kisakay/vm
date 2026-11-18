@@ -9,7 +9,7 @@ import { signal, computed, effect, untrack } from "../../core/signal.js";
 import { t, tn, fmt } from "../../core/i18n.js";
 import { api, endpoints, errorText, isStale, withNode } from "../../core/api.js";
 import { sshKeyLines } from "../../core/validate.js";
-import type { IsoFile, PoolInfo } from "../../core/types.js";
+import type { IsoFile, PoolInfo, VirtNet } from "../../core/types.js";
 import { button, iconButton, linkButton, textField, textareaField, selectField, checkbox, switchField, segmented, callout, facts, fileDrop, bargraph, led, toast } from "../../ui/index.js";
 import { rangeField } from "../../ui/range.js";
 import { bearer, node } from "../../store.js";
@@ -92,6 +92,16 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
     if (pool()) poolSel.set(pool());
   });
   const caps = computed(() => nodeCaps(w.host(), pools().find((p) => p.name === pool()) ?? null));
+  // Network of the NIC: `default`, or an edge network for a VM that will
+  // get a public IP (#/public-ips assigns it afterwards).
+  const nets = signal<VirtNet[]>([]);
+  const network = signal("default");
+  api<{ networks?: VirtNet[] }>("/api/networks", { signal: w.scope.signal })
+    .then((j) => nets.set((j.networks || []).filter((n) => n.state === "active" && n.name !== "default")))
+    .catch(() => {
+      /* default network only */
+    });
+  const netSel = selectField({ label: t("create_network"), hint: t("create_network_hint"), value: "default", options: () => [{ value: "default", label: "default" }, ...nets().map((n) => ({ value: n.name, label: n.name }))], onChange: (v) => (network.set(v), w.touch()) });
 
   // ---------------------------------------------------------------- system
   const method = signal<VmMethod>("iso");
@@ -345,6 +355,7 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
     mem: mem.peek(),
     disk: disk.peek(),
     pool: pool.peek(),
+    network: network.peek(),
     delegate: delegate.peek(),
     method: method.peek(),
     iso: isoPick.value(),
@@ -384,7 +395,7 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
         h("h3", { class: "cw-recap__title" }, t("create_recap")),
         facts([
           [t("create_name"), h("code", { class: "mono" }, d.name.trim() || "—")],
-          [t("create_vm_hw"), t("create_vm_hw_v", { cpu: d.cpu, mem: fmt.bytes(d.mem * GIB, 0), disk: fmt.bytes(d.disk * GIB, 0) }) + (d.pool ? " · " + d.pool : "")],
+          [t("create_vm_hw"), t("create_vm_hw_v", { cpu: d.cpu, mem: fmt.bytes(d.mem * GIB, 0), disk: fmt.bytes(d.disk * GIB, 0) }) + (d.pool ? " · " + d.pool : "") + (!d.delegate && d.network !== "default" ? " · " + t("create_recap_network", { net: d.network }) : "")],
           [t("create_owner"), u ? u.email : "—"],
           [t("create_system"), sys],
         ])
@@ -430,7 +441,8 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
           hint: () => (caps().diskFreeGiB !== null ? t("create_cap_disk", { free: fmt.bytes(caps().diskFreeGiB! * GIB, 0), pool: pool() }) : null),
           warn: () => (over(disk(), caps().diskFreeGiB) ? t("create_vm_over_disk") : null),
         }),
-        h("div", { hidden: () => pools().length === 0 }, poolSel.el)
+        h("div", { hidden: () => pools().length === 0 }, poolSel.el),
+        h("div", { hidden: () => nets().length === 0 || delegate() }, netSel.el)
       ),
       check: () => true,
     },

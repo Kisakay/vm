@@ -270,6 +270,7 @@ function faceplate(c: VmCtx): HTMLElement {
     if (v.os?.label) bits.push(h("span", { class: "vm-head__os" }, v.os.label));
     if (v.graphics?.type) bits.push(h("span", { class: "tag" }, v.graphics.type.toUpperCase()));
     if (v.autostart) bits.push(h("span", { class: "tag" }, t("vm_autostart_tag")));
+    if (v.publicIp) bits.push(h("span", { class: "tag pip-tag", title: t("pip_vm_tag_title", { internal: v.publicIp.internal ?? "—" }) }, h("span", { class: "sr-only" }, t("pip_vm_address") + " "), v.publicIp.address));
     const ex = expiryTag(v);
     if (ex) bits.push(ex);
     if (role() !== "user" && v.owner !== undefined)

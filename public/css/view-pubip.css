@@ -1,0 +1,154 @@
+/* ------------------------------------------------------------------------
+   #/public-ips - public IPs relayed by an edge VPS (+ the VM network
+   section and faceplate tag). Edge rows reuse the node rack units (hvs /
+   hvu, view-infra.css) and the test dialog the probe blocks.
+   Blocks: pip, pip-addr, pip-vm, pip-free, pip-act, pip-edge, pip-checks,
+   pip-install, pip-tag.
+   ------------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------ IP table */
+.pip-addr {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pip-addr__ip {
+  font-family: var(--font-mono);
+  font-size: var(--fs-16);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pip-addr__label {
+  font-size: var(--fs-12);
+  color: var(--lichen-grey);
+  overflow-wrap: anywhere;
+}
+.pip-vm,
+.pip-free {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pip-free {
+  color: var(--lichen-grey);
+}
+.pip-vm__link {
+  color: var(--chalk);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--seam-strong);
+  text-underline-offset: 3px;
+  overflow-wrap: break-word;
+}
+.pip-vm__link:hover {
+  text-decoration-color: currentColor;
+}
+.pip-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* --------------------------------------------------------------- edges */
+.pip-edge .hvu__unit {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.pip-edge__err {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: var(--fs-12);
+  color: var(--fault-text);
+  overflow-wrap: anywhere;
+}
+.pip-edge__err .ic {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* --------------------------------------------------------- test dialog */
+.pip-checks {
+  display: grid;
+  gap: var(--s2);
+}
+.pip-checks__sum {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.pip-checks__sum.is-ok {
+  color: var(--run-text);
+}
+.pip-checks__sum.is-ko {
+  color: var(--fault-text);
+}
+.probe__check.is-warn .ic {
+  color: var(--amber-text);
+}
+.pip-checks .probe__check {
+  grid-template-columns: auto 9.5em minmax(0, 1fr);
+}
+
+.pip-install {
+  border: 1px solid var(--seam);
+  border-radius: var(--r1);
+  background: var(--slate);
+}
+.pip-install__sum {
+  cursor: pointer;
+  padding: 10px 12px;
+  min-height: var(--hit);
+  font-family: var(--font-sign);
+  font-weight: 600;
+  font-size: var(--fs-16);
+}
+.pip-install__sum:hover {
+  color: var(--accent-text);
+}
+.pip-install[open] .pip-install__sum {
+  border-bottom: 1px solid var(--seam);
+}
+.pip-install__body {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3) 12px var(--s4);
+  min-width: 0;
+}
+.pip-install__p {
+  font-size: var(--fs-14);
+  color: var(--lichen-grey);
+  max-width: 75ch;
+}
+.pip-install .code,
+.pip-install .copy {
+  min-width: 0;
+}
+
+.pip-form {
+  max-width: 560px;
+}
+
+/* ------------------------------------------------- VM faceplate + section */
+.pip-vm-row {
+  margin-top: var(--s3);
+}
+.tag.pip-tag {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  background: var(--tint-amber);
+  color: var(--amber-text);
+}
+
+@media (max-width: 719px) {
+  .pip-checks .probe__check {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pip-addr__ip {
+    font-size: var(--fs-14);
+  }
+}
