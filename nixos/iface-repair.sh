@@ -21,6 +21,24 @@ set -euo pipefail
 
 say() { echo "iface-repair: $*"; }
 
+# Every tool must be there BEFORE anything is touched: a missing `cmp` once made
+# `if cmp -s …` fail (127) on every object, so each libvirt network was seen as
+# "changed" and bounced - orphaning the taps of running VMs (2026-12-05).
+for t in virsh ssh awk grep cmp; do
+  command -v "$t" >/dev/null || { say "missing tool: $t - aborting, nothing touched" >&2; exit 1; }
+done
+
+# 0 = identical, 1 = differ; any other cmp status is fatal, never "differ".
+differs() {
+  local rc=0
+  cmp -s "$1" "$2" || rc=$?
+  case $rc in
+    0) return 1 ;;
+    1) return 0 ;;
+    *) say "cmp failed (rc=$rc) on $1 / $2 - aborting" >&2; exit 1 ;;
+  esac
+}
+
 if [ -z "${HOST_IFACE:-}" ]; then
   say "HOST_IFACE empty (auto-detect) - nothing to repoint."
   exit 0
@@ -96,7 +114,7 @@ for d in $(virsh_hv list --all --name); do
   [ -n "$d" ] || continue
   virsh_hv dumpxml --inactive "$d" > "$tmp/in.xml"
   awk -v have="$present" -v new="$HOST_IFACE" -f "$tmp/nic.awk" "$tmp/in.xml" > "$tmp/out.xml"
-  if cmp -s "$tmp/in.xml" "$tmp/out.xml"; then continue; fi
+  differs "$tmp/in.xml" "$tmp/out.xml" || continue
   # define = persistent config only; a running domain keeps its live NIC until
   # the next boot (nothing is yanked from under a guest).
   virsh_hv define "$tmp/out.xml" >/dev/null
@@ -109,13 +127,21 @@ for n in $(virsh_hv net-list --all --name); do
   virsh_hv net-dumpxml --inactive "$n" > "$tmp/in.xml" 2>/dev/null \
     || virsh_hv net-dumpxml "$n" > "$tmp/in.xml"
   awk -v have="$present" -v new="$HOST_IFACE" -f "$tmp/net.awk" "$tmp/in.xml" > "$tmp/out.xml"
-  if cmp -s "$tmp/in.xml" "$tmp/out.xml"; then continue; fi
-  # Such a network is already broken (its uplink is gone), so bouncing it
-  # costs nothing; autostart survives net-define.
-  virsh_hv net-destroy "$n" >/dev/null 2>&1 || true
+  differs "$tmp/in.xml" "$tmp/out.xml" || continue
+  # Never bounce a network that still has ports: net-destroy/net-start rebuilds
+  # the bridge empty and libvirt does NOT re-plug the taps of running guests -
+  # they stay up but cut off (vnetN without master). Define only; the new
+  # config applies at the next stop/start of that network.
+  ports=$(virsh_hv net-port-list "$n" --uuid 2>/dev/null | grep -c . || true)
   virsh_hv net-define "$tmp/out.xml" >/dev/null
-  virsh_hv net-start "$n" >/dev/null
-  say "network $n -> $HOST_IFACE"
+  if [ "${ports:-0}" -gt 0 ]; then
+    say "network $n -> $HOST_IFACE (defined only: $ports port(s) in use, not restarted)"
+  else
+    # autostart survives net-define.
+    virsh_hv net-destroy "$n" >/dev/null 2>&1 || true
+    virsh_hv net-start "$n" >/dev/null
+    say "network $n -> $HOST_IFACE"
+  fi
   changed=1
 done
 
