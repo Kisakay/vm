@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# fake ssh to the hypervisor for the "ssh -J" e2e: `-W <ip>:<port>` is
+# logged in $FAKE_JUMP_LOG then relayed to the fake guest sshd
+# (127.0.0.1:$FAKE_GUEST_PORT), as the node's real `ssh -W` would.
+w=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-W" ]; then w="$2"; shift; fi
+  shift
+done
+if [ -z "$w" ]; then echo ok; exit 0; fi
+echo "$w" >> "$FAKE_JUMP_LOG"
+exec 3<>"/dev/tcp/127.0.0.1/$FAKE_GUEST_PORT" || exit 255
+cat <&3 &
+cat >&3
+kill $! 2>/dev/null

@@ -45,7 +45,7 @@ Started from `main.rs` on the tokio runtime:
 - **housekeeping** (every 60 s): expired tickets, sessions, rate-limit tables, account tokens;
 - **metrics recorder** (`STATS_INTERVAL_MS`): one `virsh domstats` per node, never overlapping, hourly retention purge;
 - **scheduler** (local time, DST-aware): start/shutdown/reboot/snapshot/backup per VM, expirations;
-- **SSH serial proxy** when `SERIAL_SSH_PORT` > 0 (russh, `mlkem768x25519-sha256` offered first);
+- **SSH proxy** when `SERIAL_SSH_PORT` > 0 (russh, `mlkem768x25519-sha256` offered first): jump host to the guest's own sshd (`ssh -J`, `direct-tcpip` through `ssh -W` on the node) and serial console (`virsh console`);
 - one-shot VM-name backfill for domains created outside the panel.
 
 Every spawned command has a timeout and is killed on drop, so a dead node cannot pile up processes or hang requests.

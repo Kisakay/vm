@@ -26,6 +26,7 @@ import {
   jobsOf,
   elapsed,
   sshCommand,
+  sshJumpCommand,
   backupTime,
   JOB_MAX_AGE_MS,
   type Pt,
@@ -198,6 +199,9 @@ describe("jobs and misc", () => {
     expect(sshCommand("vm.example.org:22", "u")).toBe("ssh u@vm.example.org");
     expect(sshCommand("vm.example.org", "u")).toBe("ssh u@vm.example.org");
     expect(sshCommand("[::1]:2200", "u")).toBe("ssh -p 2200 u@[::1]");
+    expect(sshJumpCommand("vm.example.org:2222", "u-1")).toBe("ssh -J u-1@vm.example.org:2222 root@u-1");
+    expect(sshJumpCommand("vm.example.org", "u-1", "debian")).toBe("ssh -J u-1@vm.example.org debian@u-1");
+    expect(sshJumpCommand("[::1]:2200", "u")).toBe("ssh -J u@[::1]:2200 root@u");
   });
 });
 

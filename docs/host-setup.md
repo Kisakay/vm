@@ -82,5 +82,5 @@ In remote mode, ISOs must already exist **on the hypervisor** (remote path in th
 ## Firewall notes
 
 - VM VNC consoles are created with `--graphics vnc,listen=…` (`VNC_LISTEN`, `0.0.0.0` remote, `127.0.0.1` local) and **no password** - restrict the hypervisor's **5900+** ports to the KisaVM server only.
-- The serial SSH proxy (`SERIAL_SSH_PORT`, e.g. 2222) is the only port to expose to the WAN for `ssh <uuid>@panel`.
+- The SSH proxy (`SERIAL_SSH_PORT`, e.g. 2222) is the only port to expose to the WAN for `ssh -J <uuid>@panel <user>@<uuid>` (real SSH to the guest) and `ssh <uuid>@panel` (serial console). For `-J`, the node's sshd must allow TCP forwarding for the `REMOTE_SSH` user (`AllowTcpForwarding yes`, the OpenSSH default).
 - The panel listens on localhost - expose it publicly only behind a TLS reverse proxy with IP restrictions.

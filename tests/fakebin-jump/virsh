@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# fake virsh for the "ssh -J" e2e (remote mode: `-c <uri>` first).
+# domifaddr --source lease: 10.0.0.5 for the e2e VM, nothing for the others.
+# console --force <uuid> = echo (cat), like fakebin-serial.
+if [ "$1" = "-c" ]; then shift 2; fi
+if [ "$1" = "domifaddr" ] && [ "$3" = "--source" ] && [ "$4" = "lease" ]; then
+  echo " Name       MAC address          Protocol     Address"
+  echo "-------------------------------------------------------------------------------"
+  if [ "$2" = "123e4567-e89b-42d3-a456-426614174000" ]; then
+    echo " vnet0      52:54:00:12:34:56    ipv4         10.0.0.5/24"
+  fi
+  exit 0
+fi
+if [ "$1" = "console" ] && [ "$2" = "--force" ] && [ -n "$3" ]; then
+  cat
+  exit 0
+fi
+echo "fake-virsh: unexpected call: $*" >&2
+exit 1

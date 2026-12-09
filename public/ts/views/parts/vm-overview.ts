@@ -10,7 +10,7 @@ import { vmStateKind } from "../../core/inventory.js";
 import { endpoints, isStale } from "../../core/api.js";
 import { areaChart, segmented, section, facts, table, callout, copyField, linkButton, type Series } from "../../ui/index.js";
 import { env, session } from "../../store.js";
-import { lastValue, sshCommand, type MetricKey, type Pt } from "./vm-model.js";
+import { lastValue, sshCommand, sshJumpCommand, type MetricKey, type Pt } from "./vm-model.js";
 import type { VmCtx } from "./vm-ctx.js";
 
 export function overviewTab(c: VmCtx): Node {
@@ -194,7 +194,12 @@ function sshSection(c: VmCtx): HTMLElement | null {
   }
   return section(
     { title: t("vm_ssh"), description: t("vm_ssh_d") },
-    h("div", { class: "vm-narrow" }, copyField({ label: t("vm_ssh_cmd"), value: () => sshCommand(ep, c.vm()?.uuid ?? c.name) })),
+    h(
+      "div",
+      { class: "vm-narrow" },
+      copyField({ label: t("vm_ssh_jump_cmd"), value: () => sshJumpCommand(ep, c.vm()?.uuid ?? c.name) }),
+      copyField({ label: t("vm_ssh_cmd"), value: () => sshCommand(ep, c.vm()?.uuid ?? c.name) })
+    ),
     warn
   );
 }

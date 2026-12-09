@@ -1297,6 +1297,7 @@ export const fr = {
   vm_no_disk: "No storage device.",
   vm_ssh: "SSH access",
   vm_ssh_d: "The serial console is also reachable through the panel's SSH proxy, with the public key of an account that has access to this VM (never a password).",
+  vm_ssh_jump_cmd: "SSH to the VM (sshd inside the VM, replace root with your user)",
   vm_ssh_cmd: "Command",
   vm_ssh_nokey: "Your account has no SSH key",
   vm_ssh_nokey_d: "The proxy will refuse the connection. Add your public key in your settings.",

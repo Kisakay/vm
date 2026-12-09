@@ -319,14 +319,26 @@ export function elapsed(ms: number): string {
 
 // ------------------------------------------------------------ SSH proxy
 
-/** `ssh -p PORT user@host` for the serial SSH proxy endpoint ("host:port", "[::1]:22"). */
-export function sshCommand(endpoint: string, user: string): string {
+/** SSH proxy endpoint ("host:port", "[::1]:22", "host") → host + port ("22" when absent). */
+function splitEndpoint(endpoint: string): { host: string; port: string } {
   const i = endpoint.lastIndexOf(":");
-  const closes = endpoint.lastIndexOf("]");
-  const hasPort = i > closes && i !== -1;
-  const host = hasPort ? endpoint.slice(0, i) : endpoint;
-  const port = hasPort ? endpoint.slice(i + 1) : "22";
+  const hasPort = i > endpoint.lastIndexOf("]") && i !== -1;
+  return { host: hasPort ? endpoint.slice(0, i) : endpoint, port: hasPort ? endpoint.slice(i + 1) : "22" };
+}
+
+/** `ssh -p PORT user@host`: the VM serial console through the SSH proxy. */
+export function sshCommand(endpoint: string, user: string): string {
+  const { host, port } = splitEndpoint(endpoint);
   return (port === "22" ? "ssh " : "ssh -p " + port + " ") + user + "@" + host;
+}
+
+/**
+ * Real SSH to the guest's own sshd, the proxy as jump host:
+ * `ssh -J <uuid>@host:port root@<uuid>` (port omitted when 22).
+ */
+export function sshJumpCommand(endpoint: string, uuid: string, guestUser = "root"): string {
+  const { host, port } = splitEndpoint(endpoint);
+  return "ssh -J " + uuid + "@" + host + (port === "22" ? "" : ":" + port) + " " + guestUser + "@" + uuid;
 }
 
 // ---------------------------------------------------------------- backups

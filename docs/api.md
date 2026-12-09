@@ -95,7 +95,18 @@ Browsers cannot send `Authorization` on a WebSocket, so each channel starts with
 | `POST /api/vms/:name/stats-ticket` (60 s, single use) | `/ws/stats?name=&ticket=` | VM counters every 2 s |
 | `POST /api/live-ticket` (60 s, single use) | `/ws/live?ticket=` | inventory every 10 s, host stats every 5 s (admins), filtered by role |
 
-Serial console over SSH (when `SERIAL_SSH_PORT` is set): `ssh -p 2222 <vm-uuid>@panel-host`, authenticated by a public key registered on an account that owns the VM.
+SSH proxy (when `SERIAL_SSH_PORT` is set), authenticated by a public key registered on an account that owns the VM; the SSH user name is the VM uuid:
+
+- **Real SSH to the guest** - the proxy as jump host: `ssh -J <vm-uuid>@panel-host:2222 root@<vm-uuid>`. The client talks SSH end to end with the VM's own sshd (guest user, guest keys or password, guest host key, pty, exec, `scp`/`sftp`, agent and port forwarding). The proxy only opens `direct-tcpip` channels to *that* VM - target host = its uuid or its DHCP-leased IPv4, any port - through the node (`ssh -W <ip>:<port>`, or a direct connect with a local libvirtd). The guest address comes from `virsh domifaddr --source lease` only (never the guest agent or ARP, which the guest controls), so the VM must be on a libvirt network with DHCP. `~/.ssh/config`:
+  ```
+  Host myvm
+    HostName <vm-uuid>
+    User root
+    ProxyJump <vm-uuid>@panel-host:2222
+  ```
+- **Serial console** (rescue, when the guest network or sshd is down): `ssh -p 2222 <vm-uuid>@panel-host` - a `shell` request bridged to `virsh console --force`.
+
+Each tunnel is audited (`ssh-tunnel`: target, bytes, close reason) and closed when access is revoked (checked every 30 s, like the console).
 
 ## Personal API tokens
 

@@ -2,9 +2,19 @@
 //!
 //! Built-in SSH server (russh): the SSH username is the VM uuid (stable,
 //! never the renamable display name), authentication is by public key of an
-//! ACTIVE panel account that owns the VM. Then a PTY-less relay of
-//! `virsh console --force <uuid>` (same pipeline as `/ws/serial`). One shell
-//! = one console (`--force` steals it, like the panel serial button).
+//! ACTIVE panel account that owns the VM. Two uses once logged in:
+//!
+//! - **Jump host** (`ssh -J <uuid>@proxy:2222 root@<uuid>`): `direct-tcpip`
+//!   channels to that VM only (host = its uuid or its DHCP-leased IPv4, any
+//!   port). The bytes are piped to the guest through the hypervisor
+//!   (`ssh -W ip:port <node>`, or a direct TCP connect in local mode). The
+//!   proxy never sees inside: the client talks SSH end to end with the
+//!   guest's own sshd (real login, pty, exec, scp/sftp, agent, forwards,
+//!   the guest's host key).
+//! - **Serial console** (`ssh -p 2222 <uuid>@proxy`, `shell` request): a
+//!   PTY-less relay of `virsh console --force <uuid>` (same pipeline as
+//!   `/ws/serial`), for rescue when the guest network or sshd is down. One
+//!   shell = one console (`--force` steals it, like the panel serial button).
 //!
 //! Key exchange: russh offers the hybrid post-quantum
 //! `mlkem768x25519-sha256` first (what the TS added via a vendored ssh2
@@ -35,7 +45,8 @@ use crate::ws::{SerialProc, end_message};
 use russh::server::{Auth, ChannelOpenHandle, Msg, PublicKeyOffer, Server as _, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, ChannelMsg, MethodKind, MethodSet};
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -44,13 +55,41 @@ use tokio::io::AsyncReadExt;
 const RECHECK_EVERY: Duration = Duration::from_secs(30);
 /// Max session channels per SSH connection.
 const MAX_CHANNELS: usize = 4;
+/// Max simultaneous jump tunnels per SSH connection.
+const MAX_TUNNELS: usize = 16;
 
 pub fn banner(vm: &str) -> String {
     format!(
         "VM-serial-proxy {vm} - serial console, not a real SSH shell\r\n\
          (--force: you take over the console, the other session is disconnected.\r\n \
-         exit = log out of the guest (console stays). Ctrl+] then Enter = detach (guest stays logged in).)\r\n"
+         exit = log out of the guest (console stays). Ctrl+] then Enter = detach (guest stays logged in).)\r\n \
+         Real SSH to the guest: ssh -J {vm}@<this proxy> <user>@{vm}\r\n"
     )
+}
+
+/// Can `a` be the address of a guest? Never loopback, unspecified,
+/// link-local, multicast or broadcast: tunnelling there would reach the
+/// hypervisor (or this host) itself.
+pub fn usable_guest_ip(a: Ipv4Addr) -> bool {
+    !(a.is_loopback() || a.is_unspecified() || a.is_link_local() || a.is_multicast() || a.is_broadcast())
+}
+
+/// First usable IPv4 of `virsh domifaddr` output:
+/// ` vnet0  52:54:00:aa:bb:cc  ipv4  192.168.122.45/24` (extra addresses
+/// of the same NIC come on `-  -  ipv4 …` lines).
+pub fn parse_domifaddr_v4(out: &str) -> Option<Ipv4Addr> {
+    out.lines().find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let i = f.iter().position(|x| *x == "ipv4")?;
+        let a = f.get(i + 1)?.split('/').next()?.parse::<Ipv4Addr>().ok()?;
+        usable_guest_ip(a).then_some(a)
+    })
+}
+
+/// May a jump channel authenticated for `vm` open `host`? Only that VM: its
+/// uuid (any case) or its own leased address.
+pub fn jump_target_ok(host: &str, vm: &str, ip: Ipv4Addr) -> bool {
+    host.eq_ignore_ascii_case(vm) || host.parse::<Ipv4Addr>().ok() == Some(ip)
 }
 
 pub fn is_uuid(s: &str) -> bool {
@@ -162,6 +201,7 @@ impl russh::server::Server for SerialServer {
             authed: None,
             fail_counted: false,
             channels: HashMap::new(),
+            tunnels: Arc::new(AtomicUsize::new(0)),
         }
     }
 }
@@ -178,6 +218,8 @@ struct Conn {
     /// one failure per connection at most.
     fail_counted: bool,
     channels: HashMap<ChannelId, Channel<Msg>>,
+    /// Open jump tunnels (decremented by the tunnel task).
+    tunnels: Arc<AtomicUsize>,
 }
 
 impl Conn {
@@ -285,6 +327,45 @@ impl russh::server::Handler for Conn {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host: &str,
+        port: u32,
+        _orig_addr: &str,
+        _orig_port: u32,
+        reply: ChannelOpenHandle,
+        _s: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let Some(a) = self.authed.as_ref() else {
+            reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        };
+        let port = match u16::try_from(port) {
+            Ok(p) if p != 0 => p,
+            _ => {
+                reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+                return Ok(());
+            }
+        };
+        if self.tunnels.fetch_add(1, Ordering::SeqCst) >= MAX_TUNNELS {
+            self.tunnels.fetch_sub(1, Ordering::SeqCst);
+            audit("ssh-tunnel", &a.vm, &format!("refused {host}:{port}: too many tunnels ({})", a.user.email), self.ip());
+            reply.reject(russh::ChannelOpenFailure::ResourceShortage).await;
+            return Ok(());
+        }
+        let t = Tunnel { host: host.to_string(), port, vm: a.vm.clone(), user: a.user.clone(), key: a.key.clone(), ip: self.ip.clone() };
+        let n = self.tunnels.clone();
+        // Resolving the guest takes a virsh round trip: never block the
+        // connection's other channels on it.
+        tokio::spawn(async move {
+            run_jump_tunnel(channel, reply, t).await;
+            n.fetch_sub(1, Ordering::SeqCst);
+        });
+        Ok(())
+    }
+
     async fn channel_close(&mut self, channel: ChannelId, _s: &mut Session) -> Result<(), Self::Error> {
         self.channels.remove(&channel);
         Ok(())
@@ -362,6 +443,141 @@ async fn locate_hv(vm: &str) -> Option<Hv> {
 /// account that still owns the VM.
 fn still_allowed(vm: &str, key: &str, user_id: &str) -> bool {
     decide_db(vm, key).is_ok_and(|u| u.id == user_id)
+}
+
+/// DHCP-leased IPv4 of `vm` on `hv`. Only the `lease` source: it comes from
+/// libvirt's dnsmasq (MAC → address it handed out), while `agent` and `arp`
+/// report whatever the guest claims (it could name another VM or the
+/// hypervisor's loopback).
+async fn guest_ipv4(hv: &Hv, vm: &str) -> Option<Ipv4Addr> {
+    let cmd = virsh_cmd(hv, &["domifaddr", vm, "--source", "lease"]);
+    let o = run_timeout(&cmd, Duration::from_secs(15)).await;
+    if !o.ok() {
+        return None;
+    }
+    parse_domifaddr_v4(&o.out)
+}
+
+/// Byte pipe to `ip:port` as seen from the node: `ssh -W` through the node
+/// (remote mode), or a direct TCP connect (local libvirtd).
+enum Pipe {
+    Proc(tokio::process::Child),
+    Tcp(tokio::net::TcpStream),
+}
+
+async fn open_pipe(hv: &Hv, ip: Ipv4Addr, port: u16) -> Result<Pipe, String> {
+    if !hv.remote {
+        return match tokio::time::timeout(Duration::from_secs(10), tokio::net::TcpStream::connect((ip, port))).await {
+            Ok(Ok(s)) => {
+                let _ = s.set_nodelay(true);
+                Ok(Pipe::Tcp(s))
+            }
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err("timeout".into()),
+        };
+    }
+    if hv.ssh.is_empty() {
+        return Err("REMOTE_SSH not configured".into());
+    }
+    let mut a = crate::exec::ssh_base(hv);
+    a.extend(["-o".into(), "ExitOnForwardFailure=yes".into(), "-W".into(), format!("{ip}:{port}"), hv.ssh.clone()]);
+    tokio::process::Command::new(&a[0])
+        .args(&a[1..])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map(Pipe::Proc)
+        .map_err(|e| e.to_string())
+}
+
+/// One `direct-tcpip` request of an authenticated connection.
+struct Tunnel {
+    host: String,
+    port: u16,
+    vm: String,
+    user: SshUser,
+    key: String,
+    ip: String,
+}
+
+async fn run_jump_tunnel(ch: Channel<Msg>, reply: ChannelOpenHandle, t: Tunnel) {
+    let Tunnel { host, port, vm, user, key, ip } = t;
+    let ipo = Some(ip.as_str());
+    let refuse = |why: &str| audit("ssh-tunnel", &vm, &format!("refused {host}:{port}: {why} ({})", user.email), ipo);
+    let Some(hv) = locate_hv(&vm).await else {
+        refuse("VM not found on any hypervisor");
+        reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+        return;
+    };
+    let Some(gip) = guest_ipv4(&hv, &vm).await else {
+        refuse("no DHCP lease (VM stopped, or not on a libvirt DHCP network)");
+        reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+        return;
+    };
+    if !jump_target_ok(&host, &vm, gip) {
+        refuse(&format!("not this VM (its address is {gip})"));
+        reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+        return;
+    }
+    let pipe = match open_pipe(&hv, gip, port).await {
+        Ok(p) => p,
+        Err(e) => {
+            refuse(&format!("cannot reach {gip}:{port}: {e}"));
+            reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+            return;
+        }
+    };
+    reply.accept().await;
+    audit("ssh-tunnel", &vm, &format!("open {gip}:{port} ({})", user.email), ipo);
+    notify("ssh.tunnel", serde_json::json!({ "vm": vm, "email": user.email, "ip": ip, "target": format!("{gip}:{port}") }));
+
+    let mut chs = ch.into_stream();
+    let (mut child, mut tcp, mut io) = (None, None, None);
+    match pipe {
+        Pipe::Tcp(s) => tcp = Some(s),
+        Pipe::Proc(mut c) => {
+            let (Some(o), Some(i)) = (c.stdout.take(), c.stdin.take()) else { return };
+            io = Some(tokio::io::join(o, i));
+            child = Some(c);
+        }
+    }
+    let copy = async {
+        match (tcp.as_mut(), io.as_mut()) {
+            (Some(s), _) => tokio::io::copy_bidirectional(&mut chs, s).await,
+            (None, Some(p)) => tokio::io::copy_bidirectional(&mut chs, p).await,
+            _ => Ok((0, 0)),
+        }
+    };
+    tokio::pin!(copy);
+    let mut tick = tokio::time::interval(RECHECK_EVERY);
+    tick.tick().await;
+    let how = loop {
+        tokio::select! {
+            r = &mut copy => break match r {
+                Ok((up, down)) => format!("closed ({up} B up, {down} B down)"),
+                Err(e) => format!("closed ({e})"),
+            },
+            _ = tick.tick() => {
+                let (vm2, key2, uid) = (vm.clone(), key.clone(), user.id.clone());
+                let ok = tokio::task::spawn_blocking(move || still_allowed(&vm2, &key2, &uid)).await.unwrap_or(true);
+                if !ok {
+                    break "closed: access revoked".to_string();
+                }
+            },
+        }
+    };
+    let mut err = String::new();
+    if let Some(mut c) = child {
+        let _ = c.start_kill();
+        if let Some(mut e) = c.stderr.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), e.read_to_string(&mut err)).await;
+        }
+        let _ = c.wait().await;
+    }
+    let extra = err.trim().lines().last().map(|l| format!(" - {l}")).unwrap_or_default();
+    audit("ssh-tunnel", &vm, &format!("{gip}:{port} {how}{extra} ({})", user.email), ipo);
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -491,7 +707,7 @@ pub async fn start() {
             return;
         }
     };
-    tracing::info!("[ssh-serial] serial proxy on {}:{} (SSH user = VM uuid, pubkey only)", c.serial_ssh_host, c.serial_ssh_port);
+    tracing::info!("[ssh-serial] SSH proxy on {}:{} (SSH user = VM uuid, pubkey only; -J jump to the guest sshd, or serial console)", c.serial_ssh_host, c.serial_ssh_port);
     if let Err(e) = SerialServer.run_on_socket(Arc::new(config), &listener).await {
         tracing::error!("[ssh-serial] listener error: {e}");
     }
@@ -555,11 +771,39 @@ mod tests {
     }
 
     #[test]
+    fn domifaddr_parsing() {
+        let out = " Name       MAC address          Protocol     Address\n\
+-------------------------------------------------------------------------------\n \
+vnet3      52:54:00:12:34:56    ipv6         fe80::1/64\n \
+-          -                    ipv4         192.168.122.45/24\n";
+        assert_eq!(parse_domifaddr_v4(out), Some(Ipv4Addr::new(192, 168, 122, 45)));
+        assert_eq!(parse_domifaddr_v4(" vnet0 52:54:00:aa:bb:cc ipv4 10.0.0.9/24\n"), Some(Ipv4Addr::new(10, 0, 0, 9)));
+        // Nothing leased, or only unusable addresses.
+        assert_eq!(parse_domifaddr_v4(" Name MAC address Protocol Address\n----\n"), None);
+        assert_eq!(parse_domifaddr_v4(" vnet0 m ipv4 127.0.0.1/8\n - - ipv4 169.254.1.1/16\n - - ipv4 0.0.0.0/0\n"), None);
+        assert_eq!(parse_domifaddr_v4(" vnet0 m ipv4 127.0.0.1/8\n - - ipv4 10.1.2.3/24\n"), Some(Ipv4Addr::new(10, 1, 2, 3)));
+    }
+
+    #[test]
+    fn jump_targets() {
+        let ip = Ipv4Addr::new(192, 168, 122, 45);
+        assert!(jump_target_ok(U, U, ip));
+        assert!(jump_target_ok(&U.to_uppercase(), U, ip));
+        assert!(jump_target_ok("192.168.122.45", U, ip));
+        assert!(!jump_target_ok("192.168.122.46", U, ip));
+        assert!(!jump_target_ok("123e4567-e89b-42d3-a456-426614174001", U, ip));
+        assert!(!jump_target_ok("localhost", U, ip));
+        assert!(!jump_target_ok("127.0.0.1", U, ip));
+        assert!(!jump_target_ok("", U, ip));
+    }
+
+    #[test]
     fn banner_text() {
         let b = banner(U);
         assert!(b.starts_with(&format!("VM-serial-proxy {U} - serial console")));
         assert!(b.contains("\r\n exit = log out of the guest"));
-        assert!(b.ends_with("detach (guest stays logged in).)\r\n"));
+        assert!(b.contains("detach (guest stays logged in).)\r\n"));
+        assert!(b.ends_with(&format!("ssh -J {U}@<this proxy> <user>@{U}\r\n")));
     }
 
     #[test]
