@@ -153,8 +153,12 @@ export interface BlockStat {
 export interface DomStats {
   cpuTimeNs: number;
   vcpus: number;
+  /** RAM allocated to the VM (balloon.current), not what it uses. */
   memCurrentKib: number;
   memMaxKib: number;
+  /** RAM in use: the guest's own view when its balloon driver reports it, else a host-side estimate. */
+  memUsedKib?: number;
+  memFromGuest?: boolean;
   net: NetStat[];
   block: BlockStat[];
 }

@@ -34,8 +34,16 @@ pub struct BlockStat {
 pub struct DomStats {
     pub cpu_time_ns: u64,
     pub vcpus: u64,
+    /// RAM allocated to the VM (`balloon.current`), NOT what it uses.
     pub mem_current_kib: u64,
     pub mem_max_kib: u64,
+    /// RAM in use (see [`mem_used`]).
+    #[serde(default)]
+    pub mem_used_kib: u64,
+    /// `mem_used_kib` comes from the guest's balloon driver (else: host-side
+    /// estimate).
+    #[serde(default)]
+    pub mem_from_guest: bool,
     pub net: Vec<NetStat>,
     pub block: Vec<BlockStat>,
 }
@@ -150,13 +158,48 @@ pub fn parse_domstats(out: &str) -> DomStats {
         },
         n => n,
     };
+    let mem_current_kib = num(kv.get("balloon.current"));
+    let (mem_used_kib, mem_from_guest) = mem_used(&kv, mem_current_kib);
     DomStats {
         cpu_time_ns: num(kv.get("cpu.time")),
         vcpus,
-        mem_current_kib: num(kv.get("balloon.current")),
+        mem_current_kib,
         mem_max_kib: num(kv.get("balloon.maximum")),
+        mem_used_kib,
+        mem_from_guest,
         net: nets,
         block: blocks,
+    }
+}
+
+/// RAM really in use, in KiB, and whether the guest reported it.
+///
+/// `balloon.current` is the RAM *given* to the VM, not what it uses: a
+/// 10 GiB VM always read 10/10. The guest's virtio-balloon driver reports
+/// its own view once a stats period is set (`<stats period='10'/>`):
+/// - `available - usable` = MemTotal − MemAvailable, i.e. what `free`
+///   calls used (page cache and reclaimable memory excluded);
+/// - `available - unused` (older guests without `usable`) = MemTotal −
+///   MemFree, page cache included.
+///
+/// Without guest stats (period unset, no balloon driver, Windows without
+/// the driver), the host-side footprint of the QEMU process (`balloon.rss`,
+/// shrunk by free page reporting) capped at the allocation, then the
+/// allocation as last resort.
+fn mem_used(kv: &OrderedKv, current: u64) -> (u64, bool) {
+    let has = |k: &str| kv.get(k).is_some_and(|v| v.trim().parse::<u64>().is_ok());
+    let avail = num(kv.get("balloon.available"));
+    if avail > 0 {
+        for free_key in ["balloon.usable", "balloon.unused"] {
+            if has(free_key) {
+                return (avail.saturating_sub(num(kv.get(free_key))), true);
+            }
+        }
+    }
+    match num(kv.get("balloon.rss")) {
+        0 => (current, false),
+        rss if current > 0 => (rss.min(current), false),
+        rss => (rss, false),
     }
 }
 
@@ -765,6 +808,28 @@ mod tests {
             st.block,
             vec![BlockStat { name: "block.0".into(), dev: "vda".into(), path: "".into(), rd_bytes: 1073741824, wr_bytes: 2147483648 }]
         );
+        // No guest stats nor rss: the allocation, flagged as not from the guest.
+        assert_eq!((st.mem_used_kib, st.mem_from_guest), (4194304, false));
+    }
+
+    #[test]
+    fn domstats_memory_in_use() {
+        let mem = |extra: &str| {
+            let s = parse_domstats(&format!("Domain: 'a'\n  balloon.current=10485760\n  balloon.maximum=10485760\n{extra}"));
+            (s.mem_used_kib, s.mem_from_guest)
+        };
+        // Guest view: 10 GiB VM, MemTotal 10 GiB, MemAvailable 8 GiB → 2 GiB used
+        // (never the 10/10 of balloon.current).
+        assert_eq!(mem("  balloon.available=10200000\n  balloon.usable=8100000\n  balloon.unused=500000\n  balloon.rss=10485760\n"), (2100000, true));
+        // Older guest without `usable`: MemTotal − MemFree.
+        assert_eq!(mem("  balloon.available=10200000\n  balloon.unused=9000000\n"), (1200000, true));
+        // usable = 0 is a real reading (guest full), not "absent".
+        assert_eq!(mem("  balloon.available=10200000\n  balloon.usable=0\n"), (10200000, true));
+        // No guest stats: host RSS capped at the allocation.
+        assert_eq!(mem("  balloon.rss=3000000\n"), (3000000, false));
+        assert_eq!(mem("  balloon.rss=10600000\n"), (10485760, false));
+        // usable without available (driver half-up): not trusted.
+        assert_eq!(mem("  balloon.usable=8100000\n  balloon.rss=3000000\n"), (3000000, false));
     }
 
     #[test]

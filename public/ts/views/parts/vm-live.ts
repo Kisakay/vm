@@ -254,7 +254,8 @@ export function createMetrics(scope: Scope, name: string): Metrics {
       const st = s.stats;
       const r = ratesBetween(prev, cur, st.vcpus);
       prev = cur;
-      const memMiB = Math.round((st.memCurrentKib || 0) / 1024);
+      // Used RAM, never the allocation (balloon.current read 10/10 GiB forever).
+      const memMiB = Math.round((st.memUsedKib ?? st.memCurrentKib ?? 0) / 1024);
       const memMaxMiB = Math.round((st.memMaxKib || 0) / 1024);
       // A counter reset (guest reboot) keeps the last reading rather than flickering to "—".
       const l: Latest = { t: s.t, cpu: r ? (r.cpu ?? latest.peek()?.cpu ?? null) : null, memMiB, memMaxMiB, vcpus: st.vcpus || 0, rx: r?.rx ?? 0, tx: r?.tx ?? 0, rd: r?.rd ?? 0, wr: r?.wr ?? 0 };

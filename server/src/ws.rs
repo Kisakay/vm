@@ -437,7 +437,9 @@ pub async fn stats_frame(hv: &Hv, vm: &str) -> String {
     let c2 = virsh_cmd(hv, &["dommemstat", vm]);
     let (ds, mm) = tokio::join!(run_timeout(&c1, STATS_CMD_TIMEOUT), run_timeout(&c2, STATS_CMD_TIMEOUT));
     let v = if ds.ok() {
-        serde_json::json!({ "ok": true, "t": crate::tickets::now_ms(), "stats": parse_domstats(&ds.out), "mem": parse_dommemstat(&mm.out) })
+        let st = parse_domstats(&ds.out);
+        crate::metrics::ensure_guest_mem_stats(hv, vm, &st);
+        serde_json::json!({ "ok": true, "t": crate::tickets::now_ms(), "stats": st, "mem": parse_dommemstat(&mm.out) })
     } else {
         serde_json::json!({ "ok": false, "error": if ds.err.is_empty() { "domstats failed" } else { ds.err.as_str() } })
     };

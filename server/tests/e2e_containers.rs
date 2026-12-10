@@ -78,6 +78,7 @@ async fn e2e_containers() {
     let web = arr(&l, "containers").into_iter().find(|x| x["id"] == id.as_str()).unwrap_or(Value::Null);
     c.ok(arr(&l, "containers").len() == 2, "GET /api/containers → 2");
     c.ok(web["name"] == "web-ct" && web["ipv4"] == json!(["10.42.0.17"]) && web["usage"]["procs"] == 12, "list → display, ipv4, usage");
+    c.ok(web["usage"]["memBytes"] == 31_457_280, format!("RAM used = usage − disk cache (50 − 20 MiB): {}", web["usage"]["memBytes"]));
     let vms = srv.k("GET", "/api/vms", None).await;
     c.ok(arr(&vms, "containers").len() == 2 && vms["vms"].is_array(), "GET /api/vms → containers[] next to vms[]");
     let det = srv.k("GET", "/api/containers/web-ct", None).await;

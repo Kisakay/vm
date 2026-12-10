@@ -844,7 +844,9 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             if !ds.ok() {
                 return Err(bad(if ds.err.is_empty() { "domstats failed".into() } else { ds.err }, 500));
             }
-            done(&json!({ "ok": true, "t": now_ms(), "stats": parse_domstats(&ds.out), "mem": parse_dommemstat(&mm.out) }))
+            let st = parse_domstats(&ds.out);
+            crate::metrics::ensure_guest_mem_stats(hv, &name, &st);
+            done(&json!({ "ok": true, "t": now_ms(), "stats": st, "mem": parse_dommemstat(&mm.out) }))
         }
         ("/console", &Method::POST) => console(c, &name, &t).await.map(Some),
         ("/stats-ticket", &Method::POST) => {

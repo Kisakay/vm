@@ -206,7 +206,7 @@ pub fn sample_rows(
         let key = format!("{hv_name}/{name}");
         let cur = Counters::of(now, s);
         if let Some(r) = rates(prev.get(&key), &cur, s.vcpus) {
-            rows.push((name.clone(), r, (s.mem_current_kib as f64 / 1024.0).round() as u64, s.vcpus));
+            rows.push((name.clone(), r, (s.mem_used_kib as f64 / 1024.0).round() as u64, s.vcpus));
         }
         prev.insert(key.clone(), cur);
         seen.insert(key);
@@ -214,6 +214,46 @@ pub fn sample_rows(
     let pre = format!("{hv_name}/");
     prev.retain(|k, _| !k.starts_with(&pre) || seen.contains(k));
     rows
+}
+
+// ------------------------------------------------------- guest memory stats
+
+/// Guest memory stats period (s) set on VMs that do not report any.
+pub const BALLOON_PERIOD_S: u32 = 10;
+
+/// Domains (`hv/vm`) already asked for a stats period by this process.
+static PERIOD_ASKED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// Should the balloon stats period be (re)requested for `key`? Only for a
+/// running VM whose balloon reports no guest view, once per process (a guest
+/// without the driver will never answer: no virsh call every tick).
+pub fn needs_period(asked: &mut HashSet<String>, key: &str, s: &DomStats) -> bool {
+    !s.mem_from_guest && s.mem_current_kib > 0 && asked.insert(key.to_string())
+}
+
+/// VMs created before `stats.period` was set report only `balloon.current`
+/// (the allocation): the panel showed 10 GiB used out of 10 GiB forever.
+/// Turn the guest stats on, live and in the persistent definition, so the
+/// next samples carry the guest's own MemAvailable. Harmless for the guest
+/// (one virtio message every period); transient domains get `--live` only.
+pub fn ensure_guest_mem_stats(hv: &Hv, vm: &str, s: &DomStats) {
+    let key = format!("{}/{vm}", hv.name);
+    if !needs_period(&mut PERIOD_ASKED.lock().unwrap_or_else(|e| e.into_inner()), &key, s) {
+        return;
+    }
+    let (hv, vm) = (hv.clone(), vm.to_string());
+    tokio::spawn(async move {
+        let p = BALLOON_PERIOD_S.to_string();
+        let mut o = run_timeout(&virsh_cmd(&hv, &["dommemstat", &vm, "--period", &p, "--live", "--config"]), RECORD_TIMEOUT).await;
+        if !o.ok() {
+            o = run_timeout(&virsh_cmd(&hv, &["dommemstat", &vm, "--period", &p, "--live"]), RECORD_TIMEOUT).await;
+        }
+        if o.ok() {
+            tracing::info!("[stats] {}/{vm}: guest memory stats enabled (period {p} s)", hv.name);
+        } else {
+            tracing::warn!("[stats] {}/{vm}: cannot enable guest memory stats: {}", hv.name, o.msg());
+        }
+    });
 }
 
 /// One recording pass for `hv` (VM samples).
@@ -229,6 +269,9 @@ pub async fn record_metrics(hv: &Hv) {
         return;
     }
     let doms: Vec<(String, DomStats)> = split_domstats(&o.out).into_iter().map(|(n, b)| (n, parse_domstats(&b))).collect();
+    for (name, s) in &doms {
+        ensure_guest_mem_stats(hv, name, s);
+    }
     let now = now_ms();
     let rows = {
         let mut prev = PREV.lock().unwrap_or_else(|e| e.into_inner());
@@ -502,6 +545,26 @@ mod tests {
         assert_eq!(cpu_pct(1, 0.0, 1), 0.0);
         assert_eq!(cpu_pct(1, f64::NAN, 1), 0.0);
         assert!(cpu_pct(1_000_000_000, 1.0, 0) <= 100.0);
+    }
+
+    #[test]
+    fn guest_stats_period_asked_once_and_only_when_missing() {
+        let mut asked = HashSet::new();
+        let alloc_only = DomStats { mem_current_kib: 10 << 20, mem_used_kib: 10 << 20, ..Default::default() };
+        let guest = DomStats { mem_current_kib: 10 << 20, mem_used_kib: 2 << 20, mem_from_guest: true, ..Default::default() };
+        assert!(needs_period(&mut asked, "h/a", &alloc_only));
+        assert!(!needs_period(&mut asked, "h/a", &alloc_only), "never a virsh call every tick");
+        assert!(!needs_period(&mut asked, "h/b", &guest), "already reporting");
+        assert!(!needs_period(&mut asked, "h/c", &DomStats::default()), "no balloon at all");
+    }
+
+    #[test]
+    fn recorded_memory_is_the_used_ram() {
+        let mut prev = HashMap::new();
+        let s = |cpu: u64| DomStats { cpu_time_ns: cpu, vcpus: 1, mem_current_kib: 10 << 20, mem_used_kib: 2 << 20, mem_from_guest: true, ..Default::default() };
+        assert!(sample_rows(&mut prev, "h", 0, &[("a".into(), s(0))]).is_empty());
+        let rows = sample_rows(&mut prev, "h", 10_000, &[("a".into(), s(1_000_000_000))]);
+        assert_eq!(rows[0].2, 2048, "2 GiB used, not the 10 GiB allocated");
     }
 
     fn ctr(t: i64, cpu: u64, rx: u64) -> Counters {

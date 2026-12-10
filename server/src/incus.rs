@@ -536,13 +536,55 @@ pub fn action_args<'a>(action: &str, id: &'a str) -> Option<Vec<&'a str>> {
     })
 }
 
+/// Page cache per container (`incus_memory_Cached_bytes`, cgroup `file`)
+/// from the OpenMetrics text of `/1.0/metrics`, default project only.
+pub fn parse_cached_metrics(text: &str) -> HashMap<String, i64> {
+    let mut m = HashMap::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("incus_memory_Cached_bytes{") else { continue };
+        let Some((labels, value)) = rest.split_once('}') else { continue };
+        let label = |k: &str| {
+            labels.split(',').find_map(|kv| {
+                let (lk, lv) = kv.split_once('=')?;
+                (lk.trim() == k).then(|| lv.trim().trim_matches('"').to_string())
+            })
+        };
+        if label("type").as_deref() != Some("container") || label("project").is_some_and(|p| p != "default") {
+            continue;
+        }
+        let (Some(name), Ok(v)) = (label("name"), value.split_whitespace().next().unwrap_or("").parse::<f64>()) else { continue };
+        if v.is_finite() && v >= 0.0 {
+            m.insert(name, v as i64);
+        }
+    }
+    m
+}
+
+/// RAM in use = `memory.usage` minus the page cache. Incus's
+/// `state.memory.usage` is the cgroup's `memory.current`, which counts the
+/// file cache too: any container that reads files climbs to its limit and
+/// stays there (10 GiB / 10 GiB). Same figure as `free`'s "used" inside the
+/// container (lxcfs MemAvailable = limit − usage + cache).
+pub fn apply_cache(rows: &mut [CtInfo], cached: &HashMap<String, i64>) {
+    for c in rows {
+        if let Some(k) = cached.get(&c.id) {
+            c.mem_bytes = (c.mem_bytes - k).max(0);
+        }
+    }
+}
+
 /// Fetch every container of `hv`.
 pub async fn list(hv: &Hv) -> Result<Vec<CtInfo>, String> {
-    let r = incus(hv, &["list", "--format", "json"]).await;
+    let (r, m) = tokio::join!(incus(hv, &["list", "--format", "json"]), incus_t(hv, &["query", "/1.0/metrics"], Duration::from_secs(15)));
     if !r.ok() {
         return Err(if r.err.is_empty() { "incus list failed".into() } else { r.err });
     }
-    parse_list(&r.out)
+    let mut rows = parse_list(&r.out)?;
+    // Best effort: without metrics (old Incus, error) the raw usage stays.
+    if m.ok() {
+        apply_cache(&mut rows, &parse_cached_metrics(&m.out));
+    }
+    Ok(rows)
 }
 
 /// One container of `hv` (Ok(None) = no such instance).
@@ -565,6 +607,31 @@ mod tests {
             pool: "default".into(),
             remote,
         }
+    }
+
+    #[test]
+    fn page_cache_is_not_used_ram() {
+        let text = "# HELP incus_memory_Cached_bytes The amount of cached memory.\n\
+# TYPE incus_memory_Cached_bytes gauge\n\
+incus_memory_Cached_bytes{name=\"web\",project=\"default\",type=\"container\"} 9.663676416e+09\n\
+incus_memory_Cached_bytes{name=\"vm1\",project=\"default\",type=\"virtual-machine\"} 1000\n\
+incus_memory_Cached_bytes{name=\"web\",project=\"other\",type=\"container\"} 5\n\
+incus_memory_Cached_bytes{name=\"db\",project=\"default\",type=\"container\"} 104857600\n\
+incus_memory_RSS_bytes{name=\"web\",project=\"default\",type=\"container\"} 1\n";
+        let m = parse_cached_metrics(text);
+        assert_eq!(m.len(), 2, "containers of the default project only: {m:?}");
+        assert_eq!(m["web"], 9_663_676_416);
+        // 10 GiB "used" of which 9 GiB is page cache → ~1 GiB really used.
+        let mut rows = vec![
+            CtInfo { id: "web".into(), mem_bytes: 10_737_418_240, ..Default::default() },
+            CtInfo { id: "db".into(), mem_bytes: 50, ..Default::default() },
+            CtInfo { id: "new".into(), mem_bytes: 7, ..Default::default() },
+        ];
+        apply_cache(&mut rows, &m);
+        assert_eq!(rows[0].mem_bytes, 1_073_741_824);
+        assert_eq!(rows[1].mem_bytes, 0, "samples taken at different instants never go negative");
+        assert_eq!(rows[2].mem_bytes, 7, "no metric: raw usage kept");
+        assert!(parse_cached_metrics("garbage\nincus_memory_Cached_bytes{name=\"x\"\n").is_empty());
     }
 
     #[test]

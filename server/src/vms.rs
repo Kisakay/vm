@@ -394,7 +394,9 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
         // (Linux guests ≥ 5.7). Without it, every page a guest touched once
         // stayed allocated on the hypervisor until the VM stopped.
         "--memballoon",
-        "model=virtio,freePageReporting=on",
+        // stats.period: the guest reports its own MemAvailable every 10 s
+        // (`balloon.usable`), else the panel only sees the allocation.
+        "model=virtio,freePageReporting=on,stats.period=10",
         "--os-variant",
         "detect=on,require=off",
         "--graphics",
@@ -638,7 +640,7 @@ mod tests {
         assert_eq!(&a[11..13], ["--cdrom", "/isos/debian 13.iso"], "path with a space stays ONE argument");
         assert!(a.contains(&"vnc,listen=0.0.0.0".to_string()));
         let mb = a.iter().position(|x| x == "--memballoon").expect("memballoon");
-        assert_eq!(a[mb + 1], "model=virtio,freePageReporting=on", "unused guest RAM goes back to the host");
+        assert_eq!(a[mb + 1], "model=virtio,freePageReporting=on,stats.period=10", "unused guest RAM goes back to the host, the guest reports its memory use");
         assert_eq!(a.last().unwrap(), "--noautoconsole");
         let local = InstallSpec { connect: None, media: Media::CloudSeed("/isos/0b9e-seed.iso".into()), disk: "path=/img/0b9e.qcow2,format=qcow2".into(), ..spec };
         let b = virt_install_args(&local);

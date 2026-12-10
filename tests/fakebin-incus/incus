@@ -26,6 +26,16 @@ ct_json() {
 
 case "$1" in
   info) echo "config: {}"; echo "api_version: \"1.0\"" ;;
+  query)
+    # /1.0/metrics: 20 MiB of disk cache per started container (usage 50 MiB).
+    [ "$2" = "/1.0/metrics" ] || die "fake-incus: unexpected query: $*"
+    echo "# TYPE incus_memory_Cached_bytes gauge"
+    for d in "$ST"/*/; do
+      [ -d "$d" ] || continue
+      n="$(basename "$d")"
+      [ "$(get "$n" status)" = "Running" ] && printf 'incus_memory_Cached_bytes{name="%s",project="default",type="container"} 2.097152e+07\n' "$n"
+    done
+    ;;
   list)
     sep=""; printf '['
     for d in "$ST"/*/; do
