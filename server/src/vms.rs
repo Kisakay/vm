@@ -147,7 +147,30 @@ pub async fn list_vms(hv: &Hv) -> Result<Vec<serde_json::Value>, ApiError> {
         return Err(bad(if v.err.is_empty() { "virsh list failed".to_string() } else { v.err }, 500));
     }
     let names: Vec<String> = v.out.lines().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    Ok(pool_map(names, 4, |n| vm_row(hv, n)).await)
+    let (mut rows, ds) = tokio::join!(pool_map(names, 4, |n| vm_row(hv, n)), virsh(hv, &["domstats", "--list-running", "--balloon"]));
+    // Best effort: without domstats the dominfo figure stays.
+    if ds.ok() {
+        let stats: HashMap<String, crate::parse::DomStats> =
+            crate::metrics::split_domstats(&ds.out).into_iter().map(|(n, b)| (n, crate::parse::parse_domstats(&b))).collect();
+        for (n, s) in &stats {
+            crate::metrics::ensure_guest_mem_stats(hv, n, s);
+        }
+        apply_used_mem(&mut rows, &stats);
+    }
+    Ok(rows)
+}
+
+/// `dominfo`'s "Used memory" is `balloon.current`, the RAM *allocated* to
+/// the VM: the tiles read 10 GiB / 10 GiB forever. Running VMs get the RAM
+/// really in use (guest view, see `parse::virsh::mem_used`) instead.
+pub fn apply_used_mem(rows: &mut [serde_json::Value], stats: &HashMap<String, crate::parse::DomStats>) {
+    for r in rows {
+        let Some(s) = r["uuid"].as_str().and_then(|u| stats.get(u)) else { continue };
+        if s.mem_used_kib > 0 {
+            r["usedMemKiB"] = s.mem_used_kib.into();
+            r["memFromGuest"] = s.mem_from_guest.into();
+        }
+    }
 }
 
 fn with_meta(mut v: serde_json::Value) -> serde_json::Value {
@@ -518,6 +541,20 @@ pub async fn create_pending_vm(c: &Ctx, b: &serde_json::Value) -> Result<Respons
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiles_show_used_ram_not_allocation() {
+        let mut rows = vec![
+            serde_json::json!({ "uuid": "a", "maxMemKiB": 10485760.0, "usedMemKiB": 10485760.0 }),
+            serde_json::json!({ "uuid": "off", "maxMemKiB": 2097152.0, "usedMemKiB": 2097152.0 }),
+        ];
+        let mut st = HashMap::new();
+        st.insert("a".to_string(), crate::parse::DomStats { mem_current_kib: 10485760, mem_used_kib: 2097152, mem_from_guest: true, ..Default::default() });
+        apply_used_mem(&mut rows, &st);
+        assert_eq!(rows[0]["usedMemKiB"], 2097152, "2 GiB used out of 10 GiB, not 10/10");
+        assert_eq!(rows[0]["memFromGuest"], true);
+        assert_eq!(rows[1]["usedMemKiB"], 2097152.0, "not running (no domstats): untouched");
+    }
 
     #[test]
     fn dominfo() {
