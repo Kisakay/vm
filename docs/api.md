@@ -163,7 +163,7 @@ This table is checked against the catalogue by `cargo test` (`scopes::tests::api
 
 | Method | Route | Auth | Usage |
 |---|---|---|---|
-| GET | `/api/auth/scopes` | any (`account:read` for a token) | scopes the caller's role may grant, FR/EN labels |
+| GET | `/api/auth/scopes` | any (`account:read` for a token) | scopes the caller's role may grant, with labels |
 | GET | `/api/auth/tokens` | account (`account:read`) | own tokens: `id, name, prefix, scopes, created_at, last_used_at, last_used_ip, expires_at, expired` - never the secret |
 | POST | `/api/auth/tokens` | account session | `{name, scopes:[…], expiresInDays? \| expiresAt?(ms)}` → `{token, item}` (409 at 20 active tokens) |
 | DELETE | `/api/auth/tokens/:id` | account session | revoke own token |

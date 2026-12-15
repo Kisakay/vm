@@ -71,7 +71,7 @@ The panel (v3, identity "Slate") is plain TypeScript with ES modules and no fram
 | Layer | Where | Run |
 |---|---|---|
 | Unit (server) | `#[cfg(test)]` in every module: parsers, auth, rate limiting, tickets, DB (in-memory and migration tests), routes via `Ctx`, mail building, SSRF guard, scheduler, WebSocket bridge | `cd server && cargo test` |
-| Integration | `server/tests/*.rs`: start the real binary with fake `virsh`/`qemu-img`/`ssh` (`tests/fakebin-*`) in `PATH` on a free port, then drive the HTTP API, WebSockets (consoles, serial) and the SSH proxy with a real SSH client (russh); `check_front.rs` checks FR/EN i18n parity and that every module and DOM id the panel needs is served | `cd server && cargo test` |
+| Integration | `server/tests/*.rs`: start the real binary with fake `virsh`/`qemu-img`/`ssh` (`tests/fakebin-*`) in `PATH` on a free port, then drive the HTTP API, WebSockets (consoles, serial) and the SSH proxy with a real SSH client (russh); `check_front.rs` checks that every i18n key used exists and that every module and DOM id the panel needs is served | `cd server && cargo test` |
 | Unit (frontend) | `public/ts/*.test.ts` | `bun run test:front` |
 | Static | `tsc --noEmit` on the panel, `cargo clippy` | `bun run typecheck` |
 
