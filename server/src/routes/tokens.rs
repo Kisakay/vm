@@ -219,7 +219,7 @@ mod tests {
         let (st, j) = run(&ctx_user(&u, "GET", "/api/auth/scopes", ""), &d).await;
         assert_eq!(st, 200);
         assert!(j["scopes"].as_array().unwrap().iter().all(|s| s["level"] == "user"));
-        assert!(j["scopes"][0]["label"]["fr"].is_string());
+        assert!(j["scopes"][0]["label"]["en"].is_string());
 
         let (st, j) = run(&ctx_user(&u, "POST", "/api/auth/tokens", r#"{"name":"ci","scopes":["vms:read"],"expiresInDays":7}"#), &d).await;
         assert_eq!(st, 200, "{j}");

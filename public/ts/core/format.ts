@@ -3,9 +3,9 @@
  * Views call the bound versions exported by i18n.ts (`fmt.bytes(n)` …),
  * which pass the current language.
  */
-export type Lang = "fr" | "en";
+export type Lang = "en";
 
-const LOCALE: Record<Lang, string> = { fr: "fr-FR", en: "en-GB" };
+const LOCALE: Record<Lang, string> = { en: "en-GB" };
 
 export function locale(lang: Lang): string {
   return LOCALE[lang];
@@ -25,17 +25,16 @@ export function fmtNumber(n: number, lang: Lang, digits = 0): string {
   return new Intl.NumberFormat(LOCALE[lang], { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(Number.isFinite(n) ? n : 0);
 }
 
-/** 37.4 → "37 %" (fr, narrow no-break space) / "37%" (en). */
+/** 37.4 → "37%". */
 export function fmtPct(pct: number, lang: Lang, digits = 0): string {
   return new Intl.NumberFormat(LOCALE[lang], { style: "percent", maximumFractionDigits: digits }).format((Number.isFinite(pct) ? pct : 0) / 100);
 }
 
 const BYTE_UNITS: Record<Lang, string[]> = {
-  fr: ["B", "KiB", "MiB", "GiB", "TiB", "PiB"],
   en: ["B", "KiB", "MiB", "GiB", "TiB", "PiB"],
 };
 
-/** Binary units (what libvirt and Incus report): 1536 → "1.5 KiB" / "1.5 KiB". */
+/** Binary units (what libvirt and Incus report): 1536 → "1.5 KiB". */
 export function fmtBytes(bytes: number, lang: Lang, digits = 1): string {
   let v = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
   let i = 0;
@@ -68,20 +67,19 @@ export function fmtRate(kbits: number, lang: Lang): string {
   return fmtNumber(x, lang, 0) + " kbit/s";
 }
 
-/** Uptime-style duration: 93784 s → "1 j 2 h" / "1 d 2 h". */
+/** Uptime-style duration: 93784 s → "1 d 2 h". */
 export function fmtDuration(sec: number, lang: Lang): string {
   const s = Math.max(0, Math.round(Number.isFinite(sec) ? sec : 0));
   const d = Math.floor(s / 86400);
   const hh = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  const dU = lang === "fr" ? "j" : "d";
-  if (d > 0) return d + " " + dU + (hh ? " " + hh + " h" : "");
+  if (d > 0) return d + " d" + (hh ? " " + hh + " h" : "");
   if (hh > 0) return hh + " h" + (m ? " " + m + " min" : "");
   if (m > 0) return m + " min";
   return s + " s";
 }
 
-/** "3 minutes ago" / "il y a 3 minutes" (Intl.RelativeTimeFormat). */
+/** "3 minutes ago" (Intl.RelativeTimeFormat). */
 export function fmtAgo(thenMs: number, nowMs: number, lang: Lang): string {
   const rtf = new Intl.RelativeTimeFormat(LOCALE[lang], { numeric: "auto" });
   const s = Math.round((thenMs - nowMs) / 1000);

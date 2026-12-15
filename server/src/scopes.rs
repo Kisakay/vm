@@ -1,6 +1,6 @@
 //! Personal access token (PAT) permissions - the single source of truth.
 //!
-//! * [`SCOPES`]: the scope catalogue (id, level, FR/EN label + description).
+//! * [`SCOPES`]: the scope catalogue (id, level, label + description).
 //!   `user`-level scopes can be held by any account; `admin`-level scopes
 //!   only by an account whose CURRENT role is admin. There is no wildcard:
 //!   the panel's "select all" button just ticks every allowed scope.
@@ -37,38 +37,37 @@ impl Level {
 pub struct ScopeDef {
     pub id: &'static str,
     pub level: Level,
-    pub fr: (&'static str, &'static str),
     pub en: (&'static str, &'static str),
 }
 
 macro_rules! scope {
-    ($id:literal, $lvl:ident, $fr:literal, $frd:literal, $en:literal, $end:literal) => {
-        ScopeDef { id: $id, level: Level::$lvl, fr: ($fr, $frd), en: ($en, $end) }
+    ($id:literal, $lvl:ident, $en:literal, $end:literal) => {
+        ScopeDef { id: $id, level: Level::$lvl, en: ($en, $end) }
     };
 }
 
 /// The catalogue, in display order (user scopes first).
 pub const SCOPES: &[ScopeDef] = &[
-    scope!("account:read", User, "Account (read)", "Profile, role, SSH keys, node list and the account's tokens.", "Account (read)", "Profile, role, SSH keys, node list and the account's tokens."),
-    scope!("vms:read", User, "VMs (read)", "Inventory, reservations, counters, history, XML and job tracking.", "VMs (read)", "Inventory, reservations, counters, history, XML and job tracking."),
-    scope!("vms:power", User, "VMs (power)", "Start, shut down, reboot, suspend, resume.", "VMs (power)", "Start, shut down, reboot, suspend, resume."),
-    scope!("vms:install", User, "VMs (install)", "List a reservation's images, finish or cancel it, reinstall a VM (wipes its disk).", "VMs (install)", "List a reservation's images, finish or cancel it, reinstall a VM (wipes its disk)."),
-    scope!("vms:console", User, "VMs (console)", "Graphical console (noVNC/SPICE) and serial console.", "VMs (console)", "Graphical console (noVNC/SPICE) and serial console."),
-    scope!("vms:backups", User, "VMs (backups)", "List, run, restore and delete backups.", "VMs (backups)", "List, run, restore and delete backups."),
-    scope!("containers:read", User, "Containers (read)", "Container inventory and configuration.", "Containers (read)", "Container inventory and configuration."),
-    scope!("containers:power", User, "Containers (power)", "Start, stop, restart, freeze, unfreeze.", "Containers (power)", "Start, stop, restart, freeze, unfreeze."),
-    scope!("containers:shell", User, "Containers (shell)", "Open a shell inside a container.", "Containers (shell)", "Open a shell inside a container."),
-    scope!("containers:snapshots", User, "Containers (snapshots)", "List, take, restore and delete snapshots.", "Containers (snapshots)", "List, take, restore and delete snapshots."),
-    scope!("admin:vms", Admin, "Admin · VMs", "Create, adopt, configure, reassign, migrate, resize and delete VMs; snapshots and schedules.", "Admin · VMs", "Create, adopt, configure, reassign, migrate, resize and delete VMs; snapshots and schedules."),
-    scope!("admin:containers", Admin, "Admin · containers", "Create, limit, reassign and delete containers.", "Admin · containers", "Create, limit, reassign and delete containers."),
-    scope!("admin:users", Admin, "Admin · accounts", "Manage accounts, their machines and SSH keys; list their tokens.", "Admin · accounts", "Manage accounts, their machines and SSH keys; list their tokens."),
-    scope!("admin:nodes", Admin, "Admin · nodes", "Add, probe, trust, edit and remove hypervisors.", "Admin · nodes", "Add, probe, trust, edit and remove hypervisors."),
-    scope!("admin:isos", Admin, "Admin · ISOs", "ISO library, uploads, downloads and cloud images.", "Admin · ISOs", "ISO library, uploads, downloads and cloud images."),
-    scope!("admin:networks", Admin, "Admin · networks", "Virtual networks and storage pools.", "Admin · networks", "Virtual networks and storage pools."),
-    scope!("admin:public-ips", Admin, "Admin · public IPs", "Edges (relay VPSes), public addresses, assigning and releasing them on VMs.", "Admin · public IPs", "Edges (relay VPSes), public addresses, assigning and releasing them on VMs."),
-    scope!("admin:audit", Admin, "Admin · log", "Read the audit log.", "Admin · audit", "Read the audit log."),
-    scope!("admin:host", Admin, "Admin · host", "Host statistics, network throughput, test status.", "Admin · host", "Host statistics, network throughput, test status."),
-    scope!("admin:settings", Admin, "Admin · settings", "Server settings (mail test).", "Admin · settings", "Server settings (mail test)."),
+    scope!("account:read", User, "Account (read)", "Profile, role, SSH keys, node list and the account's tokens."),
+    scope!("vms:read", User, "VMs (read)", "Inventory, reservations, counters, history, XML and job tracking."),
+    scope!("vms:power", User, "VMs (power)", "Start, shut down, reboot, suspend, resume."),
+    scope!("vms:install", User, "VMs (install)", "List a reservation's images, finish or cancel it, reinstall a VM (wipes its disk)."),
+    scope!("vms:console", User, "VMs (console)", "Graphical console (noVNC/SPICE) and serial console."),
+    scope!("vms:backups", User, "VMs (backups)", "List, run, restore and delete backups."),
+    scope!("containers:read", User, "Containers (read)", "Container inventory and configuration."),
+    scope!("containers:power", User, "Containers (power)", "Start, stop, restart, freeze, unfreeze."),
+    scope!("containers:shell", User, "Containers (shell)", "Open a shell inside a container."),
+    scope!("containers:snapshots", User, "Containers (snapshots)", "List, take, restore and delete snapshots."),
+    scope!("admin:vms", Admin, "Admin · VMs", "Create, adopt, configure, reassign, migrate, resize and delete VMs; snapshots and schedules."),
+    scope!("admin:containers", Admin, "Admin · containers", "Create, limit, reassign and delete containers."),
+    scope!("admin:users", Admin, "Admin · accounts", "Manage accounts, their machines and SSH keys; list their tokens."),
+    scope!("admin:nodes", Admin, "Admin · nodes", "Add, probe, trust, edit and remove hypervisors."),
+    scope!("admin:isos", Admin, "Admin · ISOs", "ISO library, uploads, downloads and cloud images."),
+    scope!("admin:networks", Admin, "Admin · networks", "Virtual networks and storage pools."),
+    scope!("admin:public-ips", Admin, "Admin · public IPs", "Edges (relay VPSes), public addresses, assigning and releasing them on VMs."),
+    scope!("admin:audit", Admin, "Admin · audit", "Read the audit log."),
+    scope!("admin:host", Admin, "Admin · host", "Host statistics, network throughput, test status."),
+    scope!("admin:settings", Admin, "Admin · settings", "Server settings (mail test)."),
 ];
 
 pub fn scope_def(id: &str) -> Option<&'static ScopeDef> {
@@ -356,8 +355,8 @@ pub fn scope_json(d: &ScopeDef) -> serde_json::Value {
     serde_json::json!({
         "id": d.id,
         "level": d.level.as_str(),
-        "label": { "fr": d.fr.0, "en": d.en.0 },
-        "description": { "fr": d.fr.1, "en": d.en.1 },
+        "label": { "en": d.en.0 },
+        "description": { "en": d.en.1 },
     })
 }
 
@@ -375,7 +374,7 @@ mod tests {
             let (area, verb) = s.id.split_once(':').expect("area:verb");
             assert!(!area.is_empty() && !verb.is_empty());
             assert_eq!(area == "admin", s.level == Level::Admin, "{}: admin:* ⇔ admin level", s.id);
-            for t in [s.fr.0, s.fr.1, s.en.0, s.en.1] {
+            for t in [s.en.0, s.en.1] {
                 assert!(!t.trim().is_empty(), "{}: empty label", s.id);
             }
         }

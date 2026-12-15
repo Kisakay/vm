@@ -5,7 +5,7 @@
  */
 import { h, icon, svg, uniqueId } from "../core/dom.js";
 import { effect, computed, signal } from "../core/signal.js";
-import { t, lang, setLang, type Key } from "../core/i18n.js";
+import { t, type Key } from "../core/i18n.js";
 import type { Role } from "../core/types.js";
 import type { LiveStatus } from "../core/live.js";
 import { led } from "../ui/meter.js";
@@ -38,7 +38,6 @@ export function accountMenuItems(onLogout: () => void): MenuEntry[] {
   return [
     { label: t("nav_settings"), icon: "settings", onSelect: () => (location.hash = "#/settings") },
     { label: t("theme_cycle", { mode: t(THEME_LABEL[themePref()]) }), icon: "contrast", onSelect: cycleTheme },
-    { label: lang() === "fr" ? "English" : "French", icon: "languages", onSelect: () => setLang(lang() === "fr" ? "en" : "fr") },
     "separator",
     { label: t("nav_logout"), icon: "log-out", onSelect: onLogout },
   ];

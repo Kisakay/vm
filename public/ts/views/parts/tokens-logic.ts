@@ -12,8 +12,8 @@ export type ScopeLevel = "user" | "admin";
 export interface ScopeInfo {
   id: string;
   level: ScopeLevel;
-  label: { fr: string; en: string };
-  description: { fr: string; en: string };
+  label: { en: string };
+  description: { en: string };
 }
 
 /** One entry of `GET /api/auth/tokens` (never the secret). */
@@ -92,7 +92,7 @@ export function sortTokens(list: readonly ApiToken[], now: number): ApiToken[] {
 }
 
 /** Label of a scope id in `lang` (the id itself when unknown). */
-export function scopeLabel(id: string, catalogue: readonly ScopeInfo[], lang: "fr" | "en"): string {
+export function scopeLabel(id: string, catalogue: readonly ScopeInfo[], lang: "en"): string {
   return catalogue.find((s) => s.id === id)?.label[lang] ?? id;
 }
 

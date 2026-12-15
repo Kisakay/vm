@@ -9,7 +9,7 @@
 import { h, icon, uniqueId, focusQuiet } from "../core/dom.js";
 import { signal, effect } from "../core/signal.js";
 import { Scope } from "../core/scope.js";
-import { t, lang, setLang, type Key } from "../core/i18n.js";
+import { t, type Key } from "../core/i18n.js";
 import type { IconName } from "../core/icons.js";
 import { navigate } from "../core/router.js";
 import { vmRunning, ctRunning } from "../core/inventory.js";
@@ -51,7 +51,6 @@ function commands(): Cmd[] {
   }
   for (const n of nodes()) if (n.name !== node()) out.push({ group: "pal_actions", label: t("pal_node", { name: n.name }), icon: "hard-drive", run: () => switchNode(n.name) });
   out.push({ group: "pal_actions", label: t("theme_cycle", { mode: t(THEME_LABEL[themePref()]) }), icon: "contrast", keywords: "theme dark light", run: cycleTheme });
-  out.push({ group: "pal_actions", label: lang() === "fr" ? "Switch to English" : "Switch to French", icon: "languages", keywords: "language", run: () => setLang(lang() === "fr" ? "en" : "fr") });
   out.push({ group: "pal_actions", label: t("nav_logout"), icon: "log-out", keywords: "logout sign out disconnect", run: () => logoutHook() });
   return out;
 }

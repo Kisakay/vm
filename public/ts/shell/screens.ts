@@ -9,7 +9,7 @@
  */
 import { h, icon, focusQuiet, prefersReducedMotion, type Child } from "../core/dom.js";
 import { signal, type Signal } from "../core/signal.js";
-import { t, lang, setLang } from "../core/i18n.js";
+import { t } from "../core/i18n.js";
 import { publicPost, api } from "../core/api.js";
 import { passwordProblem, validEmail } from "../core/validate.js";
 import type { Led } from "../core/inventory.js";
@@ -44,12 +44,11 @@ export function plate(title: string, intro: string | null, ...content: Child[]):
   return { el, led: state, body };
 }
 
-/** Screen wrapper (slate background, language + theme in the corner). */
+/** Screen wrapper (slate background, theme switch in the corner). */
 export function screen(root: HTMLElement, ...children: Child[]): void {
   const tools = h(
     "div",
     { class: "screen__tools" },
-    h("button", { type: "button", class: "btn btn--ghost btn--sm", lang: lang() === "fr" ? "en" : "fr", onClick: () => setLang(lang() === "fr" ? "en" : "fr") }, icon("languages", { size: 16 }), h("span", { class: "btn__label" }, lang() === "fr" ? "English" : "French")),
     h("button", { type: "button", class: "btn btn--ghost btn--sm", onClick: cycleTheme, "aria-label": () => t("theme_cycle", { mode: t(THEME_LABEL[themePref()]) }) }, icon("contrast", { size: 16 }), h("span", { class: "btn__label" }, () => t(THEME_LABEL[themePref()])))
   );
   root.replaceChildren(h("main", { class: "screen" }, h("div", { class: "screen__center" }, ...children), tools));

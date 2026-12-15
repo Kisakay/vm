@@ -1,44 +1,27 @@
 /**
- * i18n: FR / EN with full parity.
+ * i18n: English strings, looked up by typed key.
  *
  *   t("nav_machines")                        → "Machines"
  *   t("toast_vm_start", { name: "web" })     → "web started"
  *   fmt.bytes(1536)                           → "1.5 KiB"
  *
- * Keys are typed (`Key = keyof typeof fr`): a missing key or a key absent
- * from en.ts is a compile error, and `server/tests/check_front.rs`
- * re-checks parity and usage. Write keys as string literals so the check
+ * Keys are typed (`Key = keyof typeof en`): an unknown key is a compile
+ * error, and `server/tests/check_front.rs` re-checks usage. Write keys as string literals so the check
  * can see them (`t("nav_machines")`, never `t(prefix + kind)`).
  *
- * `lang` is a signal: reactive text (`() => t("nav_machines")`) updates on switch;
- * views are re-mounted by the shell anyway.
+ * `lang` stays a signal so formatters and reactive text keep one code path.
  */
-import { fr } from "../i18n/fr.js";
 import { en } from "../i18n/en.js";
 import { signal } from "./signal.js";
-import { getItem, setItem } from "./storage.js";
 import * as F from "./format.js";
 import type { Lang } from "./format.js";
 
 export type { Lang } from "./format.js";
-export type Key = keyof typeof fr;
+export type Key = keyof typeof en;
 
-const DICTS: Record<Lang, Record<Key, string>> = { fr, en };
+const DICTS: Record<Lang, Record<Key, string>> = { en };
 
-function detect(): Lang {
-  const saved = getItem("vm_lang");
-  if (saved === "fr" || saved === "en") return saved;
-  const nav = typeof navigator !== "undefined" ? (navigator.language || "") : "";
-  return nav.toLowerCase().startsWith("fr") ? "fr" : "en";
-}
-
-export const lang = signal<Lang>(detect());
-
-export function setLang(l: Lang): void {
-  setItem("vm_lang", l);
-  lang.set(l);
-  if (typeof document !== "undefined") document.documentElement.lang = l;
-}
+export const lang = signal<Lang>("en");
 
 /** `{name}` placeholders are replaced by `vars` (values are plain text). */
 export function interpolate(s: string, vars?: Record<string, string | number>): string {
@@ -47,7 +30,7 @@ export function interpolate(s: string, vars?: Record<string, string | number>): 
 }
 
 export function t(key: Key, vars?: Record<string, string | number>): string {
-  const s = DICTS[lang()][key] ?? DICTS.fr[key] ?? key;
+  const s = DICTS[lang()][key] ?? key;
   return interpolate(s, vars);
 }
 
@@ -70,5 +53,5 @@ export const fmt = {
   date: (v: string | number | null | undefined) => F.fmtDate(v, lang()),
 };
 
-/** Both dictionaries (parity test). */
+/** Dictionaries by language (tests). */
 export const dictionaries = DICTS;

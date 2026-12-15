@@ -16,7 +16,7 @@
  */
 import { h } from "../core/dom.js";
 import { effect, signal } from "../core/signal.js";
-import { t, fmt, lang, setLang, type Lang } from "../core/i18n.js";
+import { t, fmt } from "../core/i18n.js";
 import type { ViewCtx } from "../core/router.js";
 import { api, endpoints, errorText, isStale } from "../core/api.js";
 import { resource } from "../core/resource.js";
@@ -57,20 +57,7 @@ export function mount(root: HTMLElement, ctx: ViewCtx): void {
 
 // ----------------------------------------------------------------- general
 
-const LANGS: Array<{ value: Lang; label: string }> = [
-  { value: "fr", label: "French" },
-  { value: "en", label: "English" },
-];
-
 function generalTab(): HTMLElement {
-  // Language: the shell rebuilds the frame and re-mounts this view on switch.
-  const lg = signal<Lang>(lang.peek());
-  effect(() => {
-    if (lg() !== lang.peek()) setLang(lg());
-  });
-  const langSeg = segmented({ label: t("settings_lang"), value: lg, options: LANGS });
-  for (const b of langSeg.querySelectorAll<HTMLElement>(".seg__opt")) b.lang = b.textContent === "French" ? "fr" : "en";
-
   const themeSeg = segmented<ThemePref>({ label: t("settings_theme"), value: themePref, options: THEMES.map((v) => ({ value: v, label: t(THEME_LABEL[v]) })) });
   const accentSeg = segmented<Accent>({ label: t("settings_accent"), value: accent, options: ACCENTS.map((v) => ({ value: v, label: t(ACCENT_LABEL[v]) })) });
   accentSeg.classList.add("swatches");
@@ -88,7 +75,6 @@ function generalTab(): HTMLElement {
     { class: "settings__panel" },
     section(
       { title: t("settings_appearance") },
-      row(t("settings_lang"), t("settings_lang_d"), langSeg),
       row(t("settings_theme"), t("settings_theme_d"), themeSeg),
       row(t("settings_accent"), t("settings_accent_d"), accentSeg)
     ),

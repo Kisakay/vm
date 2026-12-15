@@ -21,10 +21,9 @@ test("pctOf / clamp", () => {
   expect(clamp(5, 0, 3)).toBe(3);
 });
 
-test("bytes are binary units, localised", () => {
+test("bytes are binary units", () => {
   expect(fmtBytes(512, "en")).toBe("512 B");
   expect(fmtBytes(1536, "en")).toBe("1.5 KiB");
-  expect(fmtBytes(1536, "fr")).toBe("1.5 KiB");
   expect(fmtBytes(8 * 1024 ** 3, "en")).toBe("8 GiB");
   expect(fmtBytes(-1, "en")).toBe("0 B");
   expect(fmtBytesPair(3.2 * 1024 ** 3, 8 * 1024 ** 3, "en")).toBe("3.2 / 8 GiB");
@@ -32,11 +31,8 @@ test("bytes are binary units, localised", () => {
 
 test("percent, rate, duration", () => {
   expect(fmtPct(37.4, "en")).toBe("37%");
-  expect(fmtPct(37.4, "fr").replace(/\s/g, " ")).toBe("37 %");
   expect(fmtRate(500, "en")).toBe("500 kbit/s");
   expect(fmtRate(12_300, "en")).toBe("12.3 Mbit/s");
-  expect(fmtRate(2_000_000, "fr")).toBe("2 Gbit/s");
-  expect(fmtDuration(93784, "fr")).toBe("1 j 2 h");
   expect(fmtDuration(93784, "en")).toBe("1 d 2 h");
   expect(fmtDuration(3900, "en")).toBe("1 h 5 min");
   expect(fmtDuration(42, "en")).toBe("42 s");
@@ -45,7 +41,6 @@ test("percent, rate, duration", () => {
 test("relative time", () => {
   const now = 1_700_000_000_000;
   expect(fmtAgo(now - 3 * 60_000, now, "en")).toBe("3 minutes ago");
-  expect(fmtAgo(now - 2 * 3600_000, now, "fr")).toBe("2 hours ago");
 });
 
 test("parseJsonArray tolerates garbage", () => {

@@ -1,10 +1,9 @@
 /**
- * English - must have exactly the keys of fr.ts (typed: a missing or extra
- * key is a compile error). One `key: "text",` per line.
+ * English strings - the source of the key set (`Key = keyof typeof en`).
+ * One `key: "text",` per line (server/tests/check_front.rs parses it).
+ * Keys are grouped by area; add yours in your area's block.
  */
-import type { Key } from "../core/i18n.js";
-
-export const en: Record<Key, string> = {
+export const en = {
   // --- common
   cancel: "Cancel",
   close: "Close",
@@ -721,8 +720,6 @@ export const en: Record<Key, string> = {
   settings_tab_ssh: "SSH keys",
   settings_tab_sessions: "Sessions",
   settings_tab_admin: "Administration",
-  settings_lang: "Language",
-  settings_lang_d: "Applied right away, remembered by this browser.",
   settings_appearance: "Appearance",
   settings_theme: "Theme",
   settings_theme_d: "Auto follows the system setting.",

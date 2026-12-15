@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { curlExample, endOfLocalDay, expiryBody, groupScopes, isoDay, scopeLabel, sortTokens, tokenState, validTokenName, type ApiToken, type ScopeInfo } from "./tokens-logic.js";
 
 const DAY = 86_400_000;
-const sc = (id: string, level: "user" | "admin"): ScopeInfo => ({ id, level, label: { fr: "fr " + id, en: "en " + id }, description: { fr: "", en: "" } });
+const sc = (id: string, level: "user" | "admin"): ScopeInfo => ({ id, level, label: { en: "en " + id }, description: { en: "" } });
 const tok = (id: string, created: number, expires: number | null, expired = false): ApiToken => ({
   id,
   name: id,
@@ -33,7 +33,6 @@ describe("scope catalogue", () => {
     expect(g.user.map((s) => s.id)).toEqual(["vms:read", "vms:power"]);
     expect(g.admin.map((s) => s.id)).toEqual(["admin:vms"]);
     expect(groupScopes([sc("vms:read", "user")]).admin).toEqual([]);
-    expect(scopeLabel("vms:read", list, "fr")).toBe("fr vms:read");
     expect(scopeLabel("gone:x", list, "en")).toBe("gone:x");
   });
 });

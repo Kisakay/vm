@@ -1,8 +1,7 @@
 //! Static checks of the modular frontend ("Slate" panel), without a browser:
 //! - `check_i18n`: every used key (`t("k")`, `t("k", {…})`,
-//!   `tn(n, "a", "b")`, `data-t="k"` in `public/ts/**`) exists in FR and
-//!   EN, every `data-t` of the `public/index.html` shell exists in FR, and FR/EN
-//!   have exactly the same keys (dictionaries `public/ts/i18n/{fr,en}.ts`).
+//!   `tn(n, "a", "b")`, `data-t="k"` in `public/ts/**`) and every `data-t`
+//!   of the `public/index.html` shell exists in `public/ts/i18n/en.ts`.
 //! - `check_front`: the import closure from `/js/app.js`, static imports
 //!   and dynamic `import("./x.js")` (views loaded on demand),
 //!   resolves entirely via the server, and every `getElementById("x")` /
@@ -38,9 +37,8 @@ fn dict_keys(file: &Path) -> BTreeSet<String> {
 #[test]
 fn check_i18n() {
     let root = root();
-    let fr = dict_keys(&root.join("public/ts/i18n/fr.ts"));
     let en = dict_keys(&root.join("public/ts/i18n/en.ts"));
-    assert!(fr.len() > 100 && en.len() > 100, "unreadable dictionaries (fr: {}, en: {})", fr.len(), en.len());
+    assert!(en.len() > 100, "unreadable dictionary ({} keys)", en.len());
     let re_t = Regex::new(r#"[^a-zA-Z.]t\(["']([a-z0-9_]+)["']"#).unwrap();
     let re_tn = Regex::new(r#"[^a-zA-Z.]tn\([^,()]+,\s*["']([a-z0-9_]+)["'],\s*["']([a-z0-9_]+)["']"#).unwrap();
     let re_data = Regex::new(r#"data-t="([a-z_]+)""#).unwrap();
@@ -58,23 +56,18 @@ fn check_i18n() {
     }
     let mut bad = Vec::new();
     for k in &used {
-        let (f, e) = (fr.contains(k), en.contains(k));
-        if !f || !e {
-            bad.push(format!("MISSING {k} (fr:{f} en:{e})"));
+        if !en.contains(k) {
+            bad.push(format!("MISSING {k}"));
         }
     }
     // static data-t of the shell
     let shell = std::fs::read_to_string(root.join("public/index.html")).unwrap();
     for c in re_data.captures_iter(&shell) {
-        if !fr.contains(&c[1]) {
+        if !en.contains(&c[1]) {
             bad.push(format!("MISSING shell {}", &c[1]));
         }
     }
-    // FR/EN parity (no orphan key on either side).
-    for k in fr.symmetric_difference(&en) {
-        bad.push(format!("PARITY {k} (fr:{} en:{})", fr.contains(k), en.contains(k)));
-    }
-    println!("keys used: {}, fr: {}, en: {}", used.len(), fr.len(), en.len());
+    println!("keys used: {}, defined: {}", used.len(), en.len());
     assert!(bad.is_empty(), "{} missing:\n{}", bad.len(), bad.join("\n"));
     println!("i18n OK");
 }
