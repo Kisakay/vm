@@ -1,6 +1,6 @@
 # Public IPs
 
-Give a VM its own public IPv4 address, even when your hypervisors sit at home behind a single residential connection. The address lives on a cheap **edge** VPS (the provider additional IP, a second IP rented on any VPS…). The edge forwards everything for that address 1:1 through a WireGuard tunnel to the VM, and the VM goes out to the Internet with that same address. Abuse reports therefore point at the edge's address, never at your home.
+Give a VM its own public IPv4 address, even when your hypervisors sit at home behind a single residential connection. The address lives on a cheap **edge** VPS (an additional or failover IP from the VPS provider). The edge forwards everything for that address 1:1 through a WireGuard tunnel to the VM, and the VM goes out to the Internet with that same address. Abuse reports therefore point at the edge's address, never at your home.
 
 KisaVM manages the whole thing from the panel (**Public IPs** in the rail, admin only): it declares edges, registers addresses, assigns them to VMs, and pushes the result to the edge.
 
@@ -39,11 +39,11 @@ A reinstall of a VM without public IP keeps its NICs and MACs the same way when 
 
 ## One-time setup of a new edge
 
-Example values: relay VPS `relay.example.net` with out interface `ens3`, WireGuard `wg0` (`10.99.0.1/24`), node `h2` reachable as `10.99.0.3`, tenant subnet `10.99.1.0/24` on libvirt network `pub-m`.
+Example values: relay VPS `relay.example.net` with out interface `ens3`, WireGuard `wg0` (`10.99.0.1/24`), node `node2` reachable as `10.99.0.3`, tenant subnet `10.99.1.0/24` on libvirt network `pub-m`.
 
 ### 1. The node (once per node)
 
-The node must provide, for the tenant subnet (the NixOS module in the infrastructure repo does this; any distro can):
+The node must provide, for the tenant subnet (any distro can):
 
 - a **libvirt network** on the subnet, gateway `.1` on the bridge, MTU 1420 (tunnel), DHCP served by libvirt (a small dynamic range is fine, KisaVM pins addresses with host reservations), forward mode `open` or `route` (no NAT: the subnet must leave the node unchanged);
 - **policy routing**: traffic *from* the subnet goes into the WireGuard tunnel only (a dedicated routing table with the edge as default route, `ip rule from 10.99.1.0/24 lookup <table>`), never to the home LAN or the node's own default route;
@@ -59,12 +59,12 @@ The node's `[Peer]` on the edge must route the tenant subnet:
 ```ini
 # /etc/wireguard/wg0.conf on the edge
 [Peer]
-# h2
+# node2
 PublicKey = …
 AllowedIPs = 10.99.0.3/32, 10.99.1.0/24
 ```
 
-Live, without restarting the tunnel: `wg set wg0 peer <h2 public key> allowed-ips 10.99.0.3/32,10.99.1.0/24`.
+Live, without restarting the tunnel: `wg set wg0 peer <node2 public key> allowed-ips 10.99.0.3/32,10.99.1.0/24`.
 
 ### 3. Static nftables prerequisites on the edge
 
@@ -109,9 +109,9 @@ The sudoers line is the **only** privilege KisaVM gets on the edge. Optional har
 
 Back in the test dialog: compare the host key fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the VPS, **Trust** it (pinned in KisaVM's known_hosts, edge activated; every later SSH call uses `StrictHostKeyChecking=yes`). The dialog then runs `kisavm-edge check` and lists what is missing, in plain words: tools, IPv4 forwarding, interfaces, WireGuard AllowedIPs (blocking), main forward/NAT rules (warnings), table and boot unit (informative).
 
-## Adding an IP bought at the provider
+## Adding a public IP
 
-1. the provider console: order the additional IP and **move it to the edge VPS** (for a VPS: *IP → Additional IP → move to service*). Nothing to configure on the VPS: the helper adds the `/32` on the out interface itself.
+1. At the VPS provider: order an additional IP and **route it to the edge VPS**. Nothing to configure on the VPS: the helper adds the `/32` on the out interface itself.
 2. Panel → **Public IPs → Add a public IP**: the address, the edge, a label (customer, purpose).
 3. **Assign** it to a VM of the edge's node (or from the VM page, *Settings → Public IP*). Create the VM directly on the edge network if you want (creation wizard → *Network* = `pub-m`), then assign.
 4. In the guest: DHCP on the NIC of the edge network (cloud images do it; a hot-plugged NIC may need `dhclient`/`networkctl reconfigure` or a reboot). `curl -4 ifconfig.me` from the VM shows the public address.

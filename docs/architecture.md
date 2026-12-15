@@ -14,7 +14,7 @@ browser ──HTTP/WS──▶ kisavm ──spawn──▶ virsh -c qemu+ssh://n
 
 | Area | Modules |
 |---|---|
-| Boot & config | `main.rs` (CLI: `serve`, `genkey`, `totp-secret`, `version`; boot sequence; housekeeping task), `config.rs` (every env var, parsed once into `cfg()`) |
+| Boot & config | `main.rs` (CLI: `serve`, `genkey`, `totp-secret`, `send-mail`, `version`; boot sequence; housekeeping task), `config.rs` (every env var, parsed once into `cfg()`) |
 | HTTP | `http.rs` (static files, WebSocket upgrades, API gateway, role checks), `ctx.rs` (`Req`/`Ctx`, bounded JSON bodies, path matcher `seg()`), `error.rs` (`{ok:false,error}` responses) |
 | Auth | `auth.rs` (API keys, single-use TOTP, sessions memory + SQLite, rate limiting, trusted client IP), `accounts.rs` (public login / reset routes, argon2id + bcrypt verification), `onboarding.rs`, `tickets.rs` (WebSocket tickets) |
 | Data | `db/` (accounts DB: users, sessions, tokens, SSH keys, VM ownership/quotas/meta/names, pending VMs, nodes), `metrics.rs` (stats DB + recorder) |
@@ -23,7 +23,7 @@ browser ──HTTP/WS──▶ kisavm ──spawn──▶ virsh -c qemu+ssh://n
 | VMs | `vms.rs` (inventory, owner checks, pending setups), `storage.rs` (pools, backups, snapshots, per-VM disk-job lock), `cloud.rs` (cloud-init seeds, base images), `jobs.rs` (job table, SSRF-guarded downloads), `scheduler.rs` (scheduled actions, expirations) |
 | Live | `ws.rs` (VNC/SPICE byte bridge, serial console, stats and live channels), `ssh_serial.rs` (built-in SSH server → serial console), `host.rs` (host stats) |
 | Mail & misc | `smtp.rs` (lettre transport + templates), `mailer.rs`, `avatars.rs`, `audit.rs` (JSONL audit, webhooks, shared HTTP client), `openapi.rs` |
-| Routes | `routes/{auth,users,self_,hypervisors,vms,isos,networks,host,misc}.rs` - one group per former `src/routes/*.ts` |
+| Routes | `routes/{auth,users,self_,hypervisors,vms,isos,networks,host,misc}.rs` - one module per API area |
 | Pure helpers | `parse/` (virsh/XML/`ls`/`qemu-img` parsers, TOTP, SSH key parsing, cloud-init YAML builders, UA parsing, local dates) - no I/O, heavily unit-tested |
 
 ## Request flow
@@ -60,7 +60,7 @@ Every spawned command has a timeout and is killed on drop, so a dead node cannot
 | `audit.jsonl` | one JSON object per action | 5 MB rotation to `.old` |
 | `ssh/` | node keys, `known_hosts`, serial proxy host key | never in the database |
 
-The schemas are those of KisaVM 1.x: a 1.x data directory works unchanged (the integration tests seed their databases with a frozen copy of the 1.x schema, `server/tests/fixtures/users-1x.sql`).
+Migrations are additive: older data directories open unchanged (the integration tests seed a database with a frozen copy of the original schema, `server/tests/fixtures/users-1x.sql`).
 
 ## Frontend
 
@@ -75,4 +75,4 @@ The panel (v3, identity "Slate") is plain TypeScript with ES modules and no fram
 | Unit (frontend) | `public/ts/*.test.ts` | `bun run test:front` |
 | Static | `tsc --noEmit` on the panel, `cargo clippy` | `bun run typecheck` |
 
-`scripts/run-all.sh` chains them for the round-the-clock test timer, writes `TEST_STATUS_FILE` (shown to admins) and mails failures through `kisavm send-mail`.
+`scripts/run-all.sh` chains them for a periodic test timer, writes `TEST_STATUS_FILE` (shown to admins) and mails failures through `kisavm send-mail`.

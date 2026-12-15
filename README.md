@@ -45,7 +45,7 @@ On first launch the panel opens a 3-step onboarding (admin account → hyperviso
 
 With Nix: `nix build` produces the binary with its assets, `nix develop` gives a shell with every tool. On NixOS, import `nixosModules.default` and set `services.kisavm.enable = true` ([deployment](docs/deployment.md#nixos-module)).
 
-`kisavm` subcommands: `serve` (default), `genkey [file]`, `totp-secret [file]`, `version`.
+`kisavm` subcommands: `serve` (default), `genkey [file]`, `totp-secret [file]`, `send-mail <to> <subject>` (body on stdin), `version`.
 
 ## Documentation
 
@@ -72,7 +72,7 @@ PUBLIC_DIR=../public cargo run -- serve   # serve HTML/CSS from disk while styli
 bun install && bun run typecheck && bun run test:front
 ```
 
-Layout: `server/` (Rust crate; `build.rs` compiles and embeds the panel, `tests/` holds the integration tests), `public/` (HTML, CSS and the panel's TypeScript in `public/ts` - the only TypeScript left), `tests/fakebin-*` (fake `virsh`/`qemu-img`/`ssh` used by the integration tests), `scripts/` (`run-all.sh` round-the-clock test runner, `sprite.sh` icon sprite), `nixos/` (package + module), `bin/vm` (shell CLI).
+Layout: `server/` (Rust crate; `build.rs` compiles and embeds the panel, `tests/` holds the integration tests), `public/` (HTML, CSS and the panel's TypeScript in `public/ts` - the only TypeScript left), `tests/fakebin-*` (fake `virsh`/`qemu-img`/`ssh` used by the integration tests), `scripts/` (`run-all.sh` periodic test runner, `sprite.sh` icon sprite), `nixos/` (package + module), `bin/vm` (shell CLI).
 
 ## License
 

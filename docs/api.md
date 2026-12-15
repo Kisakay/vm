@@ -19,7 +19,7 @@ The bearer is one of: an account **session** (sign-in), the server **API key** (
 | POST | `/api/isos/fetch` | `{url, filename?}` (allowlist) |
 | GET | `/api/isos/downloads` | in-progress downloads |
 | GET | `/api/auth/verify` | test your key → `{role}` |
-| POST | `/api/auth/login` | `{totp?}` → 12 h session |
+| POST | `/api/auth/login` | `{totp?}` → session (expires after 7 days of inactivity) |
 | DELETE | `/api/auth/session` | revoke current session |
 | GET | `/api/host/stats` | hypervisor CPU/RAM/pool/network/uptime |
 | GET | `/api/networks` | networks (+ POST create, POST `:net/:action`) |
@@ -184,6 +184,7 @@ Server binary:
 kisavm serve                      # default when no subcommand is given
 kisavm genkey ./data/api.key      # new vm_… API key, chmod 600, never overwrites
 kisavm totp-secret ./data/totp.key  # base32 secret + otpauth:// URL for TOTP_FILE
+echo body | kisavm send-mail admin@example.com 'subject'   # test the SMTP_* settings
 kisavm version
 ```
 

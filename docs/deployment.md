@@ -66,9 +66,9 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 | `SESSION_IDLE_HOURS` / `SESSION_MAX_DAYS` | `168` / `30` | account sessions: expire after this much inactivity (sliding), and at most this many days after login |
 | `TRUSTED_PROXIES` | `1` | reverse-proxy hops whose `X-Forwarded-For` is trusted (only when the TCP peer is loopback/private); `0` = always use the socket address |
 | `PUBLIC_DIR` / `JS_DIR` | empty (embedded) | development only: serve `public/` or compiled JS from disk instead of the embedded copy |
-| `TEST_STATUS_FILE` | `/var/lib/kisavm/test-status.json` | output of the round-the-clock test runner (`scripts/run-all.sh`) shown to admins |
+| `TEST_STATUS_FILE` | `/var/lib/kisavm/test-status.json` | output of the periodic test runner (`scripts/run-all.sh`) shown to admins |
 
-Invalid numbers fall back to their default (1.x silently turned `STATS_INTERVAL_MS=10s` into "metrics disabled").
+Invalid numbers fall back to their default.
 
 </details>
 
@@ -77,7 +77,7 @@ Invalid numbers fall back to their default (1.x silently turned `STATS_INTERVAL_
 Module: **`nixos/module.nix`** → `services.kisavm` (fully declarative, runs from the store, 600 secrets outside the store generated on activation).
 
 ```nix
-# flake.nix: inputs.kisavm.url = "git+ssh://git@your-forge/k/vm";
+# flake.nix: inputs.kisavm.url = "git+https://<forge>/<owner>/kisavm";
 { config, inputs, ... }:
 {
   imports = [ inputs.kisavm.nixosModules.default ];   # package defaults to the flake build
@@ -123,60 +123,29 @@ sudo cat /var/lib/kisavm/ssh/id_hv.pub      # add to every hypervisor's authoriz
 <details>
 <summary>Module options</summary>
 
-`package` (a built derivation - the flake default - or, as in 1.x, a raw checkout that is compiled with `nixos/package.nix`), `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`, `hostIface`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
+`package` (a built derivation - the flake default - or a source checkout, compiled with `nixos/package.nix`), `user`, `dataDir`, `host` / `port`, `appUrl`, `hypervisors`, `libvirtPool`, `isoDirs`, `backupDir` / `backupKeep`, `manageLibvirtd`, `serialSsh`, `smtp`, `apiKeyFile` (pre-provisioned sops/agenix), `extraEnv`, `openFirewallForSerialSsh`, `hostIface`. Hardened systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, `UMask=0077`), localhost listener, system-wide `vm` command.
 
-`hostIface` deserves a word: it names the hypervisor's physical LAN interface.
-Set it when that NIC is a USB adapter - the kernel renames it on every port
-change (`enp1s0u1` → `enp2s0u2`), and a VM whose `<interface>` still carries
-the old name only says so at start time (`Unable to get index for interface
-<old>: No such device`), so the panel looks healthy while nothing boots.
-Setting it enables `kisavm-iface-repair.service` (oneshot, before the panel, at
-every boot and `nixos-rebuild switch`) plus the `kisavm-iface-repair` command
-for a manual run. It rewrites a `dev=` only when it sits inside an
-`<interface>` (or a network `<forward>`) **and** the device is absent from the
-hypervisor - a NIC pointing at a live interface is never touched, and a
-running domain keeps its live NIC until its next boot.
+`hostIface` names the hypervisor's physical LAN interface. Set it when that NIC
+is a USB adapter: the kernel renames it whenever it changes port (e.g.
+`enp1s0u1` → `enp2s0u2`), and a VM whose `<interface>` still carries the old
+name fails at start (`Unable to get index for interface <old>: No such
+device`). Setting it enables `kisavm-iface-repair.service` (oneshot, before the
+panel, at every boot and `nixos-rebuild switch`) and the `kisavm-iface-repair`
+command. It rewrites a `dev=` only inside an `<interface>` (or a network
+`<forward>`) whose device no longer exists on the host; running domains keep
+their live NIC until their next boot.
 
 </details>
 
-<details>
-<summary>Migrating from VM Manager (pre-rename installs)</summary>
-
-The option, service, user, and state dir were renamed (`services.vm-manager` → `services.kisavm`, `vm-manager.service` → `kisavm.service`, `/var/lib/vm-manager` → `/var/lib/kisavm`):
-
-```bash
-sudo systemctl stop vm-manager
-sudo mv /var/lib/vm-manager /var/lib/kisavm
-sudo chown -R kisavm:kisavm /var/lib/kisavm
-# rename services.vm-manager → services.kisavm in your NixOS config
-sudo nixos-rebuild switch --flake .#host
-```
-
-> Avatar `EROFS mkdir /var/lib/kisavm` after the rename = stale unit: the
-> running service still has `ReadWritePaths=/var/lib/vm-manager`. Rebuild +
-> `systemctl restart kisavm` so the sandbox follows the new paths (or set
-> `AVATAR_DIR` explicitly to a writable directory).
-
-TOTP codes keep working (same secrets); only the authenticator-app label changes on next enrollment.
-
-</details>
 
 ## Security notes
 
 - Key = `vm_` + 64 hex chars from the OS CSPRNG (256 bits). The server refuses to boot without one (or with one shorter than 32 chars).
 - Constant-time comparison on SHA-256 hash, uniform `401`, 10 failures/min/IP → 5 min ban (`429`). The client IP comes from the socket, or from `X-Forwarded-For` only through `TRUSTED_PROXIES` hops of a local proxy, so the ban cannot be dodged with a forged header.
 - TOTP codes (API key and accounts) are single-use: a code cannot be replayed within its 30 s window.
-- Passwords: argon2id (hashes from 1.x - argon2id or bcrypt - keep working). Password, email or role changes revoke the account's other sessions.
+- Passwords: argon2id (existing bcrypt hashes are still accepted). Password, email or role changes revoke the account's other sessions.
 - Serial SSH proxy: public-key auth with signature verification, access re-checked every 30 s (account active, key registered, VM still owned).
 - Key never logged, never in URL: `Authorization: Bearer …` header only (+ `X-TOTP` when TOTP is on). `600` key files, gitignored, never in the Nix store.
 - Roles: `reader` = GET only; `user` scoped to owned VMs (backend choke-point).
 - Rotation: delete the key file, `kisavm genkey <file>`, then `systemctl restart kisavm` (on NixOS: remove `/var/lib/kisavm/api.key` and re-run `nixos-rebuild switch`).
 
-## Upgrading from 1.x (Bun)
-
-2.0 replaces the Bun server with the `kisavm` binary; data stays where it is.
-
-- `users.db`, `stats.db`, `schedules.json`, the audit log, avatars and SSH keys are read as-is (same schemas; missing columns/indexes are added on start). Existing sessions stay valid across the switch.
-- NixOS: `package = inputs.kisavm;` keeps working (the checkout is compiled), or drop the line when importing `nixosModules.default`. The unit now runs `kisavm serve` and has `qemu-img`, `script`, `genisoimage`, `curl`, `aria2c` in its `PATH`.
-- Manual installs: replace `bun run src/server.ts` with `kisavm serve`, and `bun run genkey` / `scripts/totp.ts` with `kisavm genkey` / `kisavm totp-secret`.
-- Behaviour changes worth knowing are listed in [CHANGELOG.md](../CHANGELOG.md#behaviour-changes).
