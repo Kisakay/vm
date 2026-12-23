@@ -220,6 +220,9 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
         };
         let inst = run(&virt_install_args(&spec)).await;
         if !inst.ok() {
+            // virt-install leaves the domain defined when only its start
+            // failed: drop it (fresh uuid, nothing else can be called so).
+            let _ = virsh(hv, &["undefine", &vm_id, "--nvram"]).await;
             del_vol().await;
             if !seed.is_empty() {
                 let _ = ssh_run(hv, &["rm", "-f", &seed]).await;
@@ -296,6 +299,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
     };
     let inst = run(&virt_install_args(&spec)).await;
     if !inst.ok() {
+        let _ = virsh(hv, &["undefine", &vm_id, "--nvram"]).await;
         rm_disk().await;
         if !seed.is_empty() {
             let _ = run(&s(&["rm", "-f", &seed])).await;

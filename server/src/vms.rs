@@ -392,6 +392,23 @@ pub fn default_net_arg(network: &str) -> String {
     format!("network={network},model=virtio")
 }
 
+/// Does the guest need a virtual TPM? Only Windows (11 refuses to install
+/// without one). virt-install adds an emulated TPM to every UEFI guest on
+/// its own, and swtpm then writes the libvirt VM id (`<name>:<uuid>`) as
+/// the CN of the EK certificate: KisaVM names domains by uuid, so that is
+/// 73 characters, over the X.509 limit of 64 — `swtpm_localca` fails
+/// ("string too long") and the whole creation with it. Cloud images are
+/// Linux; an ISO counts as Windows when its file name says so.
+pub fn wants_tpm(media: &Media) -> bool {
+    match media {
+        Media::CloudSeed(_) => false,
+        Media::Cdrom(iso) => {
+            let f = iso.rsplit('/').next().unwrap_or(iso).to_ascii_lowercase();
+            f.contains("win")
+        }
+    }
+}
+
 /// virt-install argv (spawned directly, no shell).
 pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
     let mut a: Vec<String> = vec!["virt-install".into()];
@@ -411,6 +428,9 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
     match &s.media {
         Media::Cdrom(iso) => a.extend(["--cdrom".into(), iso.clone()]),
         Media::CloudSeed(seed) => a.extend(["--import".into(), "--disk".into(), format!("path={seed},device=cdrom")]),
+    }
+    if !wants_tpm(&s.media) {
+        a.extend(["--tpm".into(), "none".into()]);
     }
     for x in [
         // Free page reporting: the guest hands RAM it frees back to the host
@@ -601,6 +621,22 @@ pub async fn create_pending_vm(c: &Ctx, b: &serde_json::Value) -> Result<Respons
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tpm_only_for_windows() {
+        // uuid-named domains overflow the EK certificate CN (73 > 64 chars): no TPM unless needed.
+        assert!(!wants_tpm(&Media::CloudSeed("/isos/x-seed.iso".into())));
+        assert!(!wants_tpm(&Media::Cdrom("/isos/debian-13.0.0-amd64-netinst.iso".into())));
+        assert!(!wants_tpm(&Media::Cdrom("/srv/windows/debian.iso".into())), "the directory does not count");
+        assert!(wants_tpm(&Media::Cdrom("/isos/Win11_24H2_French_x64.iso".into())));
+        assert!(wants_tpm(&Media::Cdrom("/isos/windows-server-2025.iso".into())));
+        let a = |m: Media| {
+            let s = InstallSpec { connect: None, name: "n".into(), mem_mib: 1, vcpus: 1, disk: "d".into(), media: m, vnc_listen: "0.0.0.0".into(), nets: vec![] };
+            virt_install_args(&s).join(" ")
+        };
+        assert!(a(Media::Cdrom("/isos/debian.iso".into())).contains("--tpm none"));
+        assert!(!a(Media::Cdrom("/isos/win11.iso".into())).contains("--tpm"), "Windows: virt-install's default TPM");
+    }
 
     #[test]
     fn tiles_show_used_ram_not_allocation() {
