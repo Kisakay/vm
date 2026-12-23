@@ -42,6 +42,7 @@ The bearer is one of: an account **session** (sign-in), the server **API key** (
 | PUT | `/api/vms/:name/quota` | backup quota (admin) |
 | PUT | `/api/vms/:name/rename` | rename display name (admin) |
 | PUT | `/api/vms/:name/meta` | edit description (admin) |
+| PUT | `/api/vms/:name/ssh-user` | `{sshUser}` guest account shown in the SSH command (owner or admin, `""` clears); cloud images fill it at creation |
 | PUT | `/api/vms/:name/owner` | reassign owner, null = unassign (admin) |
 | GET | `/api/vms/:name/disks` | file disks + sizes (admin) |
 | POST | `/api/vms/:name/disks/resize` | grow disk, shutoff VM only (admin) |

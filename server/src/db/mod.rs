@@ -174,6 +174,8 @@ const COLUMN_MIGRATIONS: &[(&str, &str, &str)] = &[
     ("users", "totp_pending", "TEXT"),
     ("vm_meta", "description", "TEXT NOT NULL DEFAULT ''"),
     ("vm_meta", "expires_at", "TEXT"),
+    // KisaVM 2.2: guest user shown in the SSH command (cloud-init user, or set by the owner).
+    ("vm_meta", "ssh_user", "TEXT NOT NULL DEFAULT ''"),
     // KisaVM 2.2: NICs (networks + MACs) and public IP a reinstall keeps.
     ("vm_pending", "reinstall_net", "TEXT"),
 ];

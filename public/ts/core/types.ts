@@ -35,6 +35,8 @@ export interface VM {
   id: string;
   os: OsInfo;
   graphics: Graphics | null;
+  /** Guest account of the SSH command ("" = unknown: cloud-init user, or set by the owner). */
+  sshUser?: string;
   /** Filled for the admin: owner + backup quota. */
   owner?: string | null;
   quota?: number;

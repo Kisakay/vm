@@ -90,7 +90,7 @@ fn schema_has_all_tables_and_columns() {
         assert!(u.iter().any(|x| x == c), "users.{c}");
     }
     let m = cols(&db, "vm_meta");
-    assert_eq!(m, vec!["vm", "pool", "description", "expires_at"]);
+    assert_eq!(m, vec!["vm", "pool", "description", "expires_at", "ssh_user"]);
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn migrates_old_schema_subset() {
     assert_eq!(u.avatar, "");
     assert_eq!(u.updated_at, 0);
     assert_eq!(u.totp_pending, None);
-    assert_eq!(db.get_vm_meta("web").unwrap(), VmMeta { pool: "fast".into(), description: "".into(), expires_at: None });
+    assert_eq!(db.get_vm_meta("web").unwrap(), VmMeta { pool: "fast".into(), description: "".into(), expires_at: None, ssh_user: String::new() });
     // New tables usable.
     db.create_email_change(&u.id, "n@x.io", "h", 1000).unwrap();
     db.create_pending(&pending("p1", "newvm", &u.id)).unwrap();
@@ -512,7 +512,7 @@ fn vm_meta_partial_updates() {
     db.set_vm_meta("v", &VmMetaPatch { description: Some("hello".into()), expires_at: Some(Some("2030-05-06".into())), ..Default::default() }).unwrap();
     assert_eq!(
         db.get_vm_meta("v").unwrap(),
-        VmMeta { pool: "fast".into(), description: "hello".into(), expires_at: Some("2030-05-06".into()) }
+        VmMeta { pool: "fast".into(), description: "hello".into(), expires_at: Some("2030-05-06".into()), ssh_user: String::new() }
     );
     // None = unchanged
     db.set_vm_meta("v", &VmMetaPatch::default()).unwrap();

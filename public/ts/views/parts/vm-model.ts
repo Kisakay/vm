@@ -354,3 +354,8 @@ export function backupTime(vm: string, file: string): number | null {
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
   return Number.isNaN(d.getTime()) ? null : d.getTime();
 }
+
+/** Guest account usable in `ssh user@host` (same rule as the server). */
+export function validSshUser(s: string): boolean {
+  return /^[a-z_][a-z0-9_.-]{0,31}$/.test(s);
+}

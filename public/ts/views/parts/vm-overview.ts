@@ -7,10 +7,11 @@ import { h } from "../../core/dom.js";
 import { effect } from "../../core/signal.js";
 import { t, tn, fmt } from "../../core/i18n.js";
 import { vmStateKind } from "../../core/inventory.js";
-import { endpoints, isStale } from "../../core/api.js";
-import { areaChart, segmented, section, facts, table, callout, copyField, linkButton, type Series } from "../../ui/index.js";
+import { api, endpoints, isStale } from "../../core/api.js";
+import { areaChart, segmented, section, facts, table, callout, copyField, linkButton, button, textField, form, toast, FieldError, type Series } from "../../ui/index.js";
+import { logActivity } from "../../actions.js";
 import { env, session } from "../../store.js";
-import { lastValue, sshCommand, sshJumpCommand, type MetricKey, type Pt } from "./vm-model.js";
+import { lastValue, sshCommand, sshJumpCommand, validSshUser, type MetricKey, type Pt } from "./vm-model.js";
 import type { VmCtx } from "./vm-ctx.js";
 
 export function overviewTab(c: VmCtx): Node {
@@ -192,12 +193,39 @@ function sshSection(c: VmCtx): HTMLElement | null {
       })
       .catch((e) => void (isStale(e) || 0));
   }
+  // Guest account of the SSH command: filled from cloud-init at creation,
+  // set once here for an ISO install (kept on the VM, for every viewer).
+  const user = textField({ label: t("vm_ssh_user"), value: c.vm()?.sshUser ?? "", placeholder: "root", mono: true, maxlength: 32, autocomplete: "off", hint: t("vm_ssh_user_hint") });
+  effect(() => {
+    const u = c.vm()?.sshUser ?? "";
+    if (document.activeElement !== user.input) user.set(u);
+  });
+  const userForm = c.operate
+    ? form({
+        label: t("vm_ssh_user"),
+        fields: [user],
+        submit: async () => {
+          const u = user.value().trim();
+          if (u && !validSshUser(u)) throw new FieldError(user, t("vm_ssh_user_bad"));
+          try {
+            await api(c.path("/ssh-user"), { method: "PUT", body: { sshUser: u } });
+          } catch (e) {
+            throw new FieldError(user, (e as Error).message);
+          }
+          toast.ok(t("vm_ssh_user_saved", { name: c.name }));
+          logActivity(t("vm_ssh_user_saved", { name: c.name }));
+          c.refresh();
+        },
+        actions: (busy) => [button({ label: t("vm_ssh_user_save"), type: "submit", busy, size: "sm" })],
+      }).el
+    : null;
   return section(
     { title: t("vm_ssh"), description: t("vm_ssh_d") },
     h(
       "div",
       { class: "vm-narrow" },
-      copyField({ label: t("vm_ssh_jump_cmd"), value: () => sshJumpCommand(ep, c.vm()?.uuid ?? c.name) }),
+      copyField({ label: t("vm_ssh_jump_cmd"), value: () => sshJumpCommand(ep, c.vm()?.uuid ?? c.name, c.vm()?.sshUser || "root") }),
+      userForm,
       copyField({ label: t("vm_ssh_cmd"), value: () => sshCommand(ep, c.vm()?.uuid ?? c.name) })
     ),
     warn

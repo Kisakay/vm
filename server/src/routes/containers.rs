@@ -181,7 +181,7 @@ async fn create(c: &Ctx) -> Handled {
         return Err(incus_err(&r, "incus launch"));
     }
     if let Some(d) = db {
-        let _ = d.set_vm_meta(&id, &VmMetaPatch { pool: None, description: Some(description), expires_at: Some(expires_at) });
+        let _ = d.set_vm_meta(&id, &VmMetaPatch { pool: None, description: Some(description), expires_at: Some(expires_at), ..Default::default() });
     }
     apply_owner(&id, &own, "created", Some(&c.ip));
     let specs = format!("{}c/{}M/{} image={}{}", spec.cpu, spec.mem_mib, incus_size(spec.disk_bytes), spec.image.id, if spec.user_data.is_some() { " +ssh-keys" } else { "" });

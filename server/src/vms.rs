@@ -178,6 +178,7 @@ fn with_meta(mut v: serde_json::Value) -> serde_json::Value {
         && let Ok(m) = d.get_vm_meta(&uuid) {
             v["description"] = m.description.into();
             v["expiresAt"] = m.expires_at.into();
+            v["sshUser"] = m.ssh_user.into();
         }
     // Public IP relayed by an edge (docs/public-ips.md): address + internal.
     if let (Some(d), Some(uuid)) = (udb(), v["uuid"].as_str().map(str::to_string)) {

@@ -219,6 +219,7 @@ pub const ROUTES: &[Rule] = &[
     r("put", "/api/vms/{name}/quota", S("admin:vms")),
     r("put", "/api/vms/{name}/rename", S("admin:vms")),
     r("put", "/api/vms/{name}/meta", S("admin:vms")),
+    r("put", "/api/vms/{name}/ssh-user", S("vms:console")),
     r("put", "/api/vms/{name}/owner", S("admin:vms")),
     r("get", "/api/vms/{name}/disks", S("admin:vms")),
     r("post", "/api/vms/{name}/disks/resize", S("admin:vms")),

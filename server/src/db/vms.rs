@@ -15,11 +15,14 @@ pub struct VmMeta {
     pub pool: String,
     pub description: String,
     pub expires_at: Option<String>,
+    /// Guest account for the SSH command ("" = unknown).
+    #[serde(default)]
+    pub ssh_user: String,
 }
 
 impl Default for VmMeta {
     fn default() -> Self {
-        VmMeta { pool: "default".into(), description: String::new(), expires_at: None }
+        VmMeta { pool: "default".into(), description: String::new(), expires_at: None, ssh_user: String::new() }
     }
 }
 
@@ -40,6 +43,7 @@ pub struct VmMetaPatch {
     pub pool: Option<String>,
     pub description: Option<String>,
     pub expires_at: Option<Option<String>>,
+    pub ssh_user: Option<String>,
 }
 
 /// "Pending setup" reservation (camelCase JSON, as the TS `PendingVm`).
@@ -154,13 +158,14 @@ const PENDING_COLS: &str = "id, display, description, expires_at, owner, cpu, me
 
 fn read_meta(c: &Connection, vm: &str) -> rusqlite::Result<VmMeta> {
     Ok(c.query_row(
-        "SELECT pool, description, expires_at FROM vm_meta WHERE vm = ?",
+        "SELECT pool, description, expires_at, ssh_user FROM vm_meta WHERE vm = ?",
         [vm],
         |r| {
             Ok(VmMeta {
                 pool: non_empty_or(r.get(0)?, "default"),
                 description: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 expires_at: empty_to_none(r.get(2)?),
+                ssh_user: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
             })
         },
     )
@@ -264,9 +269,10 @@ impl Db {
             Some(v) => v.clone(),
             None => cur.expires_at,
         };
+        let ssh_user = patch.ssh_user.clone().unwrap_or(cur.ssh_user);
         tx.execute(
-            "INSERT INTO vm_meta(vm, pool, description, expires_at) VALUES(?,?,?,?) ON CONFLICT(vm) DO UPDATE SET pool = excluded.pool, description = excluded.description, expires_at = excluded.expires_at",
-            params![vm, pool, description, expires_at],
+            "INSERT INTO vm_meta(vm, pool, description, expires_at, ssh_user) VALUES(?,?,?,?,?) ON CONFLICT(vm) DO UPDATE SET pool = excluded.pool, description = excluded.description, expires_at = excluded.expires_at, ssh_user = excluded.ssh_user",
+            params![vm, pool, description, expires_at, ssh_user],
         )?;
         tx.commit()
     }

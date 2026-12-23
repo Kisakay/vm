@@ -141,6 +141,8 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
     let pool = rp.pool.clone();
     let own = check_owner(b)?;
     let cloud: Option<CloudCreateOpts> = if is_cloud { Some(check_cloud(b, &display)?) } else { None };
+    // Guest account of the SSH command: the cloud-init user (unknown for an ISO).
+    let ssh_user = cloud.as_ref().map(|co| co.username.clone());
     let cloud_hash = match cloud.as_ref().and_then(|co| co.password.as_deref()) {
         Some(pw) => Some(hash_password(pw).await?),
         None => None,
@@ -236,7 +238,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
         notify("vm.created", json!({ "hv": hv.name, "vm": display, "cpu": vcpus, "memory": mem, "disk": disk }));
         if let Some(d) = db {
             let _ = d.set_vm_pool(&vm_id, &pool);
-            let _ = d.set_vm_meta(&vm_id, &VmMetaPatch { pool: None, description: Some(description), expires_at: Some(expires_at) });
+            let _ = d.set_vm_meta(&vm_id, &VmMetaPatch { pool: None, description: Some(description), expires_at: Some(expires_at), ssh_user: ssh_user.clone() });
         }
         apply_owner(&vm_id, &own, "created", Some(&c.ip));
         let label = img.map(|i| format!(" cloud {} (seed kept)", i.label)).unwrap_or_default();
@@ -312,7 +314,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
     notify("vm.created", json!({ "hv": hv.name, "vm": display, "cpu": vcpus, "memory": mem, "disk": disk }));
     apply_owner(&vm_id, &own, "created", Some(&c.ip));
     if let Some(d) = db {
-        let _ = d.set_vm_meta(&vm_id, &VmMetaPatch { pool: Some(pool.clone()), description: Some(description), expires_at: Some(expires_at) });
+        let _ = d.set_vm_meta(&vm_id, &VmMetaPatch { pool: Some(pool.clone()), description: Some(description), expires_at: Some(expires_at), ssh_user: ssh_user.clone() });
     }
     let label = img.map(|i| format!(" cloud {} (seed kept)", i.label)).unwrap_or_default();
     Ok(json!({
@@ -655,6 +657,16 @@ fn vm_pool(vm: &str) -> String {
     udb().and_then(|d| d.vm_pool(vm).ok()).unwrap_or_else(|| "default".into())
 }
 
+/// A guest account name usable in `ssh user@host` (POSIX-ish, root allowed:
+/// it is the owner's machine).
+pub fn valid_ssh_user(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && b.len() <= 32
+        && (b[0].is_ascii_lowercase() || b[0] == b'_')
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-' | b'.'))
+}
+
 fn require_admin(c: &Ctx) -> Result<(), ApiError> {
     if c.role == Role::Admin { Ok(()) } else { Err(bad("admin required", 403)) }
 }
@@ -728,6 +740,22 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             d.set_vm_meta(&name, &VmMetaPatch { description: Some(description.clone()), ..Default::default() })?;
             c.audit("meta", &t, if description.is_empty() { "(empty)" } else { &description });
             done(&json!({ "ok": true, "description": description }))
+        }
+        ("/ssh-user", &Method::PUT) => {
+            // Guest account shown in the SSH command: the owner sets it once
+            // (ISO installs), cloud images fill it at creation.
+            if c.role == Role::Reader {
+                return Err(bad("read-only key", 403));
+            }
+            let d = require_db()?;
+            let b = c.json().await?;
+            let user = jstr(&b, "sshUser").trim().to_string();
+            if !user.is_empty() && !valid_ssh_user(&user) {
+                return Err(bad("invalid user name (a-z, 0-9, _ . -, 1-32, starting with a letter or _)", 400));
+            }
+            d.set_vm_meta(&name, &VmMetaPatch { ssh_user: Some(user.clone()), ..Default::default() })?;
+            c.audit("ssh-user", &t, if user.is_empty() { "(cleared)" } else { &user });
+            done(&json!({ "ok": true, "sshUser": user }))
         }
         ("/owner", &Method::PUT) => {
             require_admin(c)?;
@@ -1435,6 +1463,16 @@ pub fn clean_schedules(list: &[Value]) -> Result<Vec<ScheduleEntry>, &'static st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ssh_user_names() {
+        for ok in ["root", "anais", "_svc", "web-admin", "a.b", "user1"] {
+            assert!(valid_ssh_user(ok), "{ok}");
+        }
+        for no in ["", "Root", "1user", "-x", "a b", "a;b", "a@b", "x$(id)", &"a".repeat(33)] {
+            assert!(!valid_ssh_user(no), "{no}");
+        }
+    }
 
     #[test]
     fn user_scope_on_own_vm() {

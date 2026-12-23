@@ -153,6 +153,9 @@ async fn e2e_cloud() {
     c.ok(ud.contains("serial-getty@ttyS0"), "user-data serial getty (SSH proxy)");
     let md = read(state.join("meta-data"));
     c.ok(md.contains(&format!("instance-id: \"{vm_id}\"")) && md.contains("local-hostname: \"web-prod\""), "meta-data uuid + hostname");
+    let li0 = srv.k("GET", "/api/vms", None).await;
+    c.ok(li0["vms"].as_array().is_some_and(|a| a.iter().any(|v| v["uuid"] == vm_id.as_str() && v["sshUser"] == "soren")), "SSH command user = cloud-init user");
+    c.ok(vi_has_tpm_none(&state, &vm_id), "cloud guest created without TPM (--tpm none)");
 
     // 3b. Console password (zero keys): bcrypt hash in seed, never in clear,
     // SSH still keys-only.
@@ -257,6 +260,14 @@ async fn e2e_cloud() {
             .is_some_and(|a| a.iter().any(|v| v["name"] == "web-pend" && v["description"] == "srv de test" && v["expiresAt"] == "2099-01-01")),
         "VM created with meta",
     );
+    let isovm = |l: &Value| l["vms"].as_array().and_then(|a| a.iter().find(|v| v["name"] == "web-pend").cloned()).unwrap_or(Value::Null);
+    c.ok(isovm(&li1c)["sshUser"] == "", "ISO install: SSH user unknown");
+    let su = srv.j("PUT", "/api/vms/web-pend/ssh-user", Some(json!({ "sshUser": "Root!" })), &s1).await;
+    c.ok(su["ok"] != true, "invalid SSH user refused");
+    c.ok(srv.j("PUT", "/api/vms/web-pend/ssh-user", Some(json!({ "sshUser": "anais" })), &s2).await["ok"] != true, "SSH user: other account refused");
+    let su = srv.j("PUT", "/api/vms/web-pend/ssh-user", Some(json!({ "sshUser": "anais" })), &s1).await;
+    c.ok(su["ok"] == true && su["sshUser"] == "anais", format!("owner sets the SSH user {su}"));
+    c.ok(isovm(&srv.j("GET", "/api/vms", None, &s1).await)["sshUser"] == "anais", "SSH user kept and listed");
     let setup_id = setup_ok["id"].as_str().unwrap_or_default().to_string();
     std::fs::create_dir_all(state.join("running")).unwrap();
     std::fs::write(state.join("running").join(&setup_id), "").unwrap();
@@ -353,4 +364,11 @@ fn dir_is_writable(dir: &std::path::Path) -> bool {
     let ok = std::fs::write(&probe, b"x").is_ok();
     let _ = std::fs::remove_file(&probe);
     ok
+}
+
+/// `--tpm none` in the virt-install argv of `vm` (one argument per line).
+fn vi_has_tpm_none(state: &std::path::Path, vm: &str) -> bool {
+    let a = std::fs::read_to_string(state.join(format!("virt-install-{vm}.args"))).unwrap_or_default();
+    let v: Vec<&str> = a.lines().collect();
+    v.windows(2).any(|w| w == ["--tpm", "none"])
 }

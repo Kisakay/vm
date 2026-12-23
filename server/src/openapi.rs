@@ -123,6 +123,7 @@ const OPS: &[Op] = &[
     op!("put", "/api/vms/{name}/quota", "VMs", "Backup quota (0-100)", ADMIN, hv, body "{max}"),
     op!("put", "/api/vms/{name}/rename", "VMs", "Rename display name (unique)", ADMIN, hv, body "{display}"),
     op!("put", "/api/vms/{name}/meta", "VMs", "Edit description", ADMIN, hv, body "{description}"),
+    op!("put", "/api/vms/{name}/ssh-user", "VMs", "Guest user of the SSH command (\"\" clears)", ADMIN_USER, hv, body "{sshUser}"),
     op!("put", "/api/vms/{name}/owner", "VMs", "Reassign owner (null = unassign)", ADMIN, hv, body "{owner}"),
     op!("get", "/api/vms/{name}/disks", "VMs", "File disks with virtual/used sizes", ADMIN, hv),
     op!("post", "/api/vms/{name}/disks/resize", "VMs", "Grow disk (shutoff VM, grow-only)", ADMIN, hv, body "{target?, size}"),

@@ -27,6 +27,7 @@ import {
   elapsed,
   sshCommand,
   sshJumpCommand,
+  validSshUser,
   backupTime,
   JOB_MAX_AGE_MS,
   type Pt,
@@ -202,6 +203,9 @@ describe("jobs and misc", () => {
     expect(sshJumpCommand("vm.example.org:2222", "u-1")).toBe("ssh -J u-1@vm.example.org:2222 root@u-1");
     expect(sshJumpCommand("vm.example.org", "u-1", "debian")).toBe("ssh -J u-1@vm.example.org debian@u-1");
     expect(sshJumpCommand("[::1]:2200", "u")).toBe("ssh -J u@[::1]:2200 root@u");
+    expect(sshJumpCommand("vm.example.org:2222", "u-1", "soren")).toBe("ssh -J u-1@vm.example.org:2222 soren@u-1");
+    for (const ok of ["root", "soren", "_svc", "web-admin", "a.b"]) expect(validSshUser(ok)).toBe(true);
+    for (const no of ["", "Root", "1user", "-x", "a b", "a;b", "x$(id)", "a".repeat(33)]) expect(validSshUser(no)).toBe(false);
   });
 });
 
