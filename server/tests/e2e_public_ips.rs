@@ -226,6 +226,51 @@ async fn e2e_public_ips() {
     c.ok(state_json(&st)["mappings"] == json!([]), "relay emptied after cancellation");
     c.ok(!read(st.join("nethosts")).contains(&host_line), "reservation removed after cancellation");
 
+    // 13b. Reservation ("the owner installs") with its public IP chosen now.
+    let pend = |extra: Value| {
+        let mut b = json!({"name":"coffee","pending":true,"owner":"owner@ex.com","memory":"2G","diskSize":"20G","cpu":1});
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let r = srv.k("POST", "/api/vms", Some(pend(json!({"network":"pub-m"})))).await;
+    c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("edge network"), format!("reservation on pub-m without a public IP refused (no Internet) {r}"));
+    let hosts_before = read(st.join("nethosts"));
+    std::fs::write(st.join("edge-down"), "").unwrap();
+    let r = srv.k("POST", "/api/vms", Some(pend(json!({"publicIp":"11.22.35.9","dedicated":true})))).await;
+    std::fs::remove_file(st.join("edge-down")).unwrap();
+    c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("nothing was reserved"), format!("relay unreachable: reservation refused {r}"));
+    c.ok(read(st.join("nethosts")) == hosts_before, "relay unreachable: DHCP reservation rolled back");
+    c.ok(srv.j("GET", "/api/vms/pending", None, &us).await["pending"].as_array().is_some_and(|a| a.is_empty()), "relay unreachable: no pending created");
+    let ips = srv.k("GET", "/api/public-ips", None).await;
+    c.ok(ips["publicIps"].as_array().is_some_and(|a| a.iter().all(|i| i["vm"].is_null())), "relay unreachable: address still free");
+    let r = srv.k("POST", "/api/vms", Some(pend(json!({"publicIp":"11.22.35.9","dedicated":true})))).await;
+    let pid3 = r["id"].as_str().unwrap_or_default().to_string();
+    c.ok(r["ok"] == true && r["pending"] == true && !pid3.is_empty(), format!("reservation with a public IP {r}"));
+    let ips = srv.k("GET", "/api/public-ips", None).await;
+    let row = ips["publicIps"].as_array().and_then(|a| a.iter().find(|i| i["address"] == "11.22.35.9").cloned()).unwrap_or(Value::Null);
+    let cmac = row["mac"].as_str().unwrap_or_default().to_string();
+    let cint = row["internal"].as_str().unwrap_or_default().to_string();
+    c.ok(row["vm"] == pid3.as_str() && row["vmName"] == "coffee" && row["dedicated"] == 1 && !cmac.is_empty(), format!("address bound to the reservation {row}"));
+    c.ok(read(st.join("nethosts")).contains(&format!("{cmac} {cint}")), "DHCP reservation in place before the install");
+    c.ok(state_json(&st)["mappings"] == json!([{"public":"11.22.35.9","internal":cint}]), "relay updated before the install (online from first boot)");
+    let r = srv.j("POST", &format!("/api/vms/pending/{pid3}/setup"), Some(json!({"method":"iso","iso":"/srv/isos/debian.iso","network":"default"})), &us).await;
+    c.ok(r["ok"] == true && r["publicIp"] == "11.22.35.9", format!("setup by the owner, address kept {r}"));
+    let cid = r["id"].as_str().unwrap_or_default().to_string();
+    let args = read(st.join(format!("virt-install-{cid}.args")));
+    c.ok(args.contains(&format!("network=pub-m,mac={cmac},model=virtio,filterref=clean-traffic")) && !args.contains("network=default"), format!("virt-install: pub-m, reserved MAC, filter, no default (dedicated) {args}"));
+    let v = srv.k("GET", &format!("/api/vms/{cid}/public-ip"), None).await;
+    c.ok(v["publicIp"]["address"] == "11.22.35.9" && v["publicIp"]["internal"] == cint.as_str(), format!("address bound to the created domain {v}"));
+    // Not dedicated, then cancelled: the address is released.
+    let r = srv.k("POST", "/api/vms", Some(pend(json!({"name":"coffee2","publicIp":"11.22.33.34"})))).await;
+    let pid4 = r["id"].as_str().unwrap_or_default().to_string();
+    c.ok(r["ok"] == true, format!("non-dedicated reservation {r}"));
+    c.ok(state_json(&st)["mappings"].as_array().is_some_and(|m| m.len() == 2), "relay: two mappings");
+    let r = srv.j("DELETE", &format!("/api/vms/pending/{pid4}"), None, &us).await;
+    c.ok(r["ok"] == true && r["warnings"].as_array().is_some_and(|w| w.iter().any(|x| x.as_str().unwrap_or("").contains("11.22.33.34 released"))), format!("cancellation releases the address {r}"));
+    c.ok(state_json(&st)["mappings"] == json!([{"public":"11.22.35.9","internal":cint}]), "relay: only coffee left");
+    let r = srv.k("DELETE", &format!("/api/vms/{cid}"), None).await;
+    c.ok(r["ok"] == true, format!("coffee deleted {r}"));
+
     // 14. Cleanup: IP then relay.
     for a in ["11.22.33.34", "11.22.35.9"] {
         let r = srv.k("DELETE", &format!("/api/public-ips/{a}"), None).await;

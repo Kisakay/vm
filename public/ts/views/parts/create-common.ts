@@ -65,6 +65,7 @@ const ERR: Record<string, Key> = {
   base_missing: "create_err_base",
   base_unavailable: "setup_err_base",
   need_iso_path: "setup_need_iso",
+  need_public_ip: "create_err_public_ip",
 };
 
 /** Message of a problem code of create-model. */

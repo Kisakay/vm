@@ -118,6 +118,15 @@ Back in the test dialog: compare the host key fingerprint with `ssh-keygen -lf /
 
 Another VPS provider works the same: route/attach the extra address to the VPS, add it in the panel.
 
+
+## Reserving a VM with its public IP (the owner installs)
+
+When the VM is created with **Let the owner install the system**, the public IP can be chosen in the wizard (*Network* = the edge network, then *Public IP*, optionally *Public IP only*). It is required there: a NIC on the edge network without a mapping has no Internet at all, so the owner could not even reach a mirror to install.
+
+The reservation then holds the address exactly like a [reinstall](#reinstalling-a-vm-that-has-a-public-ip) does, before any domain exists: a random MAC, its DHCP reservation on the node, the mapping pushed to the edge, the public IP row pointing at the reservation (shown with its name in **Public IPs**). The owner's setup creates the domain with that NIC (`clean-traffic` pinned to the internal address) - plus one on `default` unless *Public IP only* - and rebinds the address to it: online from the first boot. Cancelling or expiring the reservation releases the address (edge first). Any failure while reserving (edge unreachable…) rolls everything back: no reservation, address still free.
+
+API: `POST /api/vms` with `{pending: true, owner, …, publicIp: "46.105.43.240", dedicated: true}` (admin). `network` alone is accepted for a non-edge network; an edge network without `publicIp` is refused.
+
 ## Security notes
 
 - **Tenants are strangers with root.** Isolation is enforced twice: on the node (policy routing + isolation of the subnet, `clean-traffic` on NICs added by KisaVM) and on the edge (the helper's forward chain only lets out packets whose source is an assigned internal address, only through the out interface; inbound only replies and connections it DNATed; its input chain drops anything from the subnet to the edge itself).

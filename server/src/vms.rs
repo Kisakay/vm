@@ -486,6 +486,55 @@ pub fn jstr_or(b: &serde_json::Value, k: &str, dflt: &str) -> String {
 
 /// `POST /api/vms {pending:true}`: reserve identity + hardware + owner,
 /// WITHOUT a libvirt domain; the owner configures the software later.
+/// Network of a reservation, from the body (admin only):
+/// - `publicIp` (+ `dedicated`): the address is assigned to the reservation
+///   right away (MAC, DHCP reservation, edge mapping), so the owner installs
+///   with Internet through it; its edge's network is the VM's network;
+/// - `network` alone: a non-edge network (an edge network without its public
+///   IP would have no Internet at all during the install: refused);
+/// - neither: `None`, the historical single NIC on `default`.
+async fn pending_net(c: &Ctx, d: &crate::db::Db, b: &serde_json::Value, id: &str) -> Result<Option<crate::db::ReinstallNet>, ApiError> {
+    let addr = jstr(b, "publicIp").trim().to_string();
+    let net = jstr(b, "network").trim().to_string();
+    let net = if net == "default" { String::new() } else { net };
+    if addr.is_empty() && net.is_empty() {
+        return Ok(None);
+    }
+    if !c.is_admin() {
+        return Err(bad("only an admin can choose the network or the public IP", 403));
+    }
+    if !addr.is_empty() {
+        let ip = d.get_public_ip(&addr)?.ok_or_else(|| bad(format!("unknown public IP {addr}"), 404))?;
+        let e = d.get_edge(&ip.edge_id)?.ok_or_else(|| bad("the edge of this address is gone", 409))?;
+        if !net.is_empty() && net != e.network {
+            return Err(bad(format!("public IP {addr} is served on network {}, not {net}", e.network), 400));
+        }
+        let rn = crate::pubip::reserve_for_pending(d, &c.hv, &e, &ip, id, crate::ctx::jbool(b, "dedicated")).await?;
+        audit("pubip-assign", &format!("{}(pending {id})", c.t), &format!("{addr} reserved for the pending setup, mac {}", rn.public_ip.as_ref().map(|p| p.mac.as_str()).unwrap_or("")), None);
+        return Ok(Some(rn));
+    }
+    if !crate::pubip::valid_net_name(&net) {
+        return Err(bad("invalid network name", 400));
+    }
+    if !virsh(&c.hv, &["net-info", &net]).await.ok() {
+        return Err(bad(format!("network '{net}' not found on node {}", c.hv.name), 400));
+    }
+    if d.list_edges()?.iter().any(|e| e.node == c.hv.name && e.network == net) {
+        return Err(bad(format!("{net} is an edge network: choose its public IP too (without it the VM has no Internet, even to install)"), 400));
+    }
+    let nic = crate::db::SavedNic { kind: "network".into(), source: net, mac: crate::pubip::random_mac(), model: Some("virtio".into()), filter: None, filter_ip: None };
+    Ok(Some(crate::db::ReinstallNet { prev_vm: id.to_string(), nics: vec![nic], public_ip: None }))
+}
+
+/// ` · pub-m 46.105.43.240` for the audit / mail summary.
+fn net_summary(n: &crate::db::ReinstallNet) -> String {
+    let nets: Vec<&str> = n.nics.iter().map(|x| x.source.as_str()).collect();
+    match &n.public_ip {
+        Some(p) => format!(" · {} {}", nets.join("+"), p.address),
+        None => format!(" · {}", nets.join("+")),
+    }
+}
+
 pub async fn create_pending_vm(c: &Ctx, b: &serde_json::Value) -> Result<Response, ApiError> {
     let d = udb().ok_or_else(|| bad("accounts disabled", 503))?;
     let display = jstr(b, "name").trim().to_string();
@@ -513,11 +562,22 @@ pub async fn create_pending_vm(c: &Ctx, b: &serde_json::Value) -> Result<Respons
     };
     let (description, expires_at) = check_meta(b)?;
     let id = uuid_v4();
-    let row = NewPendingVm { id: id.clone(), display: display.clone(), description, expires_at, owner: uid, cpu, mem, disk, pool: rp.pool, quota: own.quota, reinstall_net: None };
-    if let Err(e) = d.create_pending(&row) {
+    // Network / public IP chosen now: kept on the row like a reinstall's,
+    // the owner's setup recreates exactly these NICs.
+    let pg = if jstr(b, "publicIp").trim().is_empty() { None } else { Some(crate::pubip::op_lock().await) };
+    let net = pending_net(c, d, b, &id).await?;
+    let net_note = net.as_ref().map(net_summary).unwrap_or_default();
+    let has_ip = net.as_ref().is_some_and(|n| n.public_ip.is_some());
+    let row = NewPendingVm { id: id.clone(), display: display.clone(), description, expires_at, owner: uid, cpu, mem, disk, pool: rp.pool, quota: own.quota, reinstall_net: net };
+    let created = d.create_pending(&row);
+    drop(pg); // on_vm_deleted takes the public-IP lock itself
+    if let Err(e) = created {
+        if has_ip {
+            let _ = crate::routes::pubip::on_vm_deleted(&id).await;
+        }
         return Err(if crate::db::is_unique_violation(&e) { bad(format!("name '{display}' already reserved (pending setup)"), 409) } else { e.into() });
     }
-    let specs = format!("{cpu}c/{mem}M/{disk}G");
+    let specs = format!("{cpu}c/{mem}M/{disk}G{net_note}");
     c.audit("pending", &format!("{}{display}", c.t), &format!("reserved for {email} ({specs})"));
     notify("vm.pending", serde_json::json!({ "hv": c.hv.name, "vm": display, "owner": email }));
     let mailed = match send_pending_mail(&email, &display, &specs, &id).await {

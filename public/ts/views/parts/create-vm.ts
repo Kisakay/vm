@@ -9,12 +9,12 @@ import { signal, computed, effect, untrack } from "../../core/signal.js";
 import { t, tn, fmt } from "../../core/i18n.js";
 import { api, endpoints, errorText, isStale, withNode } from "../../core/api.js";
 import { sshKeyLines } from "../../core/validate.js";
-import type { IsoFile, PoolInfo, VirtNet } from "../../core/types.js";
+import type { Edge, IsoFile, PoolInfo, PublicIp, VirtNet } from "../../core/types.js";
 import { button, iconButton, linkButton, textField, textareaField, selectField, checkbox, switchField, segmented, callout, facts, fileDrop, bargraph, led, toast } from "../../ui/index.js";
 import { rangeField } from "../../ui/range.js";
 import { bearer, node } from "../../store.js";
 import { logActivity } from "../../actions.js";
-import { newVmDraft, validateVmGeneral, validateVmSystem, vmBody, cloudHostname, mergeKeys, nodeCaps, sliderMax, over, CLOUD_DISTROS, type VmDraft, type VmMethod, type Problems } from "./create-model.js";
+import { newVmDraft, validateVmGeneral, validateVmResources, validateVmSystem, vmBody, cloudHostname, mergeKeys, nodeCaps, sliderMax, over, CLOUD_DISTROS, type VmDraft, type VmMethod, type Problems } from "./create-model.js";
 import { applyProblems, accountLabel, accountKeys, StepError, type WizardCtx, type StepPanel } from "./create-common.js";
 
 export interface VmCreated {
@@ -101,7 +101,42 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
     .catch(() => {
       /* default network only */
     });
-  const netSel = selectField({ label: t("create_network"), hint: t("create_network_hint"), value: "default", options: () => [{ value: "default", label: "default" }, ...nets().map((n) => ({ value: n.name, label: n.name }))], onChange: (v) => (network.set(v), w.touch()) });
+  // Edges and public IPs (admin lists): a delegated VM on an edge network
+  // gets its public IP reserved with it, so the owner installs online.
+  const edges = signal<Edge[]>([]);
+  const ips = signal<PublicIp[]>([]);
+  api<{ edges?: Edge[] }>("/api/edges", { signal: w.scope.signal })
+    .then((j) => edges.set((j.edges || []).filter((e) => e.active === 1)))
+    .catch(() => {
+      /* not an admin, or no edge */
+    });
+  api<{ publicIps?: PublicIp[] }>("/api/public-ips", { signal: w.scope.signal })
+    .then((j) => ips.set(j.publicIps || []))
+    .catch(() => {
+      /* not an admin */
+    });
+  const edgeNets = computed(() => edges().map((e) => e.network));
+  const edgeOf = computed(() => edges().find((e) => e.network === network()) ?? null);
+  const freeIps = computed(() => {
+    const e = edgeOf();
+    return e ? ips().filter((i) => !i.vm && i.edgeId === e.id) : [];
+  });
+  const publicIp = signal("");
+  const dedicated = signal(true);
+  const netSel = selectField({ label: t("create_network"), hint: t("create_network_hint"), value: "default", options: () => [{ value: "default", label: "default" }, ...nets().map((n) => ({ value: n.name, label: n.name }))], onChange: (v) => (network.set(v), publicIp.set(""), ipSel.setError(null), w.touch()) });
+  const ipSel = selectField({
+    label: t("create_public_ip"),
+    hint: () => (freeIps().length ? t("create_public_ip_hint") : t("create_public_ip_none")),
+    value: "",
+    options: () => [{ value: "", label: t("create_public_ip_pick") }, ...freeIps().map((i) => ({ value: i.address, label: i.address + (i.label ? " — " + i.label : "") }))],
+    onChange: (v) => (publicIp.set(v), ipSel.setError(null), w.touch()),
+  });
+  const ipBox = h(
+    "div",
+    { class: "cw-grid", hidden: () => !delegate() || !edgeOf() },
+    ipSel.el,
+    switchField({ label: t("create_public_ip_dedicated"), hint: t("create_public_ip_dedicated_hint"), checked: dedicated, onChange: (v) => (dedicated.set(v), w.touch()) })
+  );
 
   // ---------------------------------------------------------------- system
   const method = signal<VmMethod>("iso");
@@ -356,6 +391,8 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
     disk: disk.peek(),
     pool: pool.peek(),
     network: network.peek(),
+    publicIp: delegate.peek() && edgeOf.peek() ? publicIp.peek() : "",
+    dedicated: dedicated.peek(),
     delegate: delegate.peek(),
     method: method.peek(),
     iso: isoPick.value(),
@@ -377,6 +414,7 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
     if (!d.delegate && d.method === "cloud" && !p.distro && base.peek().st !== "ready") p.distro = "base_missing";
     return p;
   };
+  const checkResources = () => applyProblems(validateVmResources(draft(), edgeNets.peek()), { publicIp: ipSel }, ["publicIp"]);
   const checkSystem = () => applyProblems(systemProblems(), { iso: isoPick, distro, hostname, username, sshKeys: keys, password: pw1, password2: pw2 }, ["iso", "distro", "hostname", "username", "sshKeys", "password", "password2"]);
 
   // Recap (system step)
@@ -395,7 +433,7 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
         h("h3", { class: "cw-recap__title" }, t("create_recap")),
         facts([
           [t("create_name"), h("code", { class: "mono" }, d.name.trim() || "—")],
-          [t("create_vm_hw"), t("create_vm_hw_v", { cpu: d.cpu, mem: fmt.bytes(d.mem * GIB, 0), disk: fmt.bytes(d.disk * GIB, 0) }) + (d.pool ? " · " + d.pool : "") + (!d.delegate && d.network !== "default" ? " · " + t("create_recap_network", { net: d.network }) : "")],
+          [t("create_vm_hw"), t("create_vm_hw_v", { cpu: d.cpu, mem: fmt.bytes(d.mem * GIB, 0), disk: fmt.bytes(d.disk * GIB, 0) }) + (d.pool ? " · " + d.pool : "") + (d.network !== "default" ? " · " + t("create_recap_network", { net: d.network }) + (d.publicIp ? " · " + d.publicIp : "") : "")],
           [t("create_owner"), u ? u.email : "—"],
           [t("create_system"), sys],
         ])
@@ -442,9 +480,10 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
           warn: () => (over(disk(), caps().diskFreeGiB) ? t("create_vm_over_disk") : null),
         }),
         h("div", { hidden: () => pools().length === 0 }, poolSel.el),
-        h("div", { hidden: () => nets().length === 0 || delegate() }, netSel.el)
+        h("div", { hidden: () => nets().length === 0 }, netSel.el),
+        ipBox
       ),
-      check: () => true,
+      check: () => checkResources(),
     },
     system: {
       el: h(
@@ -465,6 +504,7 @@ export function vmPath(w: WizardCtx, preset: string): VmPath {
     },
     submit: async () => {
       if (!checkGeneral()) throw new StepError("general");
+      if (!checkResources()) throw new StepError("resources");
       if (!checkSystem()) throw new StepError("system");
       const d = draft();
       const j = await api<{ message?: string; pending?: boolean; mailed?: boolean; setupUrl?: string }>("/api/vms", { method: "POST", body: vmBody(d) });

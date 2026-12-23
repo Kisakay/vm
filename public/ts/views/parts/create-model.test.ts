@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { stepsOf, newVmDraft, newCtDraft, nameProblem, quotaOk, validateVmGeneral, validateVmSystem, validateCtGeneral, cloudHostname, hostnameOf, vmBody, ctBody, mergeKeys, keyLine, nodeCaps, sliderMax, over, validateSetup, setupBody, defaultDistro } from "./create-model.js";
+import { stepsOf, newVmDraft, newCtDraft, nameProblem, quotaOk, validateVmGeneral, validateVmResources, validateVmSystem, validateCtGeneral, cloudHostname, hostnameOf, vmBody, ctBody, mergeKeys, keyLine, nodeCaps, sliderMax, over, validateSetup, setupBody, defaultDistro } from "./create-model.js";
 import type { HostStats } from "../../core/types.js";
 
 test("steps per path", () => {
@@ -86,7 +86,16 @@ test("VM bodies: ISO, cloud, delegated", () => {
   expect(vmBody({ ...d, isoManual: "/srv/b.iso" }).iso).toBe("/srv/b.iso");
   expect(vmBody({ ...d, network: "pub-m" }).network).toBe("pub-m");
   expect(vmBody({ ...d, network: "pub-m", method: "cloud" }).network).toBe("pub-m");
-  expect("network" in vmBody({ ...d, network: "pub-m", delegate: true })).toBe(false);
+  // Delegated: the network and the public IP of an edge network are fixed at reservation.
+  expect(vmBody({ ...d, network: "pub-m", delegate: true }).network).toBe("pub-m");
+  expect("publicIp" in vmBody({ ...d, network: "pub-m", delegate: true })).toBe(false);
+  const dp = vmBody({ ...d, network: "pub-m", delegate: true, publicIp: "46.105.43.240", dedicated: true });
+  expect([dp.network, dp.publicIp, dp.dedicated, dp.pending]).toEqual(["pub-m", "46.105.43.240", true, true]);
+  expect("network" in vmBody({ ...d, delegate: true })).toBe(false);
+  expect(validateVmResources({ ...d, delegate: true, network: "pub-m" }, ["pub-m"]).publicIp).toBe("need_public_ip");
+  expect(validateVmResources({ ...d, delegate: true, network: "pub-m", publicIp: "46.105.43.240" }, ["pub-m"])).toEqual({});
+  expect(validateVmResources({ ...d, network: "pub-m" }, ["pub-m"])).toEqual({});
+  expect(validateVmResources({ ...d, delegate: true, network: "lab" }, ["pub-m"])).toEqual({});
   const p = vmBody({ ...d, delegate: true, quota: "" });
   expect(p.pending).toBe(true);
   expect(p.backupQuota).toBeUndefined();

@@ -881,6 +881,104 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
     Ok(out)
 }
 
+
+/// NICs of a VM reserved for a pending setup with the public IP of `e`: the
+/// edge NIC (fixed MAC, anti-spoofing pinned to `internal` when the node has
+/// the filter) and, unless `dedicated`, a NIC on `default` too.
+pub fn pending_nics(e: &EdgeRow, mac: &str, internal: &str, anti: bool, dedicated: bool, default_mac: &str) -> Vec<SavedNic> {
+    let mut v = vec![SavedNic {
+        kind: "network".into(),
+        source: e.network.clone(),
+        mac: mac.to_string(),
+        model: Some("virtio".into()),
+        filter: anti.then(|| "clean-traffic".to_string()),
+        filter_ip: anti.then(|| internal.to_string()),
+    }];
+    if !dedicated {
+        v.push(SavedNic { kind: "network".into(), source: "default".into(), mac: default_mac.to_string(), model: Some("virtio".into()), filter: None, filter_ip: None });
+    }
+    v
+}
+
+/// Assign `ip` to a reservation (`pending_id`) whose domain does not exist
+/// yet, so that the owner installs with the public IP already working (an
+/// edge-network NIC without a mapping has no Internet: the edge drops it).
+/// Same shape as what a reinstall keeps: a MAC, its DHCP reservation, the
+/// public IP row pointing at `pending_id`. The setup then recreates exactly
+/// these NICs and rebinds the address to the new domain; cancelling or
+/// expiring the reservation releases it. Everything is rolled back on
+/// failure, the edge push included (nothing half-assigned).
+pub async fn reserve_for_pending(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, pending_id: &str, dedicated: bool) -> Result<crate::db::ReinstallNet, ApiError> {
+    if ip.vm.is_some() {
+        return Err(bad(format!("{} is already assigned", ip.address), 409));
+    }
+    if ip.edge_id != e.id {
+        return Err(bad("address and edge do not match", 400));
+    }
+    if hv.name != e.node {
+        return Err(bad(format!("public IP {} is served on node {} (edge {}), not on {}", ip.address, e.node, e.name, hv.name), 400));
+    }
+    if e.active == 0 {
+        return Err(bad(format!("edge {} is not trusted yet: test it and trust its host key first", e.name), 409));
+    }
+    let sn = Subnet::parse(&e.subnet).map_err(|x| bad(x, 500))?;
+    if !net_active(hv, &e.network).await.map_err(|x| bad(x, 400))? {
+        return Err(bad(format!("libvirt network '{}' is not active on node {}: start it first", e.network, hv.name), 409));
+    }
+    let net = node_network(hv, e).await.map_err(|x| bad(x, 400))?;
+    let taken: HashSet<&str> = net.hosts.iter().map(|h| h.mac.as_str()).collect();
+    let mut mac = random_mac();
+    while taken.contains(mac.as_str()) {
+        mac = random_mac();
+    }
+    let mut used: HashSet<u32> = d.edge_internals(&e.id)?.iter().filter_map(|s| parse_ipv4(s)).map(u32::from).collect();
+    used.extend(net.hosts.iter().filter_map(|h| parse_ipv4(&h.ip)).map(u32::from));
+    let internal = allocate_internal(&sn, &used, &net.ranges).ok_or_else(|| bad(format!("no free internal address left in {}", e.subnet), 409))?.to_string();
+
+    let a = Assignment { vm: pending_id.to_string(), hv: hv.name.clone(), internal: internal.clone(), mac: mac.clone(), nic_added: true, dedicated };
+    match d.set_assignment(&ip.address, &a) {
+        Ok(true) => {}
+        Ok(false) => return Err(bad(format!("{} was assigned meanwhile", ip.address), 409)),
+        Err(x) if crate::db::is_unique_violation(&x) => return Err(bad("this internal address is already used by another public IP", 409)),
+        Err(x) => return Err(x.into()),
+    }
+    let host = dhcp_host_xml(&mac, &internal);
+    let r = virsh(hv, &net_update_args(&e.network, true, &host, true).iter().map(String::as_str).collect::<Vec<_>>()).await;
+    if !r.ok() {
+        let _ = d.clear_assignment(&ip.address);
+        return Err(bad(err_of(&r, "DHCP reservation (net-update)"), 500));
+    }
+    let undo = || async {
+        let _ = virsh(hv, &net_update_args(&e.network, false, &host, true).iter().map(String::as_str).collect::<Vec<_>>()).await;
+        let _ = d.clear_assignment(&ip.address);
+    };
+    let anti = has_clean_traffic(hv).await;
+    let m = match d.edge_mappings(&e.id) {
+        Ok(m) => m,
+        Err(x) => {
+            undo().await;
+            return Err(x.into());
+        }
+    };
+    if let Err(x) = push_edge(d, e, &m).await {
+        undo().await;
+        // The edge kept its previous state only if the push failed before
+        // loading; resync it so it never forwards a rolled-back mapping.
+        if let Ok(m2) = d.edge_mappings(&e.id) {
+            let _ = push_edge(d, e, &m2).await;
+        }
+        return Err(bad(format!("the edge could not be updated, nothing was reserved: {x}"), 502));
+    }
+    let mut dmac = random_mac();
+    while dmac == mac {
+        dmac = random_mac();
+    }
+    Ok(crate::db::ReinstallNet {
+        prev_vm: pending_id.to_string(),
+        nics: pending_nics(e, &mac, &internal, anti, dedicated, &dmac),
+        public_ip: Some(SavedPublicIp { address: ip.address.clone(), mac, nic_added: true, dedicated }),
+    })
+}
 /// Release `ip`. The edge is updated FIRST (the mapping disappears before
 /// the internal address can be reused); if it cannot be reached nothing
 /// changes, unless `force`. Node clean-up is best effort; idempotent.

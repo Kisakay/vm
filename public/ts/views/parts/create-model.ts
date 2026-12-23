@@ -38,6 +38,10 @@ export interface VmDraft {
   network: string;
   /** Hand the software step to the owner (pending setup). */
   delegate: boolean;
+  /** Public IP reserved with a delegated VM on an edge network ("" = none). */
+  publicIp: string;
+  /** With `publicIp`: no NIC on `default`, the VM only goes out through it. */
+  dedicated: boolean;
   method: VmMethod;
   iso: string;
   isoManual: string;
@@ -65,7 +69,7 @@ export interface CtDraft {
 }
 
 export function newVmDraft(iso = ""): VmDraft {
-  return { name: "", description: "", expiresAt: "", owner: "", quota: "", cpu: 2, mem: 4, disk: 40, pool: "", network: "default", delegate: false, method: "iso", iso, isoManual: "", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true };
+  return { name: "", description: "", expiresAt: "", owner: "", quota: "", cpu: 2, mem: 4, disk: 40, pool: "", network: "default", delegate: false, publicIp: "", dedicated: true, method: "iso", iso, isoManual: "", distro: "debian-13", hostname: "", username: "", sshKeys: "", password: "", password2: "", sudo: true };
 }
 
 export function newCtDraft(): CtDraft {
@@ -171,8 +175,10 @@ export function vmBody(d: VmDraft): Record<string, unknown> {
     description: opt(d.description),
     expiresAt: d.expiresAt || undefined,
   };
-  if (d.delegate) return { ...base, pending: true };
   const net = d.network && d.network !== "default" ? { network: d.network } : {};
+  // Delegated: the network (and the public IP of an edge network) is fixed
+  // now; the owner's setup recreates exactly that.
+  if (d.delegate) return { ...base, ...net, ...(d.publicIp ? { publicIp: d.publicIp, dedicated: d.dedicated } : {}), pending: true };
   if (d.method === "cloud") {
     return {
       ...base,
@@ -278,4 +284,15 @@ export function sliderMax(def: number, cap: number | null, step = 1): number {
 /** Above the node's capacity (unknown capacity = never). */
 export function over(value: number, cap: number | null): boolean {
   return cap !== null && cap > 0 && value > cap;
+}
+
+/**
+ * Resources step. A delegated VM on an edge network (`edgeNets`) needs its
+ * public IP now: without the mapping the edge drops its traffic, so the
+ * owner could not even reach a mirror to install.
+ */
+export function validateVmResources(d: VmDraft, edgeNets: readonly string[]): Problems {
+  const p: Problems = {};
+  if (d.delegate && edgeNets.includes(d.network) && !d.publicIp) p.publicIp = "need_public_ip";
+  return p;
 }
