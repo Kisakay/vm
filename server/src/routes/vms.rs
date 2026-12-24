@@ -849,7 +849,13 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             if b.get("cpu").is_some() {
                 let n = check_cpu(&b)?;
                 let ns = n.to_string();
-                let r = virsh(hv, &["setvcpus", &name, "--config", "--count", &ns]).await;
+                // The domain's vCPU maximum caps `setvcpus --count` (a VM
+                // created with N vCPUs has maximum N): move the maximum first,
+                // like setmaxmem before setmem. Lowering it lowers the count too.
+                let mut r = virsh(hv, &["setvcpus", &name, "--config", "--maximum", "--count", &ns]).await;
+                if r.ok() {
+                    r = virsh(hv, &["setvcpus", &name, "--config", "--count", &ns]).await;
+                }
                 if r.ok() { applied.push(format!("{n} CPU")) } else { errs.push(format!("cpu: {}", r.err)) }
             }
             if b.get("memory").is_some() {
