@@ -106,6 +106,16 @@ pub fn hv_key_file(hv: &Hv) -> String {
     format!("{}/hv-{}", ssh_dir(), safe)
 }
 
+/// Public key line the node must accept (`authorized_keys` of the SSH user):
+/// the `.pub` next to [`hv_key_file`]. None for a local node or a missing key.
+pub fn hv_public_key(hv: &Hv) -> Option<String> {
+    let kf = hv_key_file(hv);
+    if kf.is_empty() {
+        return None;
+    }
+    std::fs::read_to_string(format!("{kf}.pub")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
 /// libvirt URI with keyfile/known_hosts parameters (virsh's internal ssh
 /// would otherwise use neither).
 pub fn effective_uri(hv: &Hv) -> String {

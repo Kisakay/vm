@@ -13,6 +13,10 @@ The bearer is one of: an account **session** (sign-in), the server **API key** (
 | Method | Route | Usage |
 |---|---|---|
 | GET | `/api/hypervisors` | `[{name, host, remote, pool}]` |
+| POST | `/api/hypervisors` | admin: add a node `{name, uri, ssh, pool}`, created inactive; a remote node gets its own SSH key (`<ssh dir>/hv-<id>`, comment `kisavm-<name>`) |
+| GET | `/api/hypervisors/:id` | admin: `{hypervisor, publicKey}`, `publicKey` = the line the node must accept in the SSH user's `authorized_keys` (`null` for a local node) |
+| POST | `/api/hypervisors/:id/test` | admin: probe `{test: {sshOk, virshOk, fingerprint, trusted, error}, publicKey}` |
+| POST | `/api/hypervisors/:id/trust` | admin: `{fingerprint}` pins the host key and activates the node |
 | GET | `/api/vms` | list + state, CPU, RAM, OS, graphics (+ `owner`/`quota` as admin) |
 | GET | `/api/isos` | ISOs `{path, size}` on the hypervisor |
 | POST | `/api/isos/upload` | octet-stream + `X-Filename` (streamed, 409 if exists) |

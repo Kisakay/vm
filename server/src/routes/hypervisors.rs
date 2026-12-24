@@ -4,7 +4,7 @@ use crate::config::cfg;
 use crate::ctx::{Ctx, seg};
 use crate::db::{Db, HypervisorPatch, is_unique_violation, udb};
 use crate::error::{Handled, bad, done};
-use crate::exec::{hv_host_of, hv_key_file, remote_host, run, s, ssh_dir, virsh_cmd};
+use crate::exec::{hv_host_of, hv_key_file, hv_public_key, remote_host, run, s, ssh_dir, virsh_cmd};
 use crate::hv;
 use crate::hv_mgmt::{hv_active, purge_hv_control_masters, reload_hvs, row_to_hv, validate_hv_input};
 use crate::probe::probe_hv;
@@ -145,7 +145,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
 
     if sub == "/test" && m == Method::POST {
         let t = probe_hv(&node.uri, &node.ssh, &hv_key_file(&node)).await;
-        return done(&json!({ "ok": true, "test": t }));
+        return done(&json!({ "ok": true, "test": t, "publicKey": hv_public_key(&node) }));
     }
 
     if sub == "/trust" && m == Method::POST {
@@ -175,7 +175,7 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
     }
 
     if m == Method::GET {
-        return done(&json!({ "ok": true, "hypervisor": row }));
+        return done(&json!({ "ok": true, "hypervisor": row, "publicKey": hv_public_key(&node) }));
     }
 
     if m == Method::PUT {
@@ -304,7 +304,10 @@ mod tests {
         assert_eq!(run_c(&ctx_key(Role::Admin, "GET", "/api/hypervisors/nothex", ""), &d).await.0, 404);
         assert_eq!(run_c(&ctx_key(Role::Admin, "GET", "/api/hypervisors/abcdef", ""), &d).await.1["error"], "node not found");
         assert_eq!(run_c(&ctx_key(Role::Reader, "GET", &path, ""), &d).await.0, 403);
-        assert_eq!(run_c(&ctx_key(Role::Admin, "GET", &path, ""), &d).await.1["hypervisor"]["name"], "hv2");
+        let (_, j) = run_c(&ctx_key(Role::Admin, "GET", &path, ""), &d).await;
+        assert_eq!(j["hypervisor"]["name"], "hv2");
+        // Local node: no SSH key to install.
+        assert!(j["publicKey"].is_null());
         // Rename + invalid pool.
         assert_eq!(run_c(&ctx_key(Role::Admin, "PUT", &path, r#"{"pool":"-x"}"#), &d).await.0, 400);
         let (st, j) = run_c(&ctx_key(Role::Admin, "PUT", &path, r#"{"name":" hv2b "}"#), &d).await;

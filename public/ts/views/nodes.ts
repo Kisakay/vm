@@ -21,7 +21,7 @@ import { resource } from "../core/resource.js";
 import { hostCores, hostMem } from "../core/inventory.js";
 import { pctOf } from "../core/format.js";
 import type { HostStats, Hypervisor } from "../core/types.js";
-import { section, emptyState, skeleton, callout, button, iconButton, menuButton, textField, form, openDialog, confirmDialog, toast, led, bargraph, facts, areaChart, type Field } from "../ui/index.js";
+import { section, emptyState, skeleton, callout, copyField, codeBlock, button, iconButton, menuButton, textField, form, openDialog, confirmDialog, toast, led, bargraph, facts, areaChart, type Field } from "../ui/index.js";
 import { setActions } from "../shell/page.js";
 import { setNodes, switchNode, node as currentNode } from "../store.js";
 import { logActivity } from "../actions.js";
@@ -480,17 +480,32 @@ function probeDialog(parent: Scope, n: Hypervisor, reload: () => Promise<void>):
   inDialogScope(parent, () => probeDialogBody(n, reload));
 }
 
+/** Public key of the node and where to install it (`authorized_keys` of the SSH user). */
+function nodeKeyBlock(n: Hypervisor, key: string): HTMLElement {
+  const user = (n.ssh || sshFromUri(n.uri ?? "") || "").split("@")[0] || "root";
+  return h(
+    "div",
+    { class: "probe__key" },
+    h("p", { class: "probe__how" }, t("node_key_install", { user })),
+    copyField({ label: t("node_key_public"), value: key }),
+    codeBlock(`mkdir -p ~/.ssh && printf '%s\\n' '${key}' >> ~/.ssh/authorized_keys`, { label: t("node_key_cmd"), wrap: true }),
+    h("p", { class: "probe__how" }, t("node_key_nixos"), " ", h("code", null, `users.users.${user}.openssh.authorizedKeys.keys`))
+  );
+}
+
 function probeDialogBody(n: Hypervisor, reload: () => Promise<void>): { closed: Promise<string> } {
   const probe = signal<Probe | null>(null);
   const err = signal<string | null>(null);
   const running = signal(false);
   const trusting = signal(false);
   const pasted = signal("");
+  const publicKey = signal<string | null>(null);
   const run = async () => {
     running.set(true);
     err.set(null);
     try {
-      const j = await api<{ test: Probe }>("/api/hypervisors/" + encodeURIComponent(n.id) + "/test", { method: "POST" });
+      const j = await api<{ test: Probe; publicKey?: string | null }>("/api/hypervisors/" + encodeURIComponent(n.id) + "/test", { method: "POST" });
+      publicKey.set(j.publicKey ?? null);
       probe.set(j.test);
     } catch (e) {
       err.set(errorText(e));
@@ -520,6 +535,9 @@ function probeDialogBody(n: Hypervisor, reload: () => Promise<void>): { closed: 
           n.remote ? check(!!fp, t("node_check_key"), fp ? (p.trusted ? t("node_key_trusted") : t("node_key_new")) : t("node_key_none")) : null
         ),
         p.error ? callout({ tone: "warn", title: t("node_probe_error"), body: p.error }) : "",
+        // The key KisaVM generated for this node: shown until the node is
+        // trusted, or whenever SSH fails (key removed from the node).
+        n.remote && publicKey.peek() && (!p.sshOk || !p.trusted) ? nodeKeyBlock(n, publicKey.peek()!) : "",
         fp
           ? h(
               "div",

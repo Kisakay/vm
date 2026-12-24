@@ -672,6 +672,7 @@ span.cat__file {
 .fingerprint__g {
   white-space: pre;
 }
+.probe__key,
 .probe__compare {
   display: grid;
   gap: var(--s3);

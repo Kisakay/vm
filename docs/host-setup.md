@@ -65,6 +65,8 @@ The bundled NixOS module does this automatically when `manageLibvirtd = true` (d
 
 ## Remote mode (panel != hypervisor)
 
+Nodes added from the panel (*Nodes → Add*) need no manual key: KisaVM generates one SSH key per node and the check dialog shows its public key, the command to add it to `authorized_keys` and the NixOS option. Install it on the node, check again, compare the host key fingerprint, trust. The steps below are for the node declared by environment (`LIBVIRT_URI` / `HYPERVISORS`), which uses `SSH_KEY_FILE`.
+
 1. On the panel machine, generate a dedicated key (never your personal key):
 
    ```bash
