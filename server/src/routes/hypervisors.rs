@@ -184,6 +184,12 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
         // State toggle only (UI toggle).
         if has("active") && !has("name") && !has("uri") && !has("ssh") && !has("pool") {
             let on = truthy(&b["active"]);
+            // Enabling must not bypass the fingerprint check of /trust: an
+            // active node enters the SSH config with accept-new, so its
+            // first connection would accept whatever key it is shown.
+            if on && node.remote && !host_key_pinned(&node).await {
+                return Err(bad("this node's host key is not trusted yet: Test it and Trust its fingerprint", 409));
+            }
             d.set_hypervisor_active(&row.id, on)?;
             reload_hvs();
             purge_hv_control_masters();
@@ -214,6 +220,11 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
             Err(e) if is_unique_violation(&e) => return Err(bad("node name already in use", 409)),
             Err(e) => return Err(bad(e.to_string(), 400)),
         }
+        // A new host must be trusted again (it kept the old approval and was
+        // accepted on first connection).
+        if !v.uri.is_empty() && hv_host_of(&v.ssh, &v.uri) != hv_host_of(&row.ssh, &row.uri) {
+            d.set_hypervisor_active(&row.id, false)?;
+        }
         reload_hvs();
         purge_hv_control_masters();
         c.audit("hv-update", &row.name, &serde_json::to_string(&clean).unwrap_or_default());
@@ -223,6 +234,11 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
     if m == Method::DELETE {
         // Refuse if domains exist on it (no silent cascade).
         let l = run(&virsh_cmd(&node, &["list", "--all", "--name"])).await;
+        // An unreachable node is not an empty node: refuse unless forced
+        // (it used to be deleted with its keys while still hosting VMs).
+        if !l.ok() && !matches!(c.q("force"), Some("1" | "true")) {
+            return Err(bad(format!("cannot list the domains of this node ({}) - retry when it is reachable, or delete with force=1", l.msg()), 502));
+        }
         let domains: Vec<String> = if l.ok() { l.out.lines().map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect() } else { vec![] };
         if !domains.is_empty() {
             let first: Vec<&str> = domains.iter().take(5).map(String::as_str).collect();
@@ -243,6 +259,17 @@ pub async fn handle_db(c: &Ctx, d: Option<&Db>) -> Handled {
     Err(bad("not found", 404))
 }
 
+
+/// Is the node's host key pinned in KisaVM's known_hosts (by /trust)?
+async fn host_key_pinned(node: &crate::types::Hv) -> bool {
+    let host = hv_host_of(&node.ssh, &node.uri);
+    let kh = cfg().ssh_known_hosts_file.clone();
+    if host.is_empty() || kh.is_empty() {
+        return false;
+    }
+    let f = run(&s(&["ssh-keygen", "-F", &host, "-f", &kh])).await;
+    f.ok() && !f.out.trim().is_empty()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +321,25 @@ mod tests {
         let evil = json!({"name":"x","uri":"qemu+ssh://root@h/system","ssh":"-oProxyCommand=touch${IFS}/tmp/pwn@h"}).to_string();
         assert_eq!(run_c(&ctx_key(Role::Admin, "POST", "/api/hypervisors", &evil), &d).await.0, 400);
         assert!(d.list_hypervisors().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn remote_node_cannot_skip_trust() {
+        let d = Db::open_in_memory().unwrap();
+        let r = d.create_hypervisor("hv-r", "qemu+ssh://kisakay@198.51.100.7/system", "kisakay@198.51.100.7", "images").unwrap();
+        let path = format!("/api/hypervisors/{}", r.id);
+        // The toggle no longer bypasses /trust: host key not pinned → refused, still inactive.
+        let (st, j) = run_c(&ctx_key(Role::Admin, "PUT", &path, r#"{"active":true}"#), &d).await;
+        assert_eq!(st, 409, "{j}");
+        assert!(j["error"].as_str().unwrap_or("").contains("not trusted"));
+        assert_eq!(d.get_hypervisor(&r.id).unwrap().unwrap().active, 0);
+        // Disabling is always allowed.
+        assert_eq!(run_c(&ctx_key(Role::Admin, "PUT", &path, r#"{"active":false}"#), &d).await.0, 200);
+        // Moving an active node to another host deactivates it (trust again).
+        d.set_hypervisor_active(&r.id, true).unwrap();
+        let (st, _) = run_c(&ctx_key(Role::Admin, "PUT", &path, r#"{"uri":"qemu+ssh://kisakay@198.51.100.8/system","ssh":"kisakay@198.51.100.8"}"#), &d).await;
+        assert_eq!(st, 200);
+        assert_eq!(d.get_hypervisor(&r.id).unwrap().unwrap().active, 0, "new host: approval dropped");
     }
 
     #[tokio::test]
