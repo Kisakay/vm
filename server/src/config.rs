@@ -166,7 +166,7 @@ impl Config {
             stats_db: env_or("STATS_DB_FILE", ""),
             stats_interval_ms: env_num("STATS_INTERVAL_MS", 10_000u64).max(1000),
             stats_retention_days: env_num("STATS_RETENTION_DAYS", 7u64).max(1),
-            audit_file: env_or("AUDIT_FILE", ""),
+            audit_file: prod_env("AUDIT_FILE", "", ""),
             schedule_file: env_or("SCHEDULE_FILE", "./data/schedules.json"),
             fetch_allow: csv(&env_or(
                 "FETCH_ALLOW_HOSTS",
@@ -175,7 +175,7 @@ impl Config {
             .into_iter()
             .map(|h| h.to_ascii_lowercase())
             .collect(),
-            users_db: env_or("USERS_DB_FILE", &default_users_db()),
+            users_db: prod_env("USERS_DB_FILE", &default_users_db(), &default_users_db()),
             serial_ssh_port: env_num("SERIAL_SSH_PORT", 0u16),
             serial_ssh_host: env_or("SERIAL_SSH_HOST", "127.0.0.1"),
             serial_ssh_host_key_file: env_or("SERIAL_SSH_HOST_KEY_FILE", ""),
@@ -183,8 +183,8 @@ impl Config {
             app_url,
             invite_ttl_ms: (invite_days * 86_400_000.0) as i64,
             reset_ttl_ms: (reset_hours * 3_600_000.0) as i64,
-            avatar_dir: env_or("AVATAR_DIR", "/var/lib/kisavm/avatars"),
-            test_status_file: env_or("TEST_STATUS_FILE", "/var/lib/kisavm/test-status.json"),
+            avatar_dir: prod_env("AVATAR_DIR", "/var/lib/kisavm/avatars", &test_tmp("avatars")),
+            test_status_file: prod_env("TEST_STATUS_FILE", "/var/lib/kisavm/test-status.json", &test_tmp("test-status.json")),
             hypervisors_json: env_or("HYPERVISORS", "").trim().to_string(),
             api_key_env: env_or("VM_API_KEY", "").trim().to_string(),
             api_key_file: env_or("VM_API_KEY_FILE", "./data/api.key"),
@@ -205,6 +205,20 @@ impl Config {
     }
 }
 
+
+/// A production path: from the environment, except in unit tests, which
+/// always get `test_value`. The nightly test service runs with the panel's
+/// environment (AUDIT_FILE=/var/lib/kisavm/audit.log…): unit tests calling
+/// route handlers wrote ~160 fake entries a night into the production audit
+/// log and rotated it, overwriting its archive (audit 2026-12-25).
+fn prod_env(key: &str, default: &str, test_value: &str) -> String {
+    if cfg!(test) { test_value.to_string() } else { env_or(key, default) }
+}
+
+/// Per-process scratch path for unit tests.
+fn test_tmp(name: &str) -> String {
+    std::env::temp_dir().join(format!("kisavm-test-{}", std::process::id())).join(name).to_string_lossy().into_owned()
+}
 /// `./data/users.db`; unit tests use a per-process temp path so that
 /// `cargo test` never creates `server/data/users.db` in the tree.
 fn default_users_db() -> String {

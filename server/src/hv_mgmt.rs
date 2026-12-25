@@ -291,7 +291,13 @@ pub fn write_hv_ssh_config() {
     let dir = ssh_dir();
     let conf = std::path::Path::new(&dir).join("config.d");
     let text = hv_ssh_config(&hv::hvs(), &dir, &cfg().ssh_known_hosts_file, &cfg().ssh_strict);
-    if let Err(e) = std::fs::create_dir_all(&conf).and_then(|_| std::fs::write(conf.join("hv.conf"), text)) {
+    // Atomic (temp file + rename): every node's SSH settings live in this
+    // file (libvirt ignores `known_hosts=` on qemu+ssh URIs), and ssh reading
+    // a truncated one took all panel nodes offline (audit 2026-12-25).
+    let tmp = conf.join(format!(".hv.conf.{}", std::process::id()));
+    let res = std::fs::create_dir_all(&conf).and_then(|_| std::fs::write(&tmp, text)).and_then(|_| std::fs::rename(&tmp, conf.join("hv.conf")));
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
         tracing::error!("[hv] SSH config write failed: {e}");
     }
 }

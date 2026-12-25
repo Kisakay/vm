@@ -257,16 +257,16 @@ pub fn ensure_guest_mem_stats(hv: &Hv, vm: &str, s: &DomStats) {
 }
 
 /// One recording pass for `hv` (VM samples).
-pub async fn record_metrics(hv: &Hv) {
-    let Some(db) = metrics_db() else { return };
+/// Err = the node could not be read (drives the recorder's backoff).
+pub async fn record_metrics(hv: &Hv) -> Result<(), String> {
+    let Some(db) = metrics_db() else { return Ok(()) };
     let o = run_timeout(
         &virsh_cmd(hv, &["domstats", "--list-running", "--cpu-total", "--balloon", "--vcpu", "--interface", "--block"]),
         RECORD_TIMEOUT,
     )
     .await;
     if !o.ok() {
-        tracing::error!("[stats] {}: domstats failed: {}", hv.name, o.msg());
-        return;
+        return Err(o.msg());
     }
     let doms: Vec<(String, DomStats)> = split_domstats(&o.out).into_iter().map(|(n, b)| (n, parse_domstats(&b))).collect();
     for (name, s) in &doms {
@@ -279,6 +279,46 @@ pub async fn record_metrics(hv: &Hv) {
     };
     if let Err(e) = insert_samples(&lock(db), &hv.name, now, &rows) {
         tracing::error!("[stats] INSERT failed: {e}");
+    }
+    Ok(())
+}
+
+/// Per-node backoff of the recorder: (consecutive failures, next allowed
+/// pass in ms). A node that keeps failing (unreachable, key refused) was hit
+/// with two SSH connections every 10 s forever, which also got the panel's
+/// address penalised by the node's sshd and flooded the journal.
+static BACKOFF: LazyLock<Mutex<HashMap<String, (u32, i64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+const BACKOFF_MAX_MS: i64 = 600_000;
+
+/// Delay before the next pass after `failures` consecutive failures.
+pub fn backoff_ms(failures: u32, interval_ms: i64) -> i64 {
+    if failures == 0 {
+        return 0;
+    }
+    interval_ms.saturating_mul(1i64 << failures.min(16)).min(BACKOFF_MAX_MS)
+}
+
+fn backoff_due(node: &str, now: i64) -> bool {
+    BACKOFF.lock().unwrap_or_else(|e| e.into_inner()).get(node).is_none_or(|(_, next)| now >= *next)
+}
+
+fn backoff_note(node: &str, res: &Result<(), String>, now: i64) {
+    let mut m = BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
+    match res {
+        Ok(()) => {
+            if let Some((n, _)) = m.remove(node) {
+                tracing::info!("[stats] {node}: reachable again after {n} failed pass(es)");
+            }
+        }
+        Err(e) => {
+            let n = m.get(node).map_or(0, |(n, _)| *n) + 1;
+            let wait = backoff_ms(n, cfg().stats_interval_ms as i64);
+            // Logged on the first failure and when the delay reaches its cap.
+            if n == 1 || (wait == BACKOFF_MAX_MS && backoff_ms(n - 1, cfg().stats_interval_ms as i64) < BACKOFF_MAX_MS) {
+                tracing::warn!("[stats] {node}: domstats failed ({e}); next try in {}s", wait / 1000);
+            }
+            m.insert(node.to_string(), (n, now + wait));
+        }
     }
 }
 
@@ -374,13 +414,17 @@ pub fn start() {
             iv.tick().await;
             tokio::task::spawn_blocking(purge_if_due);
             for node in crate::hv::hvs() {
+                if !backoff_due(&node.name, now_ms()) {
+                    continue;
+                }
                 if !try_claim(&node.name) {
-                    tracing::warn!("[stats] {}: previous pass still running, tick skipped", node.name);
+                    tracing::debug!("[stats] {}: previous pass still running, tick skipped", node.name);
                     continue;
                 }
                 tokio::spawn(async move {
                     let _claim = Claim(node.name.clone());
-                    tokio::join!(record_metrics(&node), record_host_net(&node));
+                    let (res, _) = tokio::join!(record_metrics(&node), record_host_net(&node));
+                    backoff_note(&node.name, &res, now_ms());
                 });
             }
         }
@@ -545,6 +589,21 @@ mod tests {
         assert_eq!(cpu_pct(1, 0.0, 1), 0.0);
         assert_eq!(cpu_pct(1, f64::NAN, 1), 0.0);
         assert!(cpu_pct(1_000_000_000, 1.0, 0) <= 100.0);
+    }
+
+    #[test]
+    fn failing_node_backoff() {
+        assert_eq!(backoff_ms(0, 10_000), 0);
+        assert_eq!(backoff_ms(1, 10_000), 20_000);
+        assert_eq!(backoff_ms(2, 10_000), 40_000);
+        assert_eq!(backoff_ms(5, 10_000), 320_000);
+        assert_eq!(backoff_ms(6, 10_000), 600_000, "capped at 10 min");
+        assert_eq!(backoff_ms(99, 10_000), 600_000);
+        backoff_note("bo-node", &Err("refused".into()), 1_000);
+        assert!(!backoff_due("bo-node", 1_001), "skipped while backing off");
+        assert!(backoff_due("bo-node", 1_000 + backoff_ms(1, cfg().stats_interval_ms as i64)));
+        backoff_note("bo-node", &Ok(()), 2_000);
+        assert!(backoff_due("bo-node", 2_001), "reset after a good pass");
     }
 
     #[test]

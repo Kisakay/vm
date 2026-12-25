@@ -30,9 +30,17 @@ run_suite() { # name cmd...
   local name=$1; shift
   local t0 out code ms
   t0=$(date +%s%3N)
-  # Hermetic suites: production SMTP must never leak into test servers.
+  # Hermetic suites: no production setting leaks into them (SMTP, and the
+  # paths of this runner: unit tests calling route handlers used to append
+  # ~160 fake entries a night to the production audit log and rotate it),
+  # and a throwaway HOME (never the panel's state directory).
+  local home; home=$(mktemp -d "${TMPDIR:-/tmp}/kisavm-tests-home.XXXXXX")
   out=$(cd "$VM_SRC" && env -u SMTP_HOST -u SMTP_PORT -u SMTP_USER -u SMTP_PASS -u SMTP_FROM -u SMTP_TLS \
+        -u AUDIT_FILE -u STATUS_FILE -u TEST_STATUS_FILE -u PROD -u TESTS_MAIL_TO -u KISAVM_BIN \
+        -u USERS_DB_FILE -u STATS_DB_FILE -u AVATAR_DIR -u BACKUP_DIR -u SSH_KEY_FILE -u SSH_KNOWN_HOSTS_FILE \
+        -u LIBVIRT_URI -u REMOTE_SSH HOME="$home" \
         timeout "$SUITE_TIMEOUT" "$@" 2>&1); code=$?
+  rm -rf "$home"
   ms=$(( $(date +%s%3N) - t0 ))
   local tail; tail=$(printf '%s' "$out" | tail -c 2000)
   local ok=true; [[ $code -eq 0 ]] || ok=false
@@ -43,7 +51,7 @@ run_suite() { # name cmd...
 }
 
 run_suite "server:unit" "$CARGO_BIN" test --quiet --manifest-path server/Cargo.toml --bins
-run_suite "server:e2e" "$CARGO_BIN" test --quiet --manifest-path server/Cargo.toml --tests
+run_suite "server:e2e" "$CARGO_BIN" test --quiet --manifest-path server/Cargo.toml --test '*' # integration tests only (--tests re-ran the unit tests)
 if command -v "$BUN_BIN" >/dev/null; then
   run_suite "front:unit" "$BUN_BIN" run test:front
   run_suite "front:typecheck" "$BUN_BIN" run typecheck

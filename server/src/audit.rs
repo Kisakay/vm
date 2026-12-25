@@ -56,11 +56,22 @@ pub fn audit_to(file: &str, action: &str, target: &str, detail: &str, ip: Option
     if let Some(ip) = ip {
         entry["ip"] = serde_json::Value::String(ip.to_string());
     }
+    // Emails, client addresses, key fingerprints: owner-only (0644 with the
+    // service umask made it world-readable, audit 2026-12-25). Existing
+    // files are tightened too.
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let res = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .mode(0o600)
         .open(file)
-        .and_then(|mut f| writeln!(f, "{entry}"));
+        .and_then(|mut f| {
+            if f.metadata().is_ok_and(|m| m.permissions().mode() & 0o077 != 0) {
+                let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
+                let _ = std::fs::set_permissions(format!("{file}.old"), std::fs::Permissions::from_mode(0o600));
+            }
+            writeln!(f, "{entry}")
+        });
     if let Err(e) = res {
         tracing::error!("[audit] write failed: {e}");
     }
