@@ -245,6 +245,17 @@ impl Db {
         ))
     }
 
+    /// The pool recorded for `vm`, if any (no "default" fallback: that pool
+    /// does not exist on every node, audit 2026-12-25).
+    pub fn vm_pool_row(&self, vm: &str) -> rusqlite::Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row("SELECT pool FROM vm_meta WHERE vm = ?", [vm], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten()
+            .filter(|p| !p.is_empty()))
+    }
+
     pub fn set_vm_pool(&self, vm: &str, pool: &str) -> rusqlite::Result<()> {
         self.conn().execute(
             "INSERT INTO vm_meta(vm, pool) VALUES(?,?) ON CONFLICT(vm) DO UPDATE SET pool = excluded.pool",

@@ -664,10 +664,6 @@ pub fn user_route_forbidden(rest: &str, method: &Method) -> bool {
         || (rest.is_empty() && *method == Method::DELETE)
 }
 
-fn vm_pool(vm: &str) -> String {
-    udb().and_then(|d| d.vm_pool(vm).ok()).unwrap_or_else(|| "default".into())
-}
-
 /// A guest account name usable in `ssh user@host` (POSIX-ish, root allowed:
 /// it is the owner's machine).
 pub fn valid_ssh_user(s: &str) -> bool {
@@ -939,7 +935,18 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             if let Some(ip) = udb().and_then(|d| d.public_ip_of_vm(&name).ok().flatten()) {
                 return Err(bad(format!("migration refused: the VM has the public IP {} on this node's edge network - release it first", ip.address), 409));
             }
-            if storage::vol_has_backing(hv, &vm_pool(&name), &format!("{name}.qcow2")).await {
+            // Disk volume from libvirt (by path); else the pool recorded at
+            // creation (never a guessed "default").
+            let located = match storage::main_disk_path(hv, &name).await {
+                Ok(p) => storage::vol_of_path(hv, &p).await.ok(),
+                Err(_) => None,
+            };
+            let located = located.or_else(|| udb().and_then(|d| d.vm_pool_row(&name).ok().flatten()).map(|p| (p, format!("{name}.qcow2"))));
+            let backed = match located {
+                Some((p, v)) => storage::vol_has_backing(hv, &p, &v).await,
+                None => false,
+            };
+            if backed {
                 return Err(bad("migration refused: cloud-init overlay disk (full copy required - qemu-img convert, see CLOUD-INIT.md §4)", 400));
             }
             let guard = storage::try_busy(hv, &name).ok_or_else(|| bad(BUSY_MSG, 409))?;
@@ -1352,17 +1359,19 @@ async fn inspect_file_disks(hv: &Hv, name: &str) -> Result<Vec<FileDisk>, String
     if !blk.ok() {
         return Err(if blk.err.is_empty() { "domblklist failed".into() } else { blk.err });
     }
-    let pool = vm_pool(name);
     let mut out = Vec::new();
     for d in parse_domblklist(&blk.out).into_iter().filter(|x| x.kind == "file" && x.device == "disk") {
         if hv.remote {
-            let vol = d.source.rsplit('/').next().unwrap_or(&d.source).to_string();
+            // The pool of each disk comes from libvirt (by path), never from a
+            // guessed "default": VMs created outside the panel have no pool
+            // row, and a snapshot overlay may sit in another pool.
+            let (pool, vol) = storage::vol_of_path(hv, &d.source).await?;
             let vi = virsh(hv, &["vol-info", "--pool", &pool, &vol]).await;
             if !vi.ok() {
                 return Err(if vi.err.is_empty() { format!("vol-info failed for {vol}") } else { vi.err });
             }
             let u = parse_pool_info(&vi.out).ok_or_else(|| format!("vol-info unreadable for {vol}"))?;
-            out.push(FileDisk { target: d.target, source: d.source, vol: Some(vol), pool: Some(pool.clone()), virtual_bytes: u.capacity, disk_bytes: u.allocation });
+            out.push(FileDisk { target: d.target, source: d.source, vol: Some(vol), pool: Some(pool), virtual_bytes: u.capacity, disk_bytes: u.allocation });
         } else {
             let qi = run(&s(&["qemu-img", "info", &d.source])).await;
             if !qi.ok() {

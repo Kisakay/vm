@@ -125,7 +125,7 @@ async fn e2e_backups() {
     std::fs::write(st.join("disks").join(U), format!("disk {}\ncdrom {}\n", img.join(format!("{U}.s2")).display(), iso.join(format!("{U}-seed.iso")).display())).unwrap();
     let before = read(st.join("calls.log")).lines().count();
     let r = srv.k("DELETE", &format!("/api/vms/{U}?deleteStorage=true"), None).await;
-    c.ok(r["ok"] == true, format!("VM deleted {r}"));
+    c.ok(r["ok"] == true && r["warnings"] == json!([]), format!("VM deleted, no warning although it has no pool row (no guessed \"default\" pool) {r}"));
     let cl: Vec<String> = read(st.join("calls.log")).lines().skip(before).map(str::to_string).collect();
     let un = cl.iter().position(|l| l.starts_with("undefine"));
     let vd = cl.iter().position(|l| l.starts_with("vol-delete"));

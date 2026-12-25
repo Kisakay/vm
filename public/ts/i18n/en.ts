@@ -280,7 +280,7 @@ export const en = {
   toast_deleted_one: "{n} machine deleted",
   toast_deleted_many: "{n} machines deleted",
   toast_delete_failed: "Deleting {name} failed",
-  toast_delete_kept: "Disk of {name} may have been kept",
+  toast_delete_kept: "{name} deleted, with warnings",
   toast_console: "Console of {name} opened",
   toast_console_failed: "The console of {name} did not open",
   toast_console_blocked: "Window blocked",

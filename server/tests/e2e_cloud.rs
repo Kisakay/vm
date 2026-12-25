@@ -351,7 +351,7 @@ async fn e2e_cloud() {
     let rmg = srv2.k("POST", &format!("/api/vms/{rid}/migrate"), Some(json!({ "dest": "qemu+ssh://x/y" }))).await;
     c.ok(rmg["ok"] != true && rmg["error"].as_str().unwrap_or_default().contains("overlay"), "migrate remote overlay → 400");
     let rdel = srv2.k("DELETE", &format!("/api/vms/{rid}?deleteStorage=true"), None).await;
-    c.ok(rdel["ok"] == true, "DELETE remote ok");
+    c.ok(rdel["ok"] == true, format!("DELETE remote ok {rdel}"));
     c.ok(!riso.join(format!("{rid}-seed.iso")).exists(), "remote seed deleted");
     drop(srv2);
     c.finish("e2e cloud");

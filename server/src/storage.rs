@@ -57,8 +57,13 @@ pub const BUSY_MSG: &str = "a backup/restore/snapshot job is running on this VM 
 
 // ---------------------------------------------------------------- pools / volumes
 
-fn vm_pool(vm: &str) -> String {
-    udb().and_then(|d| d.vm_pool(vm).ok()).unwrap_or_else(|| "default".into())
+/// Pool recorded for `vm`, if any. No "default" fallback: that pool does not
+/// exist on every node (h2 has images/iso/isos), and guessing it produced
+/// errors and false "disk may have been kept" warnings for VMs created
+/// outside the panel (audit 2026-12-25). Ask libvirt where a disk lives
+/// (`vol_of_path`) instead.
+fn vm_pool(vm: &str) -> Option<String> {
+    udb().and_then(|d| d.vm_pool_row(vm).ok().flatten())
 }
 
 /// Pool directory (dir/fs) via `pool-dumpxml`.
@@ -273,7 +278,7 @@ fn exit_msg(o: &crate::exec::Out) -> String {
 
 /// Source file of the VM's first `disk` device: the ACTIVE layer, i.e. the
 /// newest snapshot overlay when there is one.
-async fn main_disk_path(hv: &Hv, vm: &str) -> Result<String, String> {
+pub(crate) async fn main_disk_path(hv: &Hv, vm: &str) -> Result<String, String> {
     let r = virsh(hv, &["domblklist", vm, "--details"]).await;
     if !r.ok() {
         return Err(err_of(&r, "domblklist"));
@@ -287,7 +292,7 @@ async fn main_disk_path(hv: &Hv, vm: &str) -> Result<String, String> {
 
 /// (pool, volume name) of a file, refreshing the pools once if libvirt does
 /// not know it yet (snapshot overlays are created outside the storage driver).
-async fn vol_of_path(hv: &Hv, vm: &str, path: &str) -> Result<(String, String), String> {
+pub(crate) async fn vol_of_path(hv: &Hv, path: &str) -> Result<(String, String), String> {
     for attempt in 0..2 {
         let p = virsh(hv, &["vol-pool", path]).await;
         let n = virsh(hv, &["vol-name", path]).await;
@@ -296,7 +301,6 @@ async fn vol_of_path(hv: &Hv, vm: &str, path: &str) -> Result<(String, String), 
             return Ok((first(&p), first(&n)));
         }
         if attempt == 0 {
-            let _ = virsh(hv, &["pool-refresh", &vm_pool(vm)]).await;
             let lp = virsh(hv, &["pool-list", "--name"]).await;
             for pool in lp.out.lines().map(str::trim).filter(|s| !s.is_empty()) {
                 let _ = virsh(hv, &["pool-refresh", pool]).await;
@@ -351,7 +355,7 @@ async fn backup_inner(hv: &Hv, vm: &str, keep: u32) -> Result<String, String> {
     }
     ensure_backup_pool(hv).await?;
     let src = main_disk_path(hv, vm).await?;
-    let (pool, vol) = vol_of_path(hv, vm, &src).await?;
+    let (pool, vol) = vol_of_path(hv, &src).await?;
     let file = format!("{vm}-{}.qcow2", ts_tag());
     // Names have a one-second resolution: never reuse (and above all never
     // clean up) an existing backup of the same name.
@@ -524,10 +528,10 @@ pub async fn drop_snapshots(hv: &Hv, vm: &str) -> Result<Vec<String>, String> {
     }
     // Overlays are next to their base: refresh and clean the pools involved.
     let mut pools: HashSet<String> = HashSet::new();
-    pools.insert(vm_pool(vm));
+    pools.extend(vm_pool(vm));
     for p in &dropped {
         if let Some(base) = overlay_base(vm, p)
-            && let Ok((pool, _)) = vol_of_path(hv, vm, &base).await
+            && let Ok((pool, _)) = vol_of_path(hv, &base).await
         {
             pools.insert(pool);
         }
@@ -551,11 +555,11 @@ pub async fn drop_snapshots(hv: &Hv, vm: &str) -> Result<Vec<String>, String> {
 /// Pools holding the files of `vm` (every disk/cdrom source, plus its pool
 /// row), read while the domain still exists.
 pub async fn vm_volume_pools(hv: &Hv, vm: &str) -> Vec<String> {
-    let mut pools: Vec<String> = vec![vm_pool(vm)];
+    let mut pools: Vec<String> = vm_pool(vm).into_iter().collect();
     let r = virsh(hv, &["domblklist", vm, "--details"]).await;
     if r.ok() {
         for d in crate::parse::parse_domblklist(&r.out).into_iter().filter(|d| d.source.starts_with('/')) {
-            if let Ok((pool, _)) = vol_of_path(hv, vm, &d.source).await
+            if let Ok((pool, _)) = vol_of_path(hv, &d.source).await
                 && !pools.contains(&pool)
             {
                 pools.push(pool);
@@ -612,7 +616,7 @@ async fn restore_inner(hv: &Hv, vm: &str, file: &str) -> Result<(), String> {
     }
     drop_snapshots(hv, vm).await?;
     let disk = main_disk_path(hv, vm).await?;
-    let (pool, vol) = match vol_of_path(hv, vm, &disk).await {
+    let (pool, vol) = match vol_of_path(hv, &disk).await {
         Ok(pv) => pv,
         // Left without a disk by an interrupted restore: recreate it in the
         // pool whose directory holds that path.
