@@ -182,9 +182,9 @@ pub const CATALOG: [CtImage; 8] = [
     CtImage { id: "ubuntu/24.04", label: "Ubuntu 24.04 LTS", os: "Ubuntu", cloud: true, ssh_pkg: "openssh-server" },
     CtImage { id: "alpine/3.22", label: "Alpine 3.22", os: "Alpine", cloud: true, ssh_pkg: "openssh" },
     CtImage { id: "archlinux", label: "Arch Linux", os: "Arch", cloud: true, ssh_pkg: "openssh" },
-    CtImage { id: "fedora/42", label: "Fedora 42", os: "Fedora", cloud: true, ssh_pkg: "openssh-server" },
+    CtImage { id: "fedora/44", label: "Fedora 44", os: "Fedora", cloud: true, ssh_pkg: "openssh-server" },
     CtImage { id: "rockylinux/9", label: "Rocky Linux 9", os: "RHEL", cloud: true, ssh_pkg: "openssh-server" },
-    CtImage { id: "nixos/25.11", label: "NixOS 25.11", os: "NixOS", cloud: false, ssh_pkg: "" },
+    CtImage { id: "nixos/26.05", label: "NixOS 26.05", os: "NixOS", cloud: false, ssh_pkg: "" },
 ];
 
 pub fn catalog_image(id: &str) -> Option<&'static CtImage> {
@@ -498,6 +498,11 @@ pub fn launch_args(s: &LaunchSpec) -> Vec<String> {
         format!("limits.memory={}MiB", s.mem_mib),
         "-d".into(),
         format!("root,size={}", incus_size(s.disk_bytes)),
+        // Own UID/GID range per container (out of root's 1e9 subuids on the
+        // node): a container escape lands as an unprivileged uid that owns
+        // nothing in the other tenants' containers.
+        "-c".into(),
+        "security.idmap.isolated=true".into(),
     ];
     if let Some(ud) = &s.user_data {
         a.push("-c".into());
@@ -505,6 +510,13 @@ pub fn launch_args(s: &LaunchSpec) -> Vec<String> {
     }
     a
 }
+
+/// Installing the package does not start sshd everywhere: Alpine (OpenRC)
+/// and Arch never enable it, Fedora/Rocky enable it without starting it.
+/// Alpine's sshd (no PAM) also refuses an account whose shadow hash starts
+/// with `!` (what `lock_passwd` writes) even for key logins: `*` keeps the
+/// password unusable and lets keys in.
+const SSHD_RUNCMD: &str = "runcmd:\n  - [sh, -c, \"if command -v rc-update >/dev/null; then sed -i 's/^root:![^:]*:/root:*:/' /etc/shadow; rc-update add sshd default; rc-service sshd start; else systemctl enable --now sshd 2>/dev/null || systemctl enable --now ssh; fi\"]\n";
 
 /// `#cloud-config` authorizing `keys` for root and installing sshd.
 pub fn ct_user_data(keys: &[String], ssh_pkg: &str) -> Result<String, String> {
@@ -519,6 +531,7 @@ pub fn ct_user_data(keys: &[String], ssh_pkg: &str) -> Result<String, String> {
     }
     if !ssh_pkg.is_empty() {
         y.push_str(&format!("packages: [{}]\n", yaml_scalar(ssh_pkg).map_err(|e| e.to_string())?));
+        y.push_str(SSHD_RUNCMD);
     }
     Ok(y)
 }
@@ -749,7 +762,7 @@ incus_memory_RSS_bytes{name=\"web\",project=\"default\",type=\"container\"} 1\n"
         let s = LaunchSpec { id: "ct-aaaaaaaaaaaa".into(), image: img, cpu: 2, mem_mib: 2048, disk_bytes: 10 * 1024 * 1024 * 1024, user_data: None };
         assert_eq!(
             launch_args(&s),
-            vec!["launch", "images:debian/13", "ct-aaaaaaaaaaaa", "-c", "limits.cpu=2", "-c", "limits.memory=2048MiB", "-d", "root,size=10GiB"]
+            vec!["launch", "images:debian/13", "ct-aaaaaaaaaaaa", "-c", "limits.cpu=2", "-c", "limits.memory=2048MiB", "-d", "root,size=10GiB", "-c", "security.idmap.isolated=true"]
         );
         let ud = ct_user_data(&["ssh-ed25519 AAAA k@h".into()], img.ssh_pkg).unwrap();
         let s2 = LaunchSpec { user_data: Some(ud.clone()), ..s };
@@ -759,6 +772,8 @@ incus_memory_RSS_bytes{name=\"web\",project=\"default\",type=\"container\"} 1\n"
         assert!(ud.starts_with("#cloud-config\n"));
         assert!(ud.contains("      - \"ssh-ed25519 AAAA k@h\"\n"));
         assert!(ud.contains("packages: [\"openssh-server\"]"));
+        assert!(ud.contains("runcmd:\n  - [sh, -c, \"if command -v rc-update"), "sshd enabled and started on every init system");
+        assert!(!ct_user_data(&["ssh-ed25519 AAAA k@h".into()], "").unwrap().contains("runcmd"), "no sshd to start without the package");
         assert!(ct_user_data(&[], "x").is_err());
         assert!(ct_user_data(&["a\u{1}b".into()], "x").is_err());
     }

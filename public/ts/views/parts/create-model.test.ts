@@ -73,7 +73,7 @@ test("container general step", () => {
   const d = newCtDraft();
   const imgs = [{ id: "debian/13", label: "Debian 13", os: "Debian", cloud: true }];
   expect(validateCtGeneral(d, [], imgs)).toEqual({ name: "required", image: "need_image" });
-  Object.assign(d, { name: "ct1", image: "nixos/25.11" });
+  Object.assign(d, { name: "ct1", image: "nixos/26.05" });
   expect(validateCtGeneral(d, [], imgs)).toEqual({ image: "need_image" });
   d.image = "debian/13";
   expect(validateCtGeneral(d, ["CT1"], imgs)).toEqual({ name: "name_taken" });
@@ -106,8 +106,8 @@ test("VM bodies: ISO, cloud, delegated", () => {
 });
 
 test("container body drops keys for images without cloud-init", () => {
-  const d = { ...newCtDraft(), name: "ct1", image: "nixos/25.11", sshKeys: "ssh-ed25519 AAA", expiresAt: "2027-01-01" };
-  expect(ctBody(d, { id: "nixos/25.11", label: "NixOS", os: "NixOS", cloud: false })).toEqual({ name: "ct1", image: "nixos/25.11", cpu: 2, memory: "1G", disk: "10G", owner: undefined, description: undefined, expiresAt: "2027-01-01", sshKeys: undefined });
+  const d = { ...newCtDraft(), name: "ct1", image: "nixos/26.05", sshKeys: "ssh-ed25519 AAA", expiresAt: "2027-01-01" };
+  expect(ctBody(d, { id: "nixos/26.05", label: "NixOS", os: "NixOS", cloud: false })).toEqual({ name: "ct1", image: "nixos/26.05", cpu: 2, memory: "1G", disk: "10G", owner: undefined, description: undefined, expiresAt: "2027-01-01", sshKeys: undefined });
   expect(ctBody(d, { id: "debian/13", label: "Debian", os: "Debian", cloud: true }).sshKeys).toEqual(["ssh-ed25519 AAA"]);
 });
 

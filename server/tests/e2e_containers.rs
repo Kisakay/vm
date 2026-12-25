@@ -62,13 +62,13 @@ async fn e2e_containers() {
     let ud = std::fs::read_to_string(state.join("incus").join(&id).join("user-data")).unwrap_or_default();
     c.ok(ud.starts_with("#cloud-config") && ud.contains(key.split_whitespace().nth(1).unwrap_or("?")), "cloud-init.user-data contains the key");
     let log = std::fs::read_to_string(state.join("incus.log")).unwrap_or_default();
-    c.ok(log.contains(&format!("launch images:debian/13/cloud {id} -c limits.cpu=2 -c limits.memory=2048MiB -d root,size=10GiB")), "argv incus launch");
+    c.ok(log.contains(&format!("launch images:debian/13/cloud {id} -c limits.cpu=2 -c limits.memory=2048MiB -d root,size=10GiB -c security.idmap.isolated=true")), "argv incus launch (own idmap)");
 
     let dup = srv.k("POST", "/api/containers", Some(json!({ "name": "web-ct", "image": "debian/13" }))).await;
     c.ok(dup["ok"] != true && dup["error"].as_str().is_some_and(|e| e.contains("already")), "duplicate name → 409");
     let badimg = srv.k("POST", "/api/containers", Some(json!({ "name": "x1", "image": "debian/99" }))).await;
     c.ok(badimg["ok"] != true, "image outside catalog → 400");
-    let nix = srv.k("POST", "/api/containers", Some(json!({ "name": "nix-ct", "image": "nixos/25.11", "cpu": 1, "memory": "512M", "disk": "4G", "sshKeys": [key] }))).await;
+    let nix = srv.k("POST", "/api/containers", Some(json!({ "name": "nix-ct", "image": "nixos/26.05", "cpu": 1, "memory": "512M", "disk": "4G", "sshKeys": [key] }))).await;
     let nix_id = nix["container"]["id"].as_str().unwrap_or_default().to_string();
     c.ok(nix["ok"] == true && !arr(&nix, "warnings").is_empty(), "image without /cloud → keys ignored + warning");
     c.ok(!state.join("incus").join(&nix_id).join("user-data").exists(), "image without /cloud → no user-data");
@@ -112,7 +112,7 @@ async fn e2e_containers() {
     c.ok(srv.k("POST", "/api/containers/web-ct/snapshots", Some(json!({ "name": "a b" }))).await["ok"] != true, "invalid snapshot name → 400");
     c.ok(srv.k("POST", "/api/containers/web-ct/snapshots", Some(json!({ "name": "-x" }))).await["ok"] != true, "snapshot name as option → 400");
     let rs = srv.k("POST", "/api/containers/web-ct/snapshots/snap1/restore", None).await;
-    c.ok(rs["ok"] == true && state.join("incus").join(&id).join("restored-from-snap1").exists(), "snapshot restore");
+    c.ok(rs["ok"] == true && std::fs::read_to_string(state.join("incus").join(&id).join("restored-from-snap1")).unwrap_or_default().trim() == "restored --diskonly", "snapshot restore: disk only (limits kept)");
     c.ok(srv.k("DELETE", "/api/containers/web-ct/snapshots/snap1", None).await["ok"] == true, "snapshot delete");
     c.ok(arr(&srv.k("GET", "/api/containers/web-ct/snapshots", None).await, "snapshots").is_empty(), "snapshot list empty");
 

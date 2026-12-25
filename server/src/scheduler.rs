@@ -304,7 +304,13 @@ async fn expire_container(id: &str) -> bool {
         if state == "frozen" {
             let _ = crate::incus::incus(&hv, &["resume", id]).await;
         }
-        let r = crate::incus::incus(&hv, &["stop", id]).await;
+        // Clean stop first, bounded (the server default waits 600 s and then
+        // fails, leaving an expired container running for good when its init
+        // ignores SIGPWR), then forced.
+        let mut r = crate::incus::incus(&hv, &["stop", "--timeout", "120", id]).await;
+        if !r.ok() {
+            r = crate::incus::incus(&hv, &["stop", "--force", id]).await;
+        }
         let dv = vm_disp(id);
         audit("expiry", &dv, &if r.ok() { "container stopped (expired)".to_string() } else { format!("incus stop failed: {}", r.msg()) }, None);
         notify("ct.expired", serde_json::json!({ "hv": hv.name, "container": dv, "id": id, "ok": r.ok() }));

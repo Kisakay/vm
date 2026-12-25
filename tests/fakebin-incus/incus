@@ -66,7 +66,7 @@ case "$1" in
     ;;
   start | restart) need "$2"; put "$2" status Running ;;
   stop)
-    if [ "$2" = "--force" ]; then n="$3"; else n="$2"; fi
+    case "$2" in --force) n="$3" ;; --timeout) n="$4" ;; *) n="$2" ;; esac
     need "$n"; put "$n" status Stopped ;;
   pause) need "$2"; [ "$(get "$2" status)" = "Running" ] || die "The instance isn't running"; put "$2" status Frozen ;;
   resume) need "$2"; put "$2" status Running ;;
@@ -90,7 +90,7 @@ case "$1" in
     op="$2"; n="$3"; s="$4"; need "$n"
     case "$op" in
       create) [ -e "$ST/$n/snaps/$s" ] && die "Snapshot already exists"; touch "$ST/$n/snaps/$s" ;;
-      restore) [ -e "$ST/$n/snaps/$s" ] || die "Snapshot not found"; echo restored > "$ST/$n/restored-from-$s" ;;
+      restore) [ -e "$ST/$n/snaps/$s" ] || die "Snapshot not found"; echo "restored ${5:-}" > "$ST/$n/restored-from-$s" ;;
       delete) [ -e "$ST/$n/snaps/$s" ] || die "Snapshot not found"; rm -f "$ST/$n/snaps/$s" ;;
       list) sep=""; printf '['
         for f in "$ST/$n/snaps"/*; do

@@ -294,7 +294,10 @@ async fn per_container(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             let parts: Vec<&str> = rest["/snapshots/".len()..].split('/').collect();
             let snap = pct_decode(parts[0]).filter(|s| valid_snapshot_name(s)).ok_or_else(|| bad("invalid snapshot name", 400))?;
             let (args, op): (Vec<&str>, &str) = match (parts.get(1).copied(), parts.len(), &m) {
-                (Some("restore"), 2, &Method::POST) => (vec!["snapshot", "restore", &id, &snap], "restore"),
+                // --diskonly: the disk, never the snapshot's config. A full restore
+                // put back the limits (CPU/RAM/disk size) of the snapshot's day,
+                // undoing an admin's upgrade or downgrade from the tenant's own panel.
+                (Some("restore"), 2, &Method::POST) => (vec!["snapshot", "restore", &id, &snap, "--diskonly"], "restore"),
                 (None, 1, &Method::DELETE) => (vec!["snapshot", "delete", &id, &snap], "delete"),
                 _ => return Ok(None),
             };
