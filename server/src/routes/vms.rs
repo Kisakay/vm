@@ -957,14 +957,17 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             });
             done(&json!({ "ok": true, "job": id, "message": format!("migration of '{dname}' started (job {id})") }))
         }
-        ("/backups", &Method::GET) => done(&json!({ "ok": true, "backups": storage::list_backups(hv, &name).await })),
+        ("/backups", &Method::GET) => {
+            let rows = storage::list_backups(hv, &name).await.map_err(|e| bad(format!("backups unavailable: {e}"), 502))?;
+            done(&json!({ "ok": true, "backups": rows }))
+        }
         ("/backups", &Method::POST) => {
             // Guard first: two concurrent requests can no longer both pass
             // the quota check.
             let guard = storage::try_busy(hv, &name).ok_or_else(|| bad(BUSY_MSG, 409))?;
             if c.role == Role::User {
                 let q = require_db()?.vm_quota(&name)?;
-                let n = storage::list_backups(hv, &name).await.len() as i64;
+                let n = storage::list_backups(hv, &name).await.map_err(|e| bad(format!("backups unavailable: {e}"), 502))?.len() as i64;
                 if n >= q {
                     return Err(bad(format!("backup quota reached ({n}/{q}) - ask an admin"), 403));
                 }
@@ -1107,22 +1110,18 @@ async fn delete_vm(c: &Ctx, name: &str, dname: &str, t: &str) -> Result<Response
     let _guard = storage::try_busy(hv, name).ok_or_else(|| bad(BUSY_MSG, 409))?;
     let del_storage = c.q("deleteStorage") != Some("false");
     let seeds = if del_storage { seed_paths(hv, name).await } else { vec![] };
+    let pools = if del_storage { storage::vm_volume_pools(hv, name).await } else { vec![] };
     let _ = virsh(hv, &["destroy", name]).await;
     let mut warnings: Vec<String> = Vec::new();
-    if del_storage {
-        let vol = format!("{name}.qcow2");
-        let vd = virsh(hv, &["vol-delete", &vol, "--pool", &vm_pool(name)]).await;
-        if !vd.ok() && !vd.err.to_lowercase().contains("no storage vol") {
-            warnings.push(format!("disk: {}", if vd.err.is_empty() { "vol-delete failed" } else { &vd.err }));
-        }
-    }
-    let mut args = vec!["undefine", name, "--nvram"];
-    if del_storage {
-        args.push("--snapshots-metadata");
-    }
-    let r = virsh(hv, &args).await;
+    // Undefine FIRST: if it fails, no disk has been deleted. Snapshot
+    // metadata always goes with the domain (libvirt refuses to undefine a
+    // domain that has snapshots, which left the VM destroyed but defined).
+    let r = virsh(hv, &["undefine", name, "--nvram", "--snapshots-metadata"]).await;
     if !r.ok() {
         return Err(bad(if r.err.is_empty() { "undefine failed".into() } else { r.err }, 500));
+    }
+    if del_storage {
+        warnings.extend(storage::delete_vm_volumes(hv, name, &pools).await);
     }
     for sp in &seeds {
         rm_on(hv, sp).await;
@@ -1166,6 +1165,7 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
     // before anything is destroyed (a public IP that cannot be kept refuses).
     let net = reinstall_net_of(d, hv, name).await?;
     let seeds = seed_paths(hv, name).await;
+    let pools = storage::vm_volume_pools(hv, name).await;
     let _ = virsh(hv, &["destroy", name]).await;
     if hv.remote {
         if let (Some(vol), Some(pool)) = (&primary.vol, &primary.pool) {
@@ -1180,6 +1180,13 @@ async fn reinstall(c: &Ctx, name: &str, dname: &str) -> Result<Response, ApiErro
     let un = virsh(hv, &["undefine", name, "--nvram", "--snapshots-metadata"]).await;
     if !un.ok() {
         return Err(bad(if un.err.is_empty() { "undefine failed".into() } else { un.err }, 500));
+    }
+    // The primary disk was the active layer: with a snapshot that is an
+    // overlay, and its base (plus older overlays) would leak.
+    if hv.remote {
+        for w in storage::delete_vm_volumes(hv, name, &pools).await {
+            c.audit("reinstall", name, &w);
+        }
     }
     let _ = d.unassign_vm(name);
     let _ = d.delete_vm_name(name);

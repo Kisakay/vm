@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Fake virsh of the backup e2e: real files. Pools are directories
+# $FAKE_STATE/pools/<pool>/ (volumes = files). Domains: $FAKE_STATE/doms/<dom>
+# exists; $FAKE_STATE/disks/<dom> = "device path" lines (the active layer);
+# $FAKE_STATE/snaps/<dom> = snapshot names; $FAKE_STATE/running/<dom> = running.
+# $FAKE_STATE/fail-copy makes vol-create-from fail after writing a partial file.
+# Every call is logged in $FAKE_STATE/calls.log.
+ST="${FAKE_STATE:?FAKE_STATE}"
+mkdir -p "$ST/pools" "$ST/doms" "$ST/disks" "$ST/snaps" "$ST/running"
+echo "$*" >> "$ST/calls.log"
+die() { echo "error: $*" >&2; exit 1; }
+pool_dir() { [ -d "$ST/pools/$1" ] || die "failed to get pool '$1'"; echo "$ST/pools/$1"; }
+# Options may come before positional arguments, as in virsh.
+pos=(); opts=()
+for a in "${@:2}"; do if [[ "$a" == --* ]]; then opts+=("$a"); else pos+=("$a"); fi; done
+opt_val() { local k="$1" i; for ((i = 2; i <= $#; i++)); do :; done; local prev=""; for a in "${@:2}"; do [ "$prev" = "$k" ] && { echo "$a"; return; }; prev="$a"; done; }
+args=("$@")
+val() { local prev=""; for a in "${args[@]}"; do [ "$prev" = "$1" ] && { echo "$a"; return; }; prev="$a"; done; }
+case "$1" in
+  list) ls "$ST/doms" ;;
+  dominfo|domstate)
+    d="${pos[0]}"; [ -f "$ST/doms/$d" ] || die "failed to get domain '$d'"
+    if [ "$1" = domstate ]; then [ -f "$ST/running/$d" ] && echo running || echo "shut off"; exit 0; fi
+    echo "Name:           $d"; [ -f "$ST/running/$d" ] && echo "State:          running" || echo "State:          shut off"
+    echo "CPU(s):         1"; echo "Max memory:     1048576 KiB"; echo "Used memory:    1048576 KiB" ;;
+  domblklist)
+    d="${pos[0]}"; [ -f "$ST/doms/$d" ] || die "failed to get domain '$d'"
+    printf ' Type   Device   Target   Source\n------------------------------------------------\n'
+    n=0; while read -r dev path; do echo " file   $dev   hd$(printf "\\x$(printf %x $((97 + n)))")   $path"; n=$((n + 1)); done < "$ST/disks/$d" ;;
+  dumpxml)
+    d="${pos[0]}"; [ -f "$ST/doms/$d" ] || die "failed to get domain '$d'"
+    echo "<domain type='kvm'><name>$d</name><devices>"
+    while read -r dev path; do
+      echo "<disk type='file' device='$dev'><driver name='qemu' type='qcow2'/><source file='$path'/><backingStore type='file'><format type='qcow2'/><source file='/somewhere/base'/><backingStore/></backingStore><target dev='hdx' bus='ide'/></disk>"
+    done < "$ST/disks/$d"
+    echo "</devices></domain>" ;;
+  define)
+    x=$(cat "${pos[0]}"); d=$(sed -n "s|.*<name>\([^<]*\)</name>.*|\1|p" <<<"$x" | head -1)
+    grep -q "<backingStore type='file'>" <<<"$x" && die "fake: define kept a backing chain on a repointed disk"
+    : > "$ST/disks/$d.t"
+    grep -o "<disk type='file' device='[a-z]*'>.*source file='[^']*'" <<<"$(tr -d '\n' <<<"$x" | sed 's|</disk>|</disk>\n|g')" | while read -r l; do
+      dev=$(sed -n "s|.*device='\([a-z]*\)'.*|\1|p" <<<"$l"); p=$(sed -n "s|.*source file='\([^']*\)'.*|\1|p" <<<"$l"); echo "$dev $p" >> "$ST/disks/$d.t"
+    done; mv "$ST/disks/$d.t" "$ST/disks/$d"; echo "Domain '$d' defined" ;;
+  destroy) rm -f "$ST/running/${pos[0]}"; exit 0 ;;
+  undefine)
+    d="${pos[0]}"; [ -f "$ST/doms/$d" ] || die "failed to get domain '$d'"
+    if [ -s "$ST/snaps/$d" ] && [[ " ${opts[*]} " != *" --snapshots-metadata "* ]]; then die "Requested operation is not valid: cannot delete inactive domain with 1 snapshots"; fi
+    rm -f "$ST/doms/$d" "$ST/disks/$d" "$ST/snaps/$d"; echo "Domain '$d' has been undefined" ;;
+  snapshot-list) d="${pos[0]}"; [ -f "$ST/snaps/$d" ] && cat "$ST/snaps/$d"; exit 0 ;;
+  snapshot-delete)
+    d="${pos[0]}"; s="${pos[1]}"; [[ " ${opts[*]} " == *" --metadata "* ]] || die "fake: only --metadata deletes are expected"
+    grep -qx "$s" "$ST/snaps/$d" || die "snapshot not found"; grep -vx "$s" "$ST/snaps/$d" > "$ST/snaps/$d.t"; mv "$ST/snaps/$d.t" "$ST/snaps/$d" ;;
+  pool-info)
+    p="${pos[0]}"; [ -d "$ST/pools/$p" ] || die "failed to get pool '$p'"
+    echo "Name:           $p"; [ -f "$ST/pools/.$p.running" ] && echo "State:          running" || echo "State:          inactive" ;;
+  pool-define-as) [ -f "$ST/pools/.${pos[0]}.def" ] && die "pool exists"; echo "${pos[2]:-$(val --target)}" > "$ST/pools/.${pos[0]}.def"; mkdir -p "$ST/pools/${pos[0]}"; rmdir "$ST/pools/${pos[0]}"; echo "Pool ${pos[0]} defined" ;;
+  pool-build) [ -f "$ST/pools/.${pos[0]}.def" ] || die "no pool"; mkdir -p "$ST/pools/${pos[0]}"; echo "built" ;;
+  pool-start) [ -d "$ST/pools/${pos[0]}" ] || die "cannot open directory"; [ -f "$ST/pools/.${pos[0]}.running" ] && die "pool is already active"; touch "$ST/pools/.${pos[0]}.running" ;;
+  pool-autostart|pool-refresh) [ -d "$ST/pools/${pos[0]}" ] || die "failed to get pool '${pos[0]}'"; exit 0 ;;
+  pool-list) ls "$ST/pools" ;;
+  pool-dumpxml) p="${pos[0]}"; [ -d "$ST/pools/$p" ] || die "failed to get pool '$p'"; echo "<pool type='dir'><name>$p</name><target><path>$ST/pools/$p</path></target></pool>" ;;
+  vol-list)
+    dir=$(pool_dir "${pos[0]}") || exit 1
+    printf ' Name   Path\n------------------------------\n'; for f in "$dir"/*; do [ -f "$f" ] && echo " $(basename "$f")   $f"; done; exit 0 ;;
+  vol-info)
+    p=$(val --pool); dir=$(pool_dir "$p") || exit 1; v="${pos[-1]}"; [ "$v" = "$p" ] && v="${pos[0]}"
+    for x in "${pos[@]}"; do [ "$x" != "$p" ] && v="$x"; done
+    [ -f "$dir/$v" ] || die "Storage volume not found: no storage vol with matching name '$v'"
+    echo "Name:           $v"; echo "Capacity:       1073741824 bytes"; echo "Allocation:     $(stat -c %s "$dir/$v") bytes" ;;
+  vol-delete)
+    p=$(val --pool); dir=$(pool_dir "$p") || exit 1; v=""; for x in "${pos[@]}"; do [ "$x" != "$p" ] && v="$x"; done
+    [ -f "$dir/$v" ] || die "Storage volume not found: no storage vol with matching name '$v'"; rm -f "$dir/$v"; echo "Vol $v deleted" ;;
+  vol-pool|vol-name)
+    path="${pos[0]}"; [ -f "$path" ] || die "Storage volume not found: no storage vol with matching path '$path'"
+    case "$path" in "$ST"/pools/*) ;; *) die "no storage vol with matching path";; esac
+    rel="${path#"$ST"/pools/}"; [ "$1" = vol-pool ] && echo "${rel%%/*}" || echo "${rel#*/}" ;;
+  vol-create-from)
+    # vol-create-from POOL XML VOL --inputpool SRCPOOL
+    dst=$(pool_dir "${pos[0]}") || exit 1; src=$(pool_dir "$(val --inputpool)") || exit 1
+    name=$(sed -n "s|.*<name>\([^<]*\)</name>.*|\1|p" "${pos[1]}"); v="${pos[2]}"
+    [ -f "$src/$v" ] || die "no storage vol with matching name '$v'"; [ -e "$dst/$name" ] && die "storage volume name '$name' already in use."
+    if [ -f "$ST/fail-copy" ]; then head -c 3 "$src/$v" > "$dst/$name"; die "internal error: qemu-img: No space left on device"; fi
+    cp "$src/$v" "$dst/$name"; echo "Vol $name created from input vol $v" ;;
+  net-list|pool-list) exit 0 ;;
+  *) echo "fake-virsh: unexpected call: $*" >&2; exit 1 ;;
+esac
+exit 0

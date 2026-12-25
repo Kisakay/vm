@@ -735,9 +735,9 @@ fn err_of(o: &Out, what: &str) -> String {
 }
 
 /// Temp file (0600) holding `xml`, removed on drop.
-struct TmpXml(std::path::PathBuf);
+pub(crate) struct TmpXml(std::path::PathBuf);
 impl TmpXml {
-    fn new(xml: &str) -> Result<TmpXml, String> {
+    pub(crate) fn new(xml: &str) -> Result<TmpXml, String> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
         let p = std::env::temp_dir().join(format!("kisavm-nic-{}.xml", &crate::tickets::random_token()[..12]));
@@ -745,7 +745,7 @@ impl TmpXml {
         f.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
         Ok(TmpXml(p))
     }
-    fn path(&self) -> String {
+    pub(crate) fn path(&self) -> String {
         self.0.to_string_lossy().into_owned()
     }
 }
