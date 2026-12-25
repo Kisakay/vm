@@ -94,7 +94,7 @@ A complete sanitized example is in [`edge/nftables-main.example.conf`](../edge/n
 Download the helper from the test dialog (**Download kisavm-edge**, same file as `edge/kisavm-edge` in this repository), copy it to the VPS, then:
 
 ```sh
-apt install jq nftables iproute2 wireguard-tools
+apt install jq nftables iproute2 wireguard-tools conntrack
 id kisavm >/dev/null 2>&1 || useradd --system --create-home --shell /bin/sh kisavm
 install -d -m 700 -o kisavm -g kisavm ~kisavm/.ssh
 echo 'ssh-ed25519 AAAA… kisavm-edge-relay1' >> ~kisavm/.ssh/authorized_keys     # key shown by the panel
@@ -113,7 +113,7 @@ Back in the test dialog: compare the host key fingerprint with `ssh-keygen -lf /
 
 ## Adding a public IP
 
-1. At the VPS provider: order an additional IP and **route it to the edge VPS**. Nothing to configure on the VPS: the helper adds the `/32` on the out interface itself.
+1. At the VPS provider: order an additional IP and **route it to the edge VPS**. Nothing to configure on the VPS: the helper adds the `/32` on the out interface itself, and keeps it there: its unit follows `systemd-networkd` (which purges addresses it did not configure whenever it reconfigures the interface) and a one-minute `kisavm-edge-ensure.timer` puts back any managed address that went missing. A mapping that changes or disappears has its tracked connections flushed (`conntrack`, optional but recommended), so a long-lived UDP flow cannot keep reaching the old internal address.
 2. Panel → **Public IPs → Add a public IP**: the address, the edge, a label (customer, purpose).
 3. **Assign** it to a VM of the edge's node (or from the VM page, *Settings → Public IP*). Create the VM directly on the edge network if you want (creation wizard → *Network* = `pub-m`), then assign.
 4. In the guest: DHCP on the NIC of the edge network (cloud images do it; a hot-plugged NIC may need `dhclient`/`networkctl reconfigure` or a reboot). `curl -4 ifconfig.me` from the VM shows the public address.

@@ -721,6 +721,33 @@ pub fn persist_flags(live: bool) -> Vec<&'static str> {
     if live { vec!["--config", "--live"] } else { vec!["--config"] }
 }
 
+
+/// (MAC, address) of the IPv4 leases in `virsh net-dhcp-leases <net>`:
+/// ` 2026-12-26 08:22:34   52:54:00:6b:2d:69   ipv4   10.7.1.2/24   host   id`.
+pub fn parse_dhcp_leases(out: &str) -> Vec<(String, Ipv4Addr)> {
+    out.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let mac = f.iter().find(|t| valid_mac(t))?.to_ascii_lowercase();
+            let i = f.iter().position(|t| *t == "ipv4")?;
+            let ip = parse_ipv4(f.get(i + 1)?.split('/').next()?)?;
+            Some((mac, ip))
+        })
+        .collect()
+}
+
+/// Addresses still leased by dnsmasq to ANOTHER MAC. A released address
+/// keeps its lease (24 h on pub-m, persisted across dnsmasq restarts, and a
+/// deleted VM never sends DHCPRELEASE): handed to a new MAC meanwhile,
+/// dnsmasq refuses it ("not using configured address … leased to") and the
+/// new tenant gets a dynamic address its filter and the edge do not expect.
+async fn leased_to_others(hv: &Hv, net: &str, mac: &str) -> Vec<u32> {
+    let r = virsh(hv, &["net-dhcp-leases", net]).await;
+    if !r.ok() {
+        return vec![];
+    }
+    parse_dhcp_leases(&r.out).into_iter().filter(|(m, _)| !m.eq_ignore_ascii_case(mac)).map(|(_, ip)| u32::from(ip)).collect()
+}
 /// Lowest free tenant address: not the network/gateway/broadcast, not in a
 /// dynamic DHCP range, not reserved by a DHCP host entry or another
 /// assignment.
@@ -862,6 +889,7 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
     // DHCP reservations of other MACs on the network.
     let mut used: HashSet<u32> = d.edge_internals(&e.id)?.iter().filter_map(|s| parse_ipv4(s)).map(u32::from).collect();
     used.extend(net.hosts.iter().filter(|h| h.mac != mac).filter_map(|h| parse_ipv4(&h.ip)).map(u32::from));
+    used.extend(leased_to_others(hv, &e.network, &mac).await);
     let own = net.hosts.iter().find(|h| h.mac == mac).cloned();
     if let Some(why) = lease_shortage(&e.network, &sn, &net, usize::from(own.is_none())) {
         return Err(bad(why, 409));
@@ -1088,6 +1116,7 @@ pub async fn reserve_for_pending(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow,
     }
     let mut used: HashSet<u32> = d.edge_internals(&e.id)?.iter().filter_map(|s| parse_ipv4(s)).map(u32::from).collect();
     used.extend(net.hosts.iter().filter_map(|h| parse_ipv4(&h.ip)).map(u32::from));
+    used.extend(leased_to_others(hv, &e.network, &mac).await);
     let internal = allocate_internal(&sn, &used, &net.ranges).ok_or_else(|| bad(format!("no free internal address left in {}", e.subnet), 409))?.to_string();
 
     let a = Assignment { vm: pending_id.to_string(), hv: hv.name.clone(), internal: internal.clone(), mac: mac.clone(), nic_added: true, dedicated };
@@ -1219,6 +1248,21 @@ mod tests {
         assert!(lease_shortage("pub-m", &sn, &wide, 1).is_none());
         // No range at all: nothing can be leased.
         assert!(lease_shortage("pub-m", &sn, &netxml(&[], &[]), 1).is_some());
+    }
+
+    #[test]
+    fn dhcp_leases_of_the_network() {
+        // Real `virsh net-dhcp-leases pub-m` output (h2, 2026-12-25).
+        let out = " Expiry Time           MAC address         Protocol   IP address    Hostname     Client ID or DUID\n\
+-------------------------------------------------------------------------------------------------------------------------------------------\n \
+2026-12-26 12:50:46   52:54:00:10:53:92   ipv4       10.7.1.3/24   zeph-prod    ff:b5:5e:67:ff:00:02:00:00:ab:11:e3:ed:96:92:84:63:a8:f5\n \
+2026-12-26 08:22:34   52:54:00:6b:2d:69   ipv4       10.7.1.2/24   vps-mianzo   ff:b5:5e:67:ff:00:02:00:00:ab:11:d4:6b:24:2c:1d:38:84:d0\n \
+2026-12-26 09:00:00   52:54:00:00:00:99   ipv6       fd00::5/64    x            -\n";
+        assert_eq!(
+            parse_dhcp_leases(out),
+            vec![("52:54:00:10:53:92".to_string(), Ipv4Addr::new(10, 7, 1, 3)), ("52:54:00:6b:2d:69".to_string(), Ipv4Addr::new(10, 7, 1, 2))]
+        );
+        assert!(parse_dhcp_leases("garbage\n").is_empty());
     }
 
     #[test]

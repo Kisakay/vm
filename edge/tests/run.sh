@@ -124,6 +124,8 @@ STATE_DIR="$T/etc"
 STATE="$STATE_DIR/edge-state.json"
 MANAGED="$STATE_DIR/edge-managed"
 UNIT="$T/kisavm-edge.service"
+ENSURE_UNIT="$T/kisavm-edge-ensure.service"
+ENSURE_TIMER="$T/kisavm-edge-ensure.timer"
 LOCK="$T/lock"
 systemctl() { echo "$*" >>"$T/systemctl.log"; case "$1" in is-active) return 3 ;; esac; return 0; }
 exec 3>/dev/null
@@ -160,6 +162,31 @@ jq -e '.mappings | length == 0' "$STATE" >/dev/null || { echo "FAIL state change
 nft delete table ip kisavm_pubip
 apply_file "$STATE" >/dev/null || { echo "FAIL restore"; exit 1; }
 nft list table ip kisavm_pubip >/dev/null 2>&1 || { echo "FAIL restore table"; exit 1; }
+# Purged managed address: `ensure` puts it back without touching the table.
+printf '{%s,"mappings":[{"public":"11.22.33.34","internal":"10.99.1.2"}]}' "$B" >"$T/s4.json"
+out=$( (apply_file "$T/s4.json") 2>&1 ) || { echo "FAIL apply4 $out"; exit 1; }
+ip -4 addr del 11.22.33.34/32 dev ens3
+cmd_ensure 2>/dev/null || { echo "FAIL ensure"; exit 1; }
+addrs | grep -q '11.22.33.34/32' || { echo "FAIL ensure did not put back the purged address $(addrs)"; exit 1; }
+grep -q 'OnUnitActiveSec=1min' "$ENSURE_TIMER" && grep -q 'ExecStart=/usr/local/sbin/kisavm-edge ensure' "$ENSURE_UNIT" || { echo "FAIL ensure timer/unit not written"; exit 1; }
+grep -q 'PartOf=nftables.service systemd-networkd.service' "$UNIT" || { echo "FAIL unit does not follow networkd"; exit 1; }
+# Boot race: the address appears between the plan and the add (another
+# service adding it): not a failure, and not recorded as ours.
+REAL_IP=$(command -v ip)
+ip() { if [ "$*" = "-4 addr add 11.22.33.50/32 dev ens3" ]; then "$REAL_IP" -4 addr add 11.22.33.50/32 dev ens3; fi; "$REAL_IP" "$@"; }
+printf '{%s,"mappings":[{"public":"11.22.33.34","internal":"10.99.1.2"},{"public":"11.22.33.50","internal":"10.99.1.4"}]}' "$B" >"$T/s5.json"
+out=$(apply_file "$T/s5.json" 2>&1) || { echo "FAIL race apply $out"; exit 1; }
+unset -f ip
+grep -qx '11.22.33.50' "$MANAGED" && { echo "FAIL address added by another tool recorded as managed"; exit 1; }
+# set -e really stops an apply: a failing step mid-transaction is an error, never ok:true.
+render_nft() { return 1; }
+set +e
+( printf '{%s,"mappings":[]}' "$B" | cmd_apply ) >"$T/out6" 2>&1
+rc=$?
+set -e
+out=$(cat "$T/out6")
+[ $rc -ne 0 ] || { echo "FAIL apply went on after a failing step: $out"; exit 1; }
+printf '%s' "$out" | grep -q '"ok":true' && { echo "FAIL ok:true after a failing step"; exit 1; }
 echo NS_OK
 EOF
 	out=$(EDGE="$EDGE" T="$T" ORIG_PATH="$ORIG_PATH" unshare -rn sh "$T/ns.sh" 2>&1)

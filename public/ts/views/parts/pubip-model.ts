@@ -93,7 +93,7 @@ export function sudoersLine(user: string): string {
 export function installCommands(user: string, publicKey: string | null, helperSha: string | null): string {
   const key = publicKey ?? "<public key of the edge>";
   return [
-    "apt install jq nftables iproute2 wireguard-tools",
+    "apt install jq nftables iproute2 wireguard-tools conntrack",
     `id ${user} >/dev/null 2>&1 || useradd --system --create-home --shell /bin/sh ${user}`,
     `install -d -m 700 -o ${user} -g ${user} ~${user}/.ssh`,
     `echo '${key}' >> ~${user}/.ssh/authorized_keys`,
