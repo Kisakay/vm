@@ -42,11 +42,11 @@ use crate::db::udb;
 use crate::exec::{run_timeout, serial_console_cmd, virsh_cmd};
 use crate::types::Hv;
 use crate::ws::{SerialProc, end_message};
-use russh::server::{Auth, ChannelOpenHandle, Msg, PublicKeyOffer, Server as _, Session, VerifiedPublicKey};
+use russh::server::{Auth, ChannelOpenHandle, Msg, PublicKeyOffer, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, ChannelMsg, MethodKind, MethodSet};
-use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -57,6 +57,22 @@ const RECHECK_EVERY: Duration = Duration::from_secs(30);
 const MAX_CHANNELS: usize = 4;
 /// Max simultaneous jump tunnels per SSH connection.
 const MAX_TUNNELS: usize = 16;
+/// Max simultaneous TCP connections to the proxy (it shares the panel's
+/// process and file descriptors: unlimited silent connections took the whole
+/// panel down, audit 2026-12-25).
+const MAX_CONNS: usize = 256;
+/// Max simultaneous connections from one client address.
+const MAX_CONNS_PER_IP: usize = 10;
+/// A connection must authenticate within this delay.
+const LOGIN_GRACE: Duration = Duration::from_secs(60);
+/// Disconnect after this long without any packet from the client. Live
+/// clients answer the 30 s keepalives (russh resets the timer on every
+/// received packet), so an idle console stays open; a silent socket, before
+/// or after the SSH banner, is closed.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long a remote jump waits for the guest to answer (first byte or
+/// `ssh -W` exit) before accepting the channel anyway.
+const PROBE_WAIT: Duration = Duration::from_secs(10);
 
 pub fn banner(vm: &str) -> String {
     format!(
@@ -190,19 +206,15 @@ fn now() -> i64 {
 
 // ---------------------------------------------------------------- server
 
-#[derive(Clone)]
-struct SerialServer;
-
-impl russh::server::Server for SerialServer {
-    type Handler = Conn;
-    fn new_client(&mut self, peer: Option<SocketAddr>) -> Conn {
-        Conn {
-            ip: peer.map(|p| p.ip().to_string()).unwrap_or_else(|| "unknown".into()),
-            authed: None,
-            fail_counted: false,
-            channels: HashMap::new(),
-            tunnels: Arc::new(AtomicUsize::new(0)),
-        }
+fn new_conn(ip: IpAddr, logged_in: Arc<AtomicBool>) -> Conn {
+    Conn {
+        ip: ip.to_string(),
+        authed: None,
+        logged_in,
+        fail_counted: false,
+        channels: HashMap::new(),
+        sessions: HashSet::new(),
+        tunnels: Arc::new(AtomicUsize::new(0)),
     }
 }
 
@@ -215,11 +227,48 @@ struct Authed {
 struct Conn {
     ip: String,
     authed: Option<Authed>,
+    /// Set on login, read by the accept loop's login-grace timer.
+    logged_in: Arc<AtomicBool>,
     /// one failure per connection at most.
     fail_counted: bool,
+    /// Session channels waiting for their shell request.
     channels: HashMap<ChannelId, Channel<Msg>>,
+    /// Every open session channel (also those already running a console):
+    /// the limit used to count only the waiting ones, so a client could open
+    /// consoles in a loop.
+    sessions: HashSet<ChannelId>,
     /// Open jump tunnels (decremented by the tunnel task).
     tunnels: Arc<AtomicUsize>,
+}
+
+/// Live connections per client address (the accept loop's per-IP cap).
+static PER_IP: LazyLock<Mutex<HashMap<IpAddr, usize>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// One slot of `PER_IP`, released on drop.
+struct IpSlot(IpAddr);
+
+impl IpSlot {
+    fn take(ip: IpAddr) -> Option<IpSlot> {
+        let mut m = PER_IP.lock().unwrap_or_else(|e| e.into_inner());
+        let n = m.entry(ip).or_insert(0);
+        if *n >= MAX_CONNS_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(IpSlot(ip))
+    }
+}
+
+impl Drop for IpSlot {
+    fn drop(&mut self) {
+        let mut m = PER_IP.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.0) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.0);
+            }
+        }
+    }
 }
 
 impl Conn {
@@ -307,6 +356,7 @@ impl russh::server::Handler for Conn {
                 audit("ssh-login", user, &format!("ok ({})", u.email), self.ip());
                 notify("ssh.login", serde_json::json!({ "vm": user, "email": u.email, "ip": self.ip }));
                 self.authed = Some(Authed { user: u, vm: user.to_string(), key: b64 });
+                self.logged_in.store(true, Ordering::SeqCst);
                 Ok(Auth::Accept)
             }
             Err(why) => {
@@ -318,11 +368,12 @@ impl russh::server::Handler for Conn {
     }
 
     async fn channel_open_session(&mut self, channel: Channel<Msg>, reply: ChannelOpenHandle, _s: &mut Session) -> Result<(), Self::Error> {
-        if self.authed.is_none() || self.channels.len() >= MAX_CHANNELS {
+        if self.authed.is_none() || self.sessions.len() >= MAX_CHANNELS {
             reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
             return Ok(());
         }
         reply.accept().await;
+        self.sessions.insert(channel.id());
         self.channels.insert(channel.id(), channel);
         Ok(())
     }
@@ -368,6 +419,7 @@ impl russh::server::Handler for Conn {
 
     async fn channel_close(&mut self, channel: ChannelId, _s: &mut Session) -> Result<(), Self::Error> {
         self.channels.remove(&channel);
+        self.sessions.remove(&channel);
         Ok(())
     }
 
@@ -529,11 +581,51 @@ async fn run_jump_tunnel(ch: Channel<Msg>, reply: ChannelOpenHandle, t: Tunnel) 
             return;
         }
     };
+    // Remote node: `ssh -W` only tells whether the guest answered by relaying
+    // bytes or by exiting. Wait for the first byte (an SSH server speaks
+    // first) or the exit before accepting: a dead target is then a clean
+    // "connect failed" instead of an accepted channel that dies minutes later.
+    let mut pipe = pipe;
+    let mut first: Vec<u8> = Vec::new();
+    if let Pipe::Proc(c) = &mut pipe {
+        let mut eof = false;
+        if let Some(out) = c.stdout.as_mut() {
+            let mut buf = vec![0u8; 16 * 1024];
+            tokio::select! {
+                r = out.read(&mut buf) => match r {
+                    Ok(n) if n > 0 => first.extend_from_slice(&buf[..n]),
+                    _ => eof = true,
+                },
+                _ = tokio::time::sleep(PROBE_WAIT) => {}
+            }
+        }
+        let exited = if eof {
+            tokio::time::timeout(Duration::from_secs(3), c.wait()).await.is_ok()
+        } else {
+            matches!(c.try_wait(), Ok(Some(_)))
+        };
+        if exited && first.is_empty() {
+            let mut err = String::new();
+            if let Some(mut e) = c.stderr.take() {
+                let _ = tokio::time::timeout(Duration::from_secs(1), e.read_to_string(&mut err)).await;
+            }
+            let last = err.trim().lines().last().unwrap_or("no answer").to_string();
+            refuse(&format!("cannot reach {gip}:{port}: {last}"));
+            reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+            return;
+        }
+    }
     reply.accept().await;
     audit("ssh-tunnel", &vm, &format!("open {gip}:{port} ({})", user.email), ipo);
     notify("ssh.tunnel", serde_json::json!({ "vm": vm, "email": user.email, "ip": ip, "target": format!("{gip}:{port}") }));
 
     let mut chs = ch.into_stream();
+    if !first.is_empty() {
+        use tokio::io::AsyncWriteExt;
+        if chs.write_all(&first).await.is_err() {
+            return;
+        }
+    }
     let (mut child, mut tcp, mut io) = (None, None, None);
     match pipe {
         Pipe::Tcp(s) => tcp = Some(s),
@@ -692,9 +784,10 @@ pub async fn start() {
         auth_rejection_time: Duration::from_millis(500),
         auth_rejection_time_initial: Some(Duration::ZERO),
         max_auth_attempts: 10,
-        // A console may legitimately stay idle: no inactivity kill, but
-        // keepalives detect dead peers.
-        inactivity_timeout: None,
+        // Also bounds the SSH banner read (None let a socket that never
+        // speaks hold a descriptor forever). Idle consoles survive: their
+        // clients answer the keepalives.
+        inactivity_timeout: Some(IDLE_TIMEOUT),
         keepalive_interval: Some(Duration::from_secs(30)),
         keepalive_max: 3,
         nodelay: true,
@@ -708,8 +801,60 @@ pub async fn start() {
         }
     };
     tracing::info!("[ssh-serial] SSH proxy on {}:{} (SSH user = VM uuid, pubkey only; -J jump to the guest sshd, or serial console)", c.serial_ssh_host, c.serial_ssh_port);
-    if let Err(e) = SerialServer.run_on_socket(Arc::new(config), &listener).await {
-        tracing::error!("[ssh-serial] listener error: {e}");
+    serve(listener, Arc::new(config)).await;
+}
+
+/// Accept loop with the limits russh's `run_on_socket` does not have: a
+/// global connection cap, a per-address cap, banned addresses dropped
+/// before any handshake, and a login grace (unauthenticated connections are
+/// closed after `LOGIN_GRACE`, even if they answer keepalives).
+async fn serve(listener: tokio::net::TcpListener, config: Arc<russh::server::Config>) {
+    let global = Arc::new(tokio::sync::Semaphore::new(MAX_CONNS));
+    loop {
+        let (socket, peer) = match listener.accept().await {
+            Ok(x) => x,
+            Err(e) => {
+                // EMFILE & co: back off instead of spinning.
+                tracing::warn!("[ssh-serial] accept: {e}");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                continue;
+            }
+        };
+        let ip = peer.ip();
+        if bans().banned(&ip.to_string(), now()) {
+            continue;
+        }
+        let Ok(permit) = global.clone().try_acquire_owned() else {
+            tracing::warn!("[ssh-serial] {MAX_CONNS} connections open: {ip} refused");
+            continue;
+        };
+        let Some(slot) = IpSlot::take(ip) else {
+            audit("ssh-login", "?", &format!("refused (more than {MAX_CONNS_PER_IP} connections from this address)"), Some(&ip.to_string()));
+            continue;
+        };
+        let _ = socket.set_nodelay(true);
+        let cfg = config.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _slot = slot;
+            let logged_in = Arc::new(AtomicBool::new(false));
+            let session = match russh::server::run_stream(cfg, socket, new_conn(ip, logged_in.clone())).await {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+            let handle = session.handle();
+            let grace = async {
+                tokio::time::sleep(LOGIN_GRACE).await;
+                if !logged_in.load(Ordering::SeqCst) {
+                    let _ = handle.disconnect(russh::Disconnect::ByApplication, "login timeout".into(), String::new()).await;
+                }
+                std::future::pending::<()>().await
+            };
+            tokio::select! {
+                _ = session => {}
+                _ = grace => {}
+            }
+        });
     }
 }
 

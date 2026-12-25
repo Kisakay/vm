@@ -4,6 +4,7 @@
 
 mod common;
 use common::*;
+use std::time::Duration;
 
 const E2E_UUID: &str = "123e4567-e89b-42d3-a456-426614174000";
 const E2E_UUID_UNUSED: &str = "123e4567-e89b-42d3-a456-426614174001";
@@ -50,6 +51,46 @@ async fn e2e_ssh_serial() {
         Ok(true) => c.ok(true, "exec cleanly refused"),
         Ok(false) => c.ok(false, "exec cleanly refused (exec accepted, expected: refusal)"),
         Err(e) => c.ok(false, format!("exec cleanly refused ({e})")),
+    }
+
+    // 5. At most 4 session channels per connection, consoles running or not.
+    match ssh_connect(port, E2E_UUID, &client).await {
+        Ok(h) => {
+            let mut open = Vec::new();
+            for _ in 0..4 {
+                match h.channel_open_session().await {
+                    Ok(ch) => {
+                        let _ = ch.request_shell(true).await;
+                        open.push(ch);
+                    }
+                    Err(e) => c.ok(false, format!("session channel refused too early: {e}")),
+                }
+            }
+            c.ok(open.len() == 4 && h.channel_open_session().await.is_err(), "5th session channel refused (consoles counted too)");
+            let _ = h.disconnect(russh::Disconnect::ByApplication, "", "").await;
+        }
+        Err(e) => c.ok(false, format!("login for the channel limit ({e})")),
+    }
+
+    // 6. Per-address cap: 10 silent connections hold, the 11th is dropped at once,
+    //    and the proxy answers again once they are gone.
+    {
+        use tokio::io::AsyncReadExt;
+        let mut held = Vec::new();
+        for _ in 0..10 {
+            let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+            let mut b = [0u8; 8];
+            let n = tokio::time::timeout(Duration::from_secs(3), s.read(&mut b)).await.ok().and_then(Result::ok).unwrap_or(0);
+            c.ok(n > 0 && b.starts_with(b"SSH-2.0"), "silent connection gets the banner");
+            held.push(s);
+        }
+        let mut extra = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+        let mut b = [0u8; 8];
+        let r = tokio::time::timeout(Duration::from_secs(3), extra.read(&mut b)).await;
+        c.ok(matches!(r, Ok(Ok(0)) | Ok(Err(_))), format!("11th connection from the same address dropped without a banner {r:?}"));
+        drop(held);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        c.ok(ssh_shell(port, E2E_UUID, &client, "back\n").await.is_ok_and(|o| o.contains("back")), "slots released: the proxy answers again");
     }
     c.finish("e2e ssh-serial");
 }

@@ -127,6 +127,13 @@ async fn e2e_ssh_jump() {
         Err(e) => c.ok(false, format!("serial console ({e})")),
     }
 
+
+    // 7. Unreachable guest port: refused cleanly (never accepted then closed).
+    let t0 = std::time::Instant::now();
+    let r = jump(&h, E2E_UUID, 9, "x\n").await;
+    c.ok(r.is_err() && t0.elapsed() < Duration::from_secs(8), format!("closed guest port: channel refused quickly {r:?} in {:?}", t0.elapsed()));
+    let w = std::fs::read_to_string(&log).unwrap_or_default();
+    c.ok(w.lines().any(|l| l == "10.0.0.5:9"), "ssh -W tried the guest port");
     let _ = h.disconnect(russh::Disconnect::ByApplication, "", "").await;
     let _ = h2.disconnect(russh::Disconnect::ByApplication, "", "").await;
     c.finish("e2e ssh-jump");

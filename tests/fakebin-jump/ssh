@@ -9,6 +9,8 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$w" ]; then echo ok; exit 0; fi
 echo "$w" >> "$FAKE_JUMP_LOG"
+# Port 9: the guest refuses, like a closed port behind the node.
+if [ "${w##*:}" = "9" ]; then echo "channel 0: open failed: connect failed: Connection refused" >&2; echo "stdio forwarding failed" >&2; exit 255; fi
 exec 3<>"/dev/tcp/127.0.0.1/$FAKE_GUEST_PORT" || exit 255
 cat <&3 &
 cat >&3
