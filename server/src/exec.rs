@@ -112,7 +112,10 @@ pub fn hv_key_file(hv: &Hv) -> String {
     if !hv.remote {
         return String::new();
     }
-    if hv.id == "legacy" || cfg().ssh_key_file.is_empty() {
+    // Nodes declared in Nix (`nix:<name>`) use the module's key (id_hv,
+    // generated at activation), like the legacy node: nothing ever created
+    // their per-node `hv-nix_<name>`, so every connection to them failed.
+    if hv.id == "legacy" || hv.id.starts_with("nix:") || cfg().ssh_key_file.is_empty() {
         return cfg().ssh_key_file.clone();
     }
     // Node ids are generated hex or `nix:<name>`: never let a crafted id
@@ -341,6 +344,17 @@ mod tests {
         h.id = "../../etc/x".into();
         let k = hv_key_file(&h);
         assert!(!k.contains(".."), "{k}");
+    }
+
+    #[test]
+    fn nix_nodes_use_the_module_key() {
+        let mut h = hv("qemu+ssh://kisakay@h2/system", "kisakay@h2");
+        h.id = "nix:h2".into();
+        assert_eq!(hv_key_file(&h), cfg().ssh_key_file, "a Nix-declared node has no generated per-node key");
+        h.id = "0123abcd".into();
+        if !cfg().ssh_key_file.is_empty() {
+            assert!(hv_key_file(&h).ends_with("/hv-0123abcd"), "panel nodes keep their own key");
+        }
     }
 
     #[test]
