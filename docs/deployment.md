@@ -49,7 +49,7 @@ Without `HYPERVISORS`, the panel falls back to `LIBVIRT_URI` / `REMOTE_SSH` / `L
 | `SSH_KEY_FILE` / `SSH_KNOWN_HOSTS_FILE` | empty | injected into the URI (`?keyfile=`, `?known_hosts=`) + `ssh -i/-o` |
 | `LIBVIRT_KNOWN_HOSTS_VERIFY` | `normal` | `normal` (safe) or `ignore` (TOFU, logged warning) |
 | `REMOTE_ISO_DIRS` / `IMAGE_DIR` / `ISO_DIR` | `/var/lib/libvirt/isos,…` / `/var/lib/libvirt/images` | ISO folders (remote vs local) |
-| `VNC_LISTEN` | `127.0.0.1` local, `0.0.0.0` remote | graphics listen of created VMs |
+| `VNC_LISTEN` | `127.0.0.1` | graphics listen of created VMs (remote nodes are reached through `ssh -W`, no need to listen on the network) |
 | `HOST_IFACE` | empty (auto-detect) | physical LAN interface of the hypervisor (preferred `primary` in host stats). Set it when the NIC name is unstable (USB adapter) |
 | `NOVNC_DIR` / `CONSOLE_URL_BASE` / `APP_URL` | empty | noVNC statics, public URL base, mail links |
 | `BACKUP_DIR` / `BACKUP_KEEP` | `/var/lib/libvirt/backups` / `3` | qcow2 backups + rotation |

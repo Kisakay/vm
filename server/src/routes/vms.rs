@@ -1289,21 +1289,26 @@ async fn console(c: &Ctx, name: &str, t: &str) -> Result<Response, ApiError> {
             return Err(bad("graphical console not ready yet - retry in a few seconds", 400));
         }
     }
-    let mut host = g.listen.clone();
-    if host.is_empty() || matches!(host.as_str(), "0.0.0.0" | "::" | "[::]") {
-        host = if hv.remote { remote_host(hv).unwrap_or_default() } else { "127.0.0.1".into() };
-    }
-    if host.is_empty() {
-        return Err(bad("undetermined console host", 500));
-    }
+    // The console is reached from the node itself (ssh -W) on a remote node:
+    // a wildcard listen is then the node's loopback, and a 127.0.0.1 listen
+    // (the default now) works instead of dialing the panel's own loopback.
+    let host = console_host(&g.listen);
     let port = u16::try_from(g.port).map_err(|_| bad("invalid console port", 500))?;
     let view_only = jbool(&cb, "viewOnly");
     let ttl = if view_only { 600_000 } else { CONSOLE_TOKEN_TTL_MS };
-    let token = tickets::CONSOLE.issue(ConsoleTarget { host, port }, ttl);
+    let via = hv.remote.then(|| hv.clone());
+    let token = tickets::CONSOLE.issue(ConsoleTarget { host, port, via }, ttl);
     let base = if conf.console_url_base.is_empty() { format!("http://{}:{}", conf.host, conf.port) } else { conf.console_url_base.clone() };
     let url = console_url(base.trim_end_matches('/'), &g.kind, &token, view_only).ok_or_else(|| bad("invalid CONSOLE_URL_BASE", 500))?;
     c.audit("console", t, &format!("{}{}", g.kind, if view_only { " view-only" } else { "" }));
     Ok(json(&json!({ "ok": true, "url": url, "client": g.kind, "viewOnly": view_only, "expiresIn": ttl / 1000 })))
+}
+
+/// Address of a VNC/SPICE listener as seen from its own host: a wildcard
+/// (or empty) listen is that host's loopback.
+pub fn console_host(listen: &str) -> String {
+    let l = listen.trim();
+    if l.is_empty() || matches!(l, "0.0.0.0" | "::" | "[::]") { "127.0.0.1".into() } else { l.to_string() }
 }
 
 /// noVNC / SPICE page URL. noVNC does NOT forward the page query to the WS

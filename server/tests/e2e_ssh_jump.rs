@@ -71,6 +71,7 @@ async fn e2e_ssh_jump() {
         seed.add_key(&o, "e2e", &other);
     }
     let guest = fake_guest().await;
+    std::fs::create_dir_all(dir.join("novnc")).unwrap();
     let log = dir.join("jump.log");
     std::fs::write(dir.join("ssh-id_hv"), "").unwrap();
     std::fs::write(dir.join("kh"), "").unwrap();
@@ -85,7 +86,8 @@ async fn e2e_ssh_jump() {
             .env("SSH_KEY_FILE", dir.join("ssh-id_hv"))
             .env("SSH_KNOWN_HOSTS_FILE", dir.join("kh"))
             .env("FAKE_GUEST_PORT", guest.to_string())
-            .env("FAKE_JUMP_LOG", &log),
+            .env("FAKE_JUMP_LOG", &log)
+            .env("NOVNC_DIR", dir.join("novnc")),
     )
     .await;
     let port = srv.ssh_port.unwrap();
@@ -134,6 +136,25 @@ async fn e2e_ssh_jump() {
     c.ok(r.is_err() && t0.elapsed() < Duration::from_secs(8), format!("closed guest port: channel refused quickly {r:?} in {:?}", t0.elapsed()));
     let w = std::fs::read_to_string(&log).unwrap_or_default();
     c.ok(w.lines().any(|l| l == "10.0.0.5:9"), "ssh -W tried the guest port");
+
+    // 8. Graphical console of a remote node: the noVNC bridge goes through
+    //    `ssh -W 127.0.0.1:5900 <node>` (the console stays off the network).
+    let j = srv.k("POST", &format!("/api/vms/{E2E_UUID}/console"), None).await;
+    let page = reqwest::Url::parse(j["url"].as_str().unwrap_or("http://invalid/")).expect("console url");
+    let path_param = page.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()).unwrap_or_default();
+    let ws_url = reqwest::Url::parse(&format!("ws://127.0.0.1:{}/", srv.port)).unwrap().join(&format!("./{path_param}")).unwrap();
+    match ws_connect(ws_url.as_str(), Some("binary")).await {
+        Ok(mut ws) => {
+            use futures_util::SinkExt;
+            let _ = ws.send(tokio_tungstenite::tungstenite::Message::Binary(b"PING-VNC\n".to_vec().into())).await;
+            let got = ws_read_until(&mut ws, Duration::from_secs(5), |g| g.contains("FakeGuest") && g.contains("PING-VNC")).await;
+            c.ok(got.contains("FakeGuest") && got.contains("PING-VNC"), format!("console bridged through the node, both ways {got:?}"));
+            let _ = ws.close(None).await;
+        }
+        Err(e) => c.ok(false, format!("console websocket ({e})")),
+    }
+    let w = std::fs::read_to_string(&log).unwrap_or_default();
+    c.ok(w.lines().any(|l| l == "127.0.0.1:5900"), format!("ssh -W to the console as seen from the node (wildcard listen = node loopback) {w:?}"));
     let _ = h.disconnect(russh::Disconnect::ByApplication, "", "").await;
     let _ = h2.disconnect(russh::Disconnect::ByApplication, "", "").await;
     c.finish("e2e ssh-jump");

@@ -88,8 +88,15 @@ impl<T: Clone> TicketMap<T> {
 
 #[derive(Debug, Clone)]
 pub struct ConsoleTarget {
+    /// Address of the VNC/SPICE server AS SEEN FROM `via` (or from here).
     pub host: String,
     pub port: u16,
+    /// Remote node: the bridge reaches `host:port` through `ssh -W` on that
+    /// node, never directly. Consoles have no password, so the node keeps
+    /// them off the network (listen 127.0.0.1 / firewall): reachable from
+    /// this host's address, they were open to anything sharing it (Docker
+    /// containers NATed behind the panel host). Audit 2026-12-25.
+    pub via: Option<crate::types::Hv>,
 }
 
 #[derive(Debug, Clone)]

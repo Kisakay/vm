@@ -85,15 +85,17 @@ pub async fn connect_target(t: &ConsoleTarget) -> std::io::Result<TcpStream> {
     Ok(s)
 }
 
-/// Pure byte relay WS ↔ TCP until either side ends. Backpressure: one
-/// frame/read in flight per direction (a slow browser slows the TCP read,
-/// a slow VNC server slows the WS read) - nothing is buffered unbounded.
-pub async fn relay<Tx, Rx, E>(ws_tx: &mut Tx, ws_rx: &mut Rx, tcp: TcpStream)
+/// Pure byte relay WS ↔ stream (TCP socket, or the stdio of `ssh -W`)
+/// until either side ends. Backpressure: one frame/read in flight per
+/// direction (a slow browser slows the stream read, a slow VNC server slows
+/// the WS read) - nothing is buffered unbounded.
+pub async fn relay<Tx, Rx, E, S>(ws_tx: &mut Tx, ws_rx: &mut Rx, stream: S)
 where
     Tx: Sink<Message> + Unpin,
     Rx: Stream<Item = Result<Message, E>> + Unpin,
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    let (mut rd, mut wr) = tcp.into_split();
+    let (mut rd, mut wr) = tokio::io::split(stream);
     let up = async {
         while let Some(Ok(m)) = ws_rx.next().await {
             if matches!(m, Message::Close(_)) {
@@ -132,6 +134,26 @@ pub async fn vnc_bridge(socket: WebSocket, t: ConsoleTarget) {
     // connect BEFORE reading the client: frames sent right after
     // `open` (SPICE link message) wait in the socket instead of being
     // dropped while the TCP connection is still pending.
+    if let Some(hv) = t.via.as_ref().filter(|h| h.remote) {
+        // Remote node: through `ssh -W` on the node (same key, known_hosts
+        // and ControlMaster as virsh), the console never on the network.
+        let mut child = match ssh_w(hv, &t) {
+            Ok(c) => c,
+            Err(_) => {
+                close_with(&mut tx, Some((1011, "tunnel failed"))).await;
+                return;
+            }
+        };
+        let (Some(out), Some(inp)) = (child.stdout.take(), child.stdin.take()) else {
+            close_with(&mut tx, Some((1011, "tunnel failed"))).await;
+            return;
+        };
+        relay(&mut tx, &mut rx, tokio::io::join(out, inp)).await;
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        close_with(&mut tx, None).await;
+        return;
+    }
     let tcp = match connect_target(&t).await {
         Ok(s) => s,
         Err(_) => {
@@ -141,6 +163,30 @@ pub async fn vnc_bridge(socket: WebSocket, t: ConsoleTarget) {
     };
     relay(&mut tx, &mut rx, tcp).await;
     close_with(&mut tx, None).await;
+}
+
+/// `ssh -W host:port <node>`: a byte pipe to the console as seen from the node.
+pub fn ssh_w(hv: &crate::types::Hv, t: &ConsoleTarget) -> std::io::Result<tokio::process::Child> {
+    if !valid_target(t) || hv.ssh.is_empty() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid console target"));
+    }
+    let a = ssh_w_args(hv, t);
+    tokio::process::Command::new(&a[0])
+        .args(&a[1..])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+}
+
+/// argv of [`ssh_w`] (`[v6]:port` bracketed for `-W`).
+pub fn ssh_w_args(hv: &crate::types::Hv, t: &ConsoleTarget) -> Vec<String> {
+    let host = t.host.trim_start_matches('[').trim_end_matches(']');
+    let hostport = if host.contains(':') { format!("[{host}]:{}", t.port) } else { format!("{host}:{}", t.port) };
+    let mut a = crate::exec::ssh_base(hv);
+    a.extend(["-o".into(), "ExitOnForwardFailure=yes".into(), "-W".into(), hostport, hv.ssh.clone()]);
+    a
 }
 
 // ---------------------------------------------------------------- serial
@@ -594,7 +640,7 @@ mod tests {
     #[tokio::test]
     async fn bridge_relays_binary_and_text_both_ways() {
         let port = echo_server().await;
-        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port }).await.unwrap();
+        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None }).await.unwrap();
         let (otx, mut orx) = mpsc::unbounded_channel();
         let mut sink = sink_of(otx);
         let input = vec![Ok::<_, ()>(Message::Binary(Bytes::from_static(b"RFB 003.008\n"))), Ok(Message::Text("abc".into()))];
@@ -616,7 +662,7 @@ mod tests {
     #[tokio::test]
     async fn bridge_ends_when_client_closes() {
         let port = echo_server().await;
-        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port }).await.unwrap();
+        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None }).await.unwrap();
         let (otx, _orx) = mpsc::unbounded_channel();
         let mut sink = sink_of(otx);
         let mut src = stream::iter(vec![Ok::<_, ()>(Message::Close(None))]).chain(stream::pending());
@@ -631,19 +677,35 @@ mod tests {
             let (s, _) = l.accept().await.unwrap();
             drop(s);
         });
-        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port }).await.unwrap();
+        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None }).await.unwrap();
         let (otx, _orx) = mpsc::unbounded_channel();
         let mut sink = sink_of(otx);
         let mut src = stream::pending::<Result<Message, ()>>();
         tokio::time::timeout(Duration::from_secs(5), relay(&mut sink, &mut src, tcp)).await.expect("relay must stop on tcp EOF");
     }
 
+
+    #[test]
+    fn console_through_the_node() {
+        let hv = crate::types::Hv { id: "n".into(), name: "h2".into(), uri: "qemu+ssh://kisakay@192.168.10.2/system".into(), ssh: "kisakay@192.168.10.2".into(), pool: "images".into(), remote: true };
+        let a = ssh_w_args(&hv, &ConsoleTarget { host: "127.0.0.1".into(), port: 5901, via: Some(hv.clone()) });
+        assert_eq!(&a[a.len() - 3..], ["-W", "127.0.0.1:5901", "kisakay@192.168.10.2"], "{a:?}");
+        assert!(a.iter().any(|x| x == "ExitOnForwardFailure=yes") && a[0] == "ssh");
+        let v6 = ssh_w_args(&hv, &ConsoleTarget { host: "[fd00::1]".into(), port: 5900, via: None });
+        assert!(v6.contains(&"[fd00::1]:5900".to_string()), "{v6:?}");
+        // Wildcard listens are the node's loopback (reached from the node).
+        for l in ["", "0.0.0.0", "::", "[::]", " 0.0.0.0 "] {
+            assert_eq!(crate::routes::vms::console_host(l), "127.0.0.1", "{l:?}");
+        }
+        assert_eq!(crate::routes::vms::console_host("127.0.0.1"), "127.0.0.1");
+        assert_eq!(crate::routes::vms::console_host("192.168.10.2"), "192.168.10.2");
+    }
     #[tokio::test]
     async fn invalid_targets_rejected() {
-        assert!(connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port: 0 }).await.is_err());
-        assert!(connect_target(&ConsoleTarget { host: " ".into(), port: 5900 }).await.is_err());
-        assert!(!valid_target(&ConsoleTarget { host: "a/b".into(), port: 5900 }));
-        assert!(valid_target(&ConsoleTarget { host: "[fd00::1]".into(), port: 5900 }));
+        assert!(connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port: 0, via: None }).await.is_err());
+        assert!(connect_target(&ConsoleTarget { host: " ".into(), port: 5900, via: None }).await.is_err());
+        assert!(!valid_target(&ConsoleTarget { host: "a/b".into(), port: 5900, via: None }));
+        assert!(valid_target(&ConsoleTarget { host: "[fd00::1]".into(), port: 5900, via: None }));
     }
 
     #[test]

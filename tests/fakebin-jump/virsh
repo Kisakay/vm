@@ -11,6 +11,11 @@ if [ "$1" = "domifaddr" ] && [ "$3" = "--source" ] && [ "$4" = "lease" ]; then
   fi
   exit 0
 fi
+if [ "$1" = "dumpxml" ] && [ "$2" = "123e4567-e89b-42d3-a456-426614174000" ]; then
+  # Graphical console on the node (wildcard listen): reached through ssh -W.
+  echo "<domain type='kvm'><name>$2</name><devices><graphics type='vnc' port='5900' autoport='yes' listen='0.0.0.0'/></devices></domain>"
+  exit 0
+fi
 if [ "$1" = "console" ] && [ "$2" = "--force" ] && [ -n "$3" ]; then
   cat
   exit 0

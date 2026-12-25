@@ -152,7 +152,9 @@ impl Config {
             libvirt_known_hosts_verify: env_or("LIBVIRT_KNOWN_HOSTS_VERIFY", "normal"),
             novnc_dir: env_or("NOVNC_DIR", ""),
             console_url_base,
-            vnc_listen: env_or("VNC_LISTEN", if remote { "0.0.0.0" } else { "127.0.0.1" }),
+            // Remote too: the panel reaches consoles through `ssh -W` on the
+            // node, so they never need to listen on the network.
+            vnc_listen: env_or("VNC_LISTEN", "127.0.0.1"),
             host_iface: env_or("HOST_IFACE", "").trim().to_string(),
             api_keys_file: env_or("API_KEYS_FILE", ""),
             totp_file: env_or("TOTP_FILE", ""),
