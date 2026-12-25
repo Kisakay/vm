@@ -14,7 +14,7 @@ use crate::parse::{
 };
 use crate::scheduler;
 use crate::storage::{self, BUSY_MSG};
-use crate::tickets::{self, ConsoleTarget, LiveTicket, VmTicket, now_ms};
+use crate::tickets::{self, ConsoleTarget, Grant, LiveTicket, VmTicket, now_ms};
 use crate::types::{Hv, Role};
 use crate::vms::{
     InstallSpec, Media, apply_owner, check_cpu, default_net_arg, check_iso_path, check_meta, check_owner, check_pool_name, check_quota, create_pending_vm, define_xml,
@@ -940,11 +940,11 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
         }
         ("/console", &Method::POST) => console(c, &name, &t).await.map(Some),
         ("/stats-ticket", &Method::POST) => {
-            let ticket = tickets::STATS.issue(VmTicket { name: name.clone(), hv: hv.name.clone() }, 60_000);
+            let ticket = tickets::STATS.issue(VmTicket { name: name.clone(), hv: hv.name.clone(), grant: Grant::of(c.role, c.user_id(), &name) }, 60_000);
             done(&json!({ "ok": true, "ticket": ticket, "path": format!("/ws/stats?name={}&ticket={ticket}", enc_component(&name)) }))
         }
         ("/serial-ticket", &Method::POST) => {
-            let ticket = tickets::SERIAL.issue(VmTicket { name: name.clone(), hv: hv.name.clone() }, 60_000);
+            let ticket = tickets::SERIAL.issue(VmTicket { name: name.clone(), hv: hv.name.clone(), grant: Grant::of(c.role, c.user_id(), &name) }, 60_000);
             c.audit("serial", &t, "serial console ticket");
             done(&json!({ "ok": true, "ticket": ticket, "path": format!("/ws/serial?name={}&ticket={ticket}", enc_component(&name)) }))
         }
@@ -1340,9 +1340,13 @@ async fn console(c: &Ctx, name: &str, t: &str) -> Result<Response, ApiError> {
     let host = console_host(&g.listen);
     let port = u16::try_from(g.port).map_err(|_| bad("invalid console port", 500))?;
     let view_only = jbool(&cb, "viewOnly");
+    if view_only && g.kind != "vnc" {
+        return Err(bad("view-only is enforced for VNC consoles only", 400));
+    }
     let ttl = if view_only { 600_000 } else { CONSOLE_TOKEN_TTL_MS };
     let via = hv.remote.then(|| hv.clone());
-    let token = tickets::CONSOLE.issue(ConsoleTarget { host, port, via }, ttl);
+    let grant = Grant::of(c.role, c.user_id(), name);
+    let token = tickets::CONSOLE.issue(ConsoleTarget { host, port, via, view_only, grant }, ttl);
     let base = if conf.console_url_base.is_empty() { format!("http://{}:{}", conf.host, conf.port) } else { conf.console_url_base.clone() };
     let url = console_url(base.trim_end_matches('/'), &g.kind, &token, view_only).ok_or_else(|| bad("invalid CONSOLE_URL_BASE", 500))?;
     c.audit("console", t, &format!("{}{}", g.kind, if view_only { " view-only" } else { "" }));

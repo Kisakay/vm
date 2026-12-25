@@ -96,6 +96,34 @@ async fn e2e_console() {
         }
         Err(e) => c.ok(false, format!("no WS error ({e})")),
     }
+    // 4. The token is single use: replayed (history, Referer, logs) → refused.
+    c.ok(ws_connect(ws_url.as_str(), Some("binary")).await.is_err(), "console token single use (replay refused)");
+
+    // 5. View-only is enforced by the bridge: clipboard/keys never reach the VM.
+    let jv = srv.k("POST", "/api/vms/testvm/console", Some(serde_json::json!({ "viewOnly": true }))).await;
+    let pv = reqwest::Url::parse(jv["url"].as_str().unwrap_or("http://invalid/")).expect("url console");
+    let pathv = pv.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.into_owned()).unwrap_or_default();
+    let wsv = reqwest::Url::parse(&ws_base).unwrap().join(&format!("./{pathv}")).unwrap();
+    srv_got.lock().unwrap().clear();
+    match ws_connect(wsv.as_str(), Some("binary")).await {
+        Ok(mut ws) => {
+            let mut hs = b"RFB 003.008\n".to_vec();
+            hs.extend_from_slice(&[1, 1]); // security None, ClientInit
+            let mut cut = vec![6u8, 0, 0, 0, 0, 0, 0, 11];
+            cut.extend_from_slice(b"SECRETPASTE");
+            hs.extend_from_slice(&cut);
+            hs.extend_from_slice(&[4, 1, 0, 0, 0, 0, 0, b'x']); // key
+            hs.extend_from_slice(&[3, 0, 0, 0, 0, 0, 4, 0, 3, 0]); // framebuffer request
+            let _ = ws.send(Message::Binary(hs.into())).await;
+            let _ = ws_read_until(&mut ws, Duration::from_secs(3), |g| g.contains("SRV-ECHO:RFB")).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let got = srv_got.lock().unwrap().clone();
+            c.ok(got.contains("RFB 003.008"), "view-only: handshake forwarded");
+            c.ok(!got.contains("SECRETPASTE") && !got.contains("\u{4}\u{1}"), format!("view-only: clipboard and keys dropped by the server ({:?})", got));
+            let _ = ws.close(None).await;
+        }
+        Err(e) => c.ok(false, format!("view-only WS ({e})")),
+    }
     vnc.abort();
     c.finish("e2e console");
 }

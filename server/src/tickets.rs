@@ -86,7 +86,57 @@ impl<T: Clone> TicketMap<T> {
     }
 }
 
-#[derive(Debug, Clone)]
+/// Who opened a console session, rechecked while it lasts: a web console
+/// stayed open after its VM was reassigned or its account disabled (only
+/// the ticket was checked, once). Key/admin-key sessions carry no account.
+#[derive(Debug, Clone, Default)]
+pub struct Grant {
+    pub user_id: Option<String>,
+    /// VM or container a `user` account had to own to open the session.
+    pub owned: Option<String>,
+}
+
+impl Grant {
+    pub fn of(role: Role, user_id: Option<&str>, resource: &str) -> Grant {
+        Grant { user_id: user_id.map(str::to_string), owned: (role == Role::User).then(|| resource.to_string()) }
+    }
+
+    /// Account still active and, for a `user`, still the owner. A database
+    /// error keeps the session (no flapping on a busy SQLite).
+    pub fn valid(&self) -> bool {
+        let (Some(uid), Some(d)) = (self.user_id.as_deref(), crate::db::udb()) else { return true };
+        match d.get_user_by_id(uid) {
+            Ok(Some(u)) if u.is_active() => {}
+            Ok(_) => return false,
+            Err(_) => return true,
+        }
+        match self.owned.as_deref().map(|r| d.vm_owner(r)) {
+            Some(Ok(o)) => o.as_deref() == Some(uid),
+            _ => true,
+        }
+    }
+
+    /// Resolves once the grant no longer holds (never for key sessions).
+    pub async fn revoked(&self) {
+        if self.user_id.is_none() {
+            return std::future::pending().await;
+        }
+        loop {
+            tokio::time::sleep(*RECHECK).await;
+            if !self.valid() {
+                return;
+            }
+        }
+    }
+}
+
+/// Recheck period of live console sessions (`CONSOLE_RECHECK_MS`, e2e tests).
+static RECHECK: LazyLock<std::time::Duration> = LazyLock::new(|| {
+    let ms = std::env::var("CONSOLE_RECHECK_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|m| *m >= 50).unwrap_or(15_000);
+    std::time::Duration::from_millis(ms)
+});
+
+#[derive(Debug, Clone, Default)]
 pub struct ConsoleTarget {
     /// Address of the VNC/SPICE server AS SEEN FROM `via` (or from here).
     pub host: String,
@@ -97,6 +147,10 @@ pub struct ConsoleTarget {
     /// this host's address, they were open to anything sharing it (Docker
     /// containers NATed behind the panel host). Audit 2026-12-25.
     pub via: Option<crate::types::Hv>,
+    /// View-only: the bridge drops the client's input (RFB filter), the
+    /// noVNC `view_only` URL flag alone was a request, not a guarantee.
+    pub view_only: bool,
+    pub grant: Grant,
 }
 
 #[derive(Debug, Clone)]
@@ -105,6 +159,7 @@ pub struct VmTicket {
     pub name: String,
     /// Hypervisor name.
     pub hv: String,
+    pub grant: Grant,
 }
 
 #[derive(Debug, Clone)]

@@ -209,7 +209,12 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
         if c.novnc_dir.is_empty() {
             return (StatusCode::NOT_FOUND, "console disabled").into_response();
         }
-        let Some(target) = query.get("token").and_then(|t| tickets::CONSOLE.peek(t)) else { return forbidden() };
+        // Single use: a token seen once (browser history, a Referer, nginx
+        // logs) no longer opens the console for the rest of its lifetime.
+        let Some(target) = query.get("token").and_then(|t| tickets::CONSOLE.take(t)) else { return forbidden() };
+        if !target.grant.valid() {
+            return forbidden();
+        }
         return match upgrade(req).await {
             Ok(ws) => ws.protocols(["binary"]).on_upgrade(move |s| crate::ws::vnc_bridge(s, target)),
             Err(r) => r,
@@ -225,11 +230,14 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
         }
         let Some(t) = query.get("ticket").and_then(|t| map.take(t)) else { return forbidden() };
         let Some(node) = hv::hv_by_name(Some(&t.hv)) else { return forbidden() };
+        if !t.grant.valid() {
+            return forbidden();
+        }
         let serial = p == "/ws/serial";
         return match upgrade(req).await {
             Ok(ws) => ws.on_upgrade(move |s| async move {
                 if serial {
-                    crate::ws::serial(s, name, node).await
+                    crate::ws::serial(s, name, node, t.grant).await
                 } else {
                     crate::ws::stats(s, name, node).await
                 }
@@ -246,8 +254,11 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
         }
         let Some(t) = query.get("ticket").and_then(|t| tickets::SHELL.take(t)) else { return forbidden() };
         let Some(node) = hv::hv_by_name(Some(&t.hv)) else { return forbidden() };
+        if !t.grant.valid() {
+            return forbidden();
+        }
         return match upgrade(req).await {
-            Ok(ws) => ws.on_upgrade(move |s| crate::ws::ct_shell(s, name, node)),
+            Ok(ws) => ws.on_upgrade(move |s| crate::ws::ct_shell(s, name, node, t.grant)),
             Err(r) => r,
         };
     }

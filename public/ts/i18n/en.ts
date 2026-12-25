@@ -1318,7 +1318,7 @@ export const en = {
   vm_gfx_stopped_d: "Start it to open its console.",
   vm_volink: "Copy a view-only link",
   vm_volink_copied: "View-only link copied",
-  vm_volink_copied_d: "It is valid for 10 minutes and cannot act on the VM.",
+  vm_volink_copied_d: "It opens once, within 10 minutes, and cannot act on the VM (the server drops keyboard, mouse and clipboard).",
   vm_serial: "Serial console",
   vm_serial_d: "Text terminal attached to the VM's serial port (virsh console). One session at a time: connecting here detaches the others.",
   vm_serial_connect: "Connect",

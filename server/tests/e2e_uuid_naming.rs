@@ -33,7 +33,7 @@ async fn e2e_uuid_naming() {
         seed.add_key(&u, "e2e", &client);
         u
     };
-    let srv = Server::start(t.path(), ServerOpts::new("c".repeat(40)).fakebin("fakebin-uuid").users_db(&db).env("FAKE_STATE", &state).ssh()).await;
+    let srv = Server::start(t.path(), ServerOpts::new("c".repeat(40)).fakebin("fakebin-uuid").users_db(&db).env("FAKE_STATE", &state).env("CONSOLE_RECHECK_MS", "200").ssh()).await;
     let ssh_port = srv.ssh_port.unwrap();
     let mut c = Checks::new();
     c.ok(true, "server started");
@@ -96,6 +96,26 @@ async fn e2e_uuid_naming() {
         Err(_) => false,
     };
     c.ok(ws_ok, "serial WS bridge");
+
+    // 6b. A user's open serial console is cut once the VM is taken away.
+    let ulog = srv.j("POST", "/api/auth/user-login", Some(json!({ "email": "uuid-tester@example.com", "password": PASSWORD })), "").await;
+    let us = ulog["session"].as_str().unwrap_or_default().to_string();
+    let utick = srv.j("POST", "/api/vms/web-prod/serial-ticket", Some(json!({})), &us).await;
+    c.ok(utick["ok"] == true, format!("user: serial ticket of their VM ({utick})"));
+    match ws_connect(&format!("{}{}", srv.ws_base(), utick["path"].as_str().unwrap_or_default()), None).await {
+        Ok(mut ws) => {
+            let _ = ws.send(tokio_tungstenite::tungstenite::Message::Text("still-mine\n".into())).await;
+            let before = ws_read_until(&mut ws, Duration::from_secs(5), |g| g.contains("still-mine")).await;
+            c.ok(before.contains("still-mine"), "user console works while assigned");
+            let un = srv.k("PUT", &format!("/api/users/{user_id}/vms"), Some(json!({ "vms": [] }))).await;
+            c.ok(un["ok"] == true, "VM unassigned while the console is open");
+            let after = ws_read_until(&mut ws, Duration::from_secs(5), |g| g.contains("access revoked")).await;
+            c.ok(after.contains("access revoked"), "open console closed after the VM was taken away");
+        }
+        Err(e) => c.ok(false, format!("user serial WS ({e})")),
+    }
+    let back = srv.k("PUT", &format!("/api/users/{user_id}/vms"), Some(json!({ "vms": [{ "vm": "web-prod" }] }))).await;
+    c.ok(back["ok"] == true, "VM assigned back");
 
     // 7. DELETE by uuid -> mapping released, display reusable.
     let del = srv.k("DELETE", &format!("/api/vms/{vm_id}"), None).await;

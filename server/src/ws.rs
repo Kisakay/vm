@@ -89,7 +89,7 @@ pub async fn connect_target(t: &ConsoleTarget) -> std::io::Result<TcpStream> {
 /// until either side ends. Backpressure: one frame/read in flight per
 /// direction (a slow browser slows the stream read, a slow VNC server slows
 /// the WS read) - nothing is buffered unbounded.
-pub async fn relay<Tx, Rx, E, S>(ws_tx: &mut Tx, ws_rx: &mut Rx, stream: S)
+pub async fn relay<Tx, Rx, E, S>(ws_tx: &mut Tx, ws_rx: &mut Rx, stream: S, mut filter: Option<RfbViewOnly>)
 where
     Tx: Sink<Message> + Unpin,
     Rx: Stream<Item = Result<Message, E>> + Unpin,
@@ -101,7 +101,16 @@ where
             if matches!(m, Message::Close(_)) {
                 break;
             }
-            let Some(data) = data_of(m) else { continue };
+            let Some(mut data) = data_of(m) else { continue };
+            if let Some(f) = filter.as_mut() {
+                // A message the filter does not know ends the session:
+                // forwarding bytes it cannot frame would let input through.
+                let Some(kept) = f.push(&data) else { break };
+                data = Bytes::from(kept);
+                if data.is_empty() {
+                    continue;
+                }
+            }
             // write_all, never a partial write that silently drops the rest.
             if wr.write_all(&data).await.is_err() {
                 break;
@@ -131,6 +140,7 @@ where
 /// `/websockify?token=` session.
 pub async fn vnc_bridge(socket: WebSocket, t: ConsoleTarget) {
     let (mut tx, mut rx) = socket.split();
+    let filter = t.view_only.then(RfbViewOnly::default);
     // connect BEFORE reading the client: frames sent right after
     // `open` (SPICE link message) wait in the socket instead of being
     // dropped while the TCP connection is still pending.
@@ -148,10 +158,13 @@ pub async fn vnc_bridge(socket: WebSocket, t: ConsoleTarget) {
             close_with(&mut tx, Some((1011, "tunnel failed"))).await;
             return;
         };
-        relay(&mut tx, &mut rx, tokio::io::join(out, inp)).await;
+        let revoked = tokio::select! {
+            _ = relay(&mut tx, &mut rx, tokio::io::join(out, inp), filter) => false,
+            _ = t.grant.revoked() => true,
+        };
         let _ = child.start_kill();
         let _ = child.wait().await;
-        close_with(&mut tx, None).await;
+        close_with(&mut tx, revoked.then_some(REVOKED)).await;
         return;
     }
     let tcp = match connect_target(&t).await {
@@ -161,8 +174,139 @@ pub async fn vnc_bridge(socket: WebSocket, t: ConsoleTarget) {
             return;
         }
     };
-    relay(&mut tx, &mut rx, tcp).await;
-    close_with(&mut tx, None).await;
+    let revoked = tokio::select! {
+        _ = relay(&mut tx, &mut rx, tcp, filter) => false,
+        _ = t.grant.revoked() => true,
+    };
+    close_with(&mut tx, revoked.then_some(REVOKED)).await;
+}
+
+/// Close frame of a session whose account or VM assignment changed.
+const REVOKED: (u16, &str) = (4003, "access revoked");
+
+/// Client→server RFB stream of a view-only session: framebuffer requests,
+/// pixel format, encodings, fences and continuous updates go through; key,
+/// pointer, clipboard, QEMU extended key, desktop resize and XVP (power)
+/// messages are dropped. Anything unknown → None (the bridge closes).
+#[derive(Debug, Default)]
+pub struct RfbViewOnly {
+    stage: RfbStage,
+    buf: Vec<u8>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+enum RfbStage {
+    #[default]
+    Version,
+    /// RFB 3.7+: the client picks a security type (1 byte).
+    SecurityType,
+    /// VNC authentication response (16 bytes).
+    VncAuth,
+    ClientInit,
+    Messages,
+}
+
+impl RfbViewOnly {
+    /// Bytes to forward for this chunk (complete messages only).
+    pub fn push(&mut self, data: &[u8]) -> Option<Vec<u8>> {
+        self.buf.extend_from_slice(data);
+        if self.buf.len() > 1 << 20 {
+            return None;
+        }
+        let mut out = Vec::new();
+        loop {
+            let b = &self.buf;
+            let need: usize = match self.stage {
+                RfbStage::Version => 12,
+                RfbStage::SecurityType => 1,
+                RfbStage::VncAuth => 16,
+                RfbStage::ClientInit => 1,
+                RfbStage::Messages => match rfb_client_msg_len(b)? {
+                    Some(n) => n,
+                    None => return Some(out),
+                },
+            };
+            if b.len() < need {
+                return Some(out);
+            }
+            let msg: Vec<u8> = self.buf.drain(..need).collect();
+            let keep = match self.stage {
+                RfbStage::Version => {
+                    // "RFB 003.003\n": no security choice from the client.
+                    if !msg.starts_with(b"RFB 003.") {
+                        return None;
+                    }
+                    self.stage = if &msg[8..11] == b"003" { RfbStage::ClientInit } else { RfbStage::SecurityType };
+                    true
+                }
+                RfbStage::SecurityType => {
+                    self.stage = match msg[0] {
+                        1 => RfbStage::ClientInit,
+                        2 => RfbStage::VncAuth,
+                        _ => return None,
+                    };
+                    true
+                }
+                RfbStage::VncAuth => {
+                    self.stage = RfbStage::ClientInit;
+                    true
+                }
+                RfbStage::ClientInit => {
+                    self.stage = RfbStage::Messages;
+                    true
+                }
+                // 4 key, 5 pointer, 6 clipboard, 250 XVP, 251 desktop size,
+                // 255/0 QEMU extended key event.
+                RfbStage::Messages => !matches!(msg[0], 4 | 5 | 6 | 250 | 251) && !(msg[0] == 255 && msg[1] == 0),
+            };
+            if keep {
+                out.extend_from_slice(&msg);
+            }
+        }
+    }
+}
+
+/// Length of the client message at the head of `b`: Some(None) = need more
+/// bytes, None = unknown message.
+fn rfb_client_msg_len(b: &[u8]) -> Option<Option<usize>> {
+    let Some(&t) = b.first() else { return Some(None) };
+    let at = |i: usize| b.get(i).copied();
+    let be16 = |i: usize| Some(u16::from_be_bytes([at(i)?, at(i + 1)?]) as usize);
+    let be32 = |i: usize| Some(u32::from_be_bytes([at(i)?, at(i + 1)?, at(i + 2)?, at(i + 3)?]));
+    Some(match t {
+        0 => Some(20),
+        2 => be16(2).map(|n| 4 + 4 * n),
+        3 => Some(10),
+        4 => Some(8),
+        5 => Some(6),
+        // Extended clipboard: a negative length is its absolute value.
+        6 => match be32(4) {
+            Some(l) => {
+                let l = (l as i32).unsigned_abs() as usize;
+                if l > 1 << 20 {
+                    return None;
+                }
+                Some(8 + l)
+            }
+            None => None,
+        },
+        150 => Some(10),
+        248 => at(8).map(|l| 9 + l as usize),
+        250 => Some(4),
+        251 => at(6).map(|n| 8 + 16 * n as usize),
+        255 => match at(1) {
+            None => None,
+            Some(0) => Some(12),
+            Some(1) => match be16(2) {
+                None => None,
+                Some(0 | 1) => Some(4),
+                Some(2) => Some(10),
+                Some(_) => return None,
+            },
+            Some(_) => return None,
+        },
+        _ => return None,
+    })
 }
 
 /// `ssh -W host:port <node>`: a byte pipe to the console as seen from the node.
@@ -343,7 +487,7 @@ pub enum SerialEnd {
 }
 
 /// `/ws/serial` session (`name` = VM uuid or display name).
-pub async fn serial(socket: WebSocket, name: String, hv: Hv) {
+pub async fn serial(socket: WebSocket, name: String, hv: Hv, grant: crate::tickets::Grant) {
     let (mut tx, mut rx) = socket.split();
     let vm = vm_id_of(&name);
     let mut proc = match SerialProc::spawn(&serial_console_cmd(&hv, &vm)) {
@@ -354,7 +498,16 @@ pub async fn serial(socket: WebSocket, name: String, hv: Hv) {
             return;
         }
     };
-    let end = serial_relay(&mut tx, &mut rx, &mut proc).await;
+    let end = tokio::select! {
+        e = serial_relay(&mut tx, &mut rx, &mut proc) => Some(e),
+        _ = grant.revoked() => None,
+    };
+    let Some(end) = end else {
+        proc.detach().await;
+        let _ = send_to(&mut tx, Message::Text("\r\n[access revoked]\r\n".into())).await;
+        close_with(&mut tx, Some(REVOKED)).await;
+        return;
+    };
     match end {
         SerialEnd::Client => proc.detach().await,
         SerialEnd::Process => {
@@ -383,7 +536,7 @@ pub fn shell_end_message(code: i32, err: &str) -> Option<String> {
 /// `/ws/ct-shell` session (`id` = Incus instance name): `incus exec` on a
 /// PTY owned by the server, sized and resized by the browser terminal
 /// (control frames, see `pty::parse_resize`), hung up when the socket closes.
-pub async fn ct_shell(socket: WebSocket, id: String, hv: Hv) {
+pub async fn ct_shell(socket: WebSocket, id: String, hv: Hv, grant: crate::tickets::Grant) {
     use crate::pty::{DEFAULT_COLS, DEFAULT_ROWS, PtyProc, parse_resize};
     let (mut tx, mut rx) = socket.split();
     let disp = crate::db::vm_disp(&id);
@@ -402,8 +555,14 @@ pub async fn ct_shell(socket: WebSocket, id: String, hv: Hv) {
     }
     let mut dec = Utf8Stream::default();
     let mut buf = vec![0u8; 16 * 1024];
+    let revoked = grant.revoked();
+    tokio::pin!(revoked);
     let client_left = loop {
         tokio::select! {
+            _ = &mut revoked => {
+                let _ = send_to(&mut tx, Message::Text("\r\n[access revoked]\r\n".into())).await;
+                break true;
+            }
             m = rx.next() => match m {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break true,
                 Some(Ok(Message::Text(t))) => {
@@ -610,6 +769,40 @@ pub async fn live(socket: WebSocket, t: LiveTicket) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn view_only_drops_input_keeps_screen_requests() {
+        let mut f = RfbViewOnly::default();
+        // Handshake RFB 3.8, security None, ClientInit shared.
+        let hs = [b"RFB 003.008\n".as_slice(), &[1], &[1]].concat();
+        assert_eq!(f.push(&hs).unwrap(), hs);
+        let set_enc = [2u8, 0, 0, 2, 0, 0, 0, 7, 0xff, 0xff, 0xff, 0x21];
+        let fbur = [3u8, 0, 0, 0, 0, 0, 4, 0, 3, 0];
+        let key = [4u8, 1, 0, 0, 0, 0, 0, 0x61];
+        let ptr = [5u8, 1, 0, 10, 0, 20];
+        let cut = [[6u8, 0, 0, 0, 0, 0, 0, 3].as_slice(), b"abc"].concat();
+        let qkey = [255u8, 0, 0, 1, 0, 0, 0, 0x61, 0, 0, 0, 0x1e];
+        let xvp = [250u8, 0, 1, 4]; // XVP reboot
+        let all = [set_enc.as_slice(), &key, &fbur, &ptr, &cut, &qkey, &xvp, &fbur].concat();
+        assert_eq!(f.push(&all).unwrap(), [set_enc.as_slice(), &fbur, &fbur].concat());
+        // A message split across frames is held, then forwarded whole.
+        assert_eq!(f.push(&fbur[..4]).unwrap(), Vec::<u8>::new());
+        assert_eq!(f.push(&fbur[4..]).unwrap(), fbur);
+        assert!(f.push(&key[..3]).unwrap().is_empty() && f.push(&key[3..]).unwrap().is_empty(), "split key event dropped too");
+        // Unknown message: the session ends, nothing is forwarded blindly.
+        assert!(f.push(&[99, 0, 0, 0]).is_none());
+    }
+
+    #[test]
+    fn view_only_handshake_variants() {
+        let mut f = RfbViewOnly::default();
+        let hs = [b"RFB 003.003\n".as_slice(), &[0]].concat(); // 3.3: straight to ClientInit
+        assert_eq!(f.push(&hs).unwrap(), hs);
+        assert!(f.push(&[5, 1, 0, 1, 0, 1]).unwrap().is_empty());
+        let mut v = RfbViewOnly::default();
+        assert!(v.push(&[b"RFB 003.008\n".as_slice(), &[19]].concat()).is_none(), "VeNCrypt etc.: not framed, refused");
+        assert!(RfbViewOnly::default().push(b"GET / HTTP/1.1\r\n").is_none());
+    }
+
     use super::*;
     use futures_util::stream;
     use tokio::net::TcpListener;
@@ -640,13 +833,13 @@ mod tests {
     #[tokio::test]
     async fn bridge_relays_binary_and_text_both_ways() {
         let port = echo_server().await;
-        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None }).await.unwrap();
+        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None, ..Default::default() }).await.unwrap();
         let (otx, mut orx) = mpsc::unbounded_channel();
         let mut sink = sink_of(otx);
         let input = vec![Ok::<_, ()>(Message::Binary(Bytes::from_static(b"RFB 003.008\n"))), Ok(Message::Text("abc".into()))];
         let mut src = stream::iter(input).chain(stream::pending());
         let h = tokio::spawn(async move {
-            relay(&mut sink, &mut src, tcp).await;
+            relay(&mut sink, &mut src, tcp, None).await;
         });
         let mut got = Vec::new();
         while got.len() < 15 {
@@ -662,11 +855,11 @@ mod tests {
     #[tokio::test]
     async fn bridge_ends_when_client_closes() {
         let port = echo_server().await;
-        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None }).await.unwrap();
+        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None, ..Default::default() }).await.unwrap();
         let (otx, _orx) = mpsc::unbounded_channel();
         let mut sink = sink_of(otx);
         let mut src = stream::iter(vec![Ok::<_, ()>(Message::Close(None))]).chain(stream::pending());
-        tokio::time::timeout(Duration::from_secs(5), relay(&mut sink, &mut src, tcp)).await.expect("relay must stop on close");
+        tokio::time::timeout(Duration::from_secs(5), relay(&mut sink, &mut src, tcp, None)).await.expect("relay must stop on close");
     }
 
     #[tokio::test]
@@ -677,21 +870,21 @@ mod tests {
             let (s, _) = l.accept().await.unwrap();
             drop(s);
         });
-        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None }).await.unwrap();
+        let tcp = connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port, via: None, ..Default::default() }).await.unwrap();
         let (otx, _orx) = mpsc::unbounded_channel();
         let mut sink = sink_of(otx);
         let mut src = stream::pending::<Result<Message, ()>>();
-        tokio::time::timeout(Duration::from_secs(5), relay(&mut sink, &mut src, tcp)).await.expect("relay must stop on tcp EOF");
+        tokio::time::timeout(Duration::from_secs(5), relay(&mut sink, &mut src, tcp, None)).await.expect("relay must stop on tcp EOF");
     }
 
 
     #[test]
     fn console_through_the_node() {
         let hv = crate::types::Hv { id: "n".into(), name: "h2".into(), uri: "qemu+ssh://kisakay@192.168.10.2/system".into(), ssh: "kisakay@192.168.10.2".into(), pool: "images".into(), remote: true };
-        let a = ssh_w_args(&hv, &ConsoleTarget { host: "127.0.0.1".into(), port: 5901, via: Some(hv.clone()) });
+        let a = ssh_w_args(&hv, &ConsoleTarget { host: "127.0.0.1".into(), port: 5901, via: Some(hv.clone()), ..Default::default() });
         assert_eq!(&a[a.len() - 3..], ["-W", "127.0.0.1:5901", "kisakay@192.168.10.2"], "{a:?}");
         assert!(a.iter().any(|x| x == "ExitOnForwardFailure=yes") && a[0] == "ssh");
-        let v6 = ssh_w_args(&hv, &ConsoleTarget { host: "[fd00::1]".into(), port: 5900, via: None });
+        let v6 = ssh_w_args(&hv, &ConsoleTarget { host: "[fd00::1]".into(), port: 5900, via: None, ..Default::default() });
         assert!(v6.contains(&"[fd00::1]:5900".to_string()), "{v6:?}");
         // Wildcard listens are the node's loopback (reached from the node).
         for l in ["", "0.0.0.0", "::", "[::]", " 0.0.0.0 "] {
@@ -702,10 +895,10 @@ mod tests {
     }
     #[tokio::test]
     async fn invalid_targets_rejected() {
-        assert!(connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port: 0, via: None }).await.is_err());
-        assert!(connect_target(&ConsoleTarget { host: " ".into(), port: 5900, via: None }).await.is_err());
-        assert!(!valid_target(&ConsoleTarget { host: "a/b".into(), port: 5900, via: None }));
-        assert!(valid_target(&ConsoleTarget { host: "[fd00::1]".into(), port: 5900, via: None }));
+        assert!(connect_target(&ConsoleTarget { host: "127.0.0.1".into(), port: 0, via: None, ..Default::default() }).await.is_err());
+        assert!(connect_target(&ConsoleTarget { host: " ".into(), port: 5900, via: None, ..Default::default() }).await.is_err());
+        assert!(!valid_target(&ConsoleTarget { host: "a/b".into(), port: 5900, via: None, ..Default::default() }));
+        assert!(valid_target(&ConsoleTarget { host: "[fd00::1]".into(), port: 5900, via: None, ..Default::default() }));
     }
 
     #[test]

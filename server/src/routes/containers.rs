@@ -310,7 +310,7 @@ async fn per_container(c: &Ctx, seg0: &str, rest: &str) -> Handled {
             done(&json!({ "ok": true }))
         }
         ("/shell-ticket", &Method::POST) => {
-            let ticket = tickets::SHELL.issue(VmTicket { name: id.clone(), hv: hv.name.clone() }, 60_000);
+            let ticket = tickets::SHELL.issue(VmTicket { name: id.clone(), hv: hv.name.clone(), grant: tickets::Grant::of(c.role, c.user_id(), &id) }, 60_000);
             c.audit("ct-shell", &t, "shell ticket");
             done(&json!({ "ok": true, "ticket": ticket, "path": format!("/ws/ct-shell?name={}&ticket={ticket}", enc_component(&id)) }))
         }
