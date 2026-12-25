@@ -697,6 +697,16 @@ pub fn reattachable_nic(block: &str) -> String {
     out
 }
 
+/// An interface element with `clean-traffic` pinned to `ip`, inserted before
+/// its `<address>` (or at the end). The element must not have a filter yet.
+pub fn with_clean_traffic(block: &str, ip: &str) -> String {
+    let f = format!("<filterref filter='clean-traffic'><parameter name='IP' value='{ip}'/></filterref>");
+    match block.find("<address") {
+        Some(i) => format!("{}{f}{}", &block[..i], &block[i..]),
+        None => block.replacen("</interface>", &format!("{f}</interface>"), 1),
+    }
+}
+
 /// `nic_xml` at a given PCI address (the slot of the NIC it replaces).
 pub fn nic_xml_at(network: &str, mac: &str, filter_ip: Option<&str>, address: Option<&str>) -> String {
     let x = nic_xml(network, mac, filter_ip);
@@ -959,8 +969,34 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
             return Err(bad(x, 500));
         }
     }
-    if existing.is_some() {
-        out.warnings.push(format!("the VM already had a NIC on {} (kept as is, no anti-spoofing filter added by KisaVM)", e.network));
+    if let Some(i) = &existing {
+        // A NIC already on the edge network (VM created there, or set up by
+        // hand) gets the anti-spoofing filter too, pinned to its address:
+        // without it the tenant can claim a neighbour's IP or the gateway
+        // (audit 2026-12-25: vps-mianzo had none).
+        let x = virsh(hv, &["dumpxml", "--inactive", vm]).await;
+        let block = if x.ok() { dom_nic_block(&x.out, &i.mac) } else { None };
+        match block.as_deref().map(|b| (b, b.contains("<filterref"))) {
+            Some((_, true)) => out.anti_spoof = true,
+            Some((b, false)) if has_clean_traffic(hv).await => {
+                let pinned = with_clean_traffic(&reattachable_nic(b), &internal_s);
+                let res = match TmpXml::new(&pinned) {
+                    Ok(t) => {
+                        let p = t.path();
+                        let mut args = vec!["update-device", vm, p.as_str()];
+                        args.extend(persist_flags(live));
+                        let r = virsh(hv, &args).await;
+                        if r.ok() { Ok(()) } else { Err(err_of(&r, "anti-spoofing filter (update-device)")) }
+                    }
+                    Err(x) => Err(x),
+                };
+                match res {
+                    Ok(()) => out.anti_spoof = true,
+                    Err(x) => out.warnings.push(format!("the NIC on {} has NO anti-spoofing filter: {x}", e.network)),
+                }
+            }
+            _ => out.warnings.push(format!("the NIC on {} has NO anti-spoofing filter (clean-traffic unavailable or NIC definition unreadable)", e.network)),
+        }
     }
     if live && existing.is_none() && swap.is_none() {
         out.warnings.push("the NIC was hot-plugged: the guest must bring it up with DHCP (or reboot)".into());
@@ -1183,6 +1219,15 @@ mod tests {
         assert!(lease_shortage("pub-m", &sn, &wide, 1).is_none());
         // No range at all: nothing can be leased.
         assert!(lease_shortage("pub-m", &sn, &netxml(&[], &[]), 1).is_some());
+    }
+
+    #[test]
+    fn clean_traffic_insertion() {
+        let b = "<interface type='network'><mac address='m'/><source network='pub-m'/><model type='virtio'/><address type='pci' slot='0x03'/></interface>";
+        let x = with_clean_traffic(b, "10.7.1.2");
+        assert!(x.contains("<model type='virtio'/><filterref filter='clean-traffic'><parameter name='IP' value='10.7.1.2'/></filterref><address"), "{x}");
+        let y = with_clean_traffic("<interface type='network'><mac address='m'/></interface>", "10.7.1.3");
+        assert!(y.ends_with("<parameter name='IP' value='10.7.1.3'/></filterref></interface>"), "{y}");
     }
 
     #[test]

@@ -111,7 +111,18 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
     let network = check_network(c, b).await?;
     let nets: Vec<String> = match saved {
         Some(nics) => nics.iter().map(crate::pubip::saved_nic_arg).collect(),
-        None => vec![default_net_arg(&network)],
+        None => {
+            // A VM created straight on an edge network (tenant subnet) gets
+            // the anti-spoofing filter from its first boot; the IP is pinned
+            // when its public IP is assigned.
+            let edge_net = network != "default"
+                && udb().is_some_and(|d| d.list_edges().unwrap_or_default().iter().any(|e| e.node == c.hv.name && e.network == network));
+            let mut a = default_net_arg(&network);
+            if edge_net {
+                a.push_str(",filterref=clean-traffic");
+            }
+            vec![a]
+        }
     };
     let net_tag = match saved {
         Some(nics) => format!("kept[{}]", nics.iter().map(|n| format!("{}:{}", n.source, n.mac)).collect::<Vec<_>>().join(" ")),

@@ -168,6 +168,9 @@ async fn e2e_public_ips() {
     let before = read(st.join("calls.log")).lines().count();
     let r = srv.k("POST", "/api/vms/legacy-vm/public-ip", Some(json!({"address":"11.22.35.9"}))).await;
     c.ok(r["ok"] == true && r["assignment"]["internal"] == "10.99.1.2" && r["assignment"]["nicAdded"] == false && r["assignment"]["live"] == true, format!("takeover: existing reservation reused {r}"));
+    c.ok(r["assignment"]["antiSpoof"] == true, "takeover: the NIC set up by hand gets the anti-spoofing filter");
+    let lx = read(st.join("nic-legacy-vm-52:54:00:00:00:02.xml"));
+    c.ok(lx.contains("<filterref filter='clean-traffic'><parameter name='IP' value='10.99.1.2'/></filterref>") && !lx.contains("vnet9") && !lx.contains("alias"), format!("takeover: filter pinned to its address with update-device {lx}"));
     let new_calls: Vec<String> = read(st.join("calls.log")).lines().skip(before).map(String::from).collect();
     c.ok(!new_calls.iter().any(|l| l.starts_with("net-update") || l.starts_with("attach-device")), "takeover: neither reservation nor card added");
     c.ok(state_json(&st)["mappings"] == json!([{"public":"11.22.35.9","internal":"10.99.1.2"}]), "resume: relay up to date");
