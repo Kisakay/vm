@@ -189,6 +189,10 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
                     400,
                 ));
             }
+            // An overlay smaller than its base was accepted: the guest saw a
+            // disk cut short of its own partition table (GPT backup header
+            // past the end, root filesystem larger than the device).
+            check_not_smaller(&disk, vol_capacity(hv, &pool, &img.vol).await, &img.label)?;
             virsh(hv, &["vol-create-as", &pool, &vol, &disk, "--format", "qcow2", "--backing-vol", &img.vol, "--backing-vol-format", "qcow2"]).await
         } else {
             virsh(hv, &["vol-create-as", &pool, &vol, &disk, "--format", "qcow2"]).await
@@ -272,6 +276,7 @@ async fn create_vm(c: &Ctx, b: &Value, pending: Option<&str>, saved: Option<&[Sa
         // the TS created the overlay WITHOUT a size, so a local cloud
         // VM got the base image's ~3 GB disk whatever `diskSize` said
         // (the remote path passes the size to vol-create-as).
+        check_not_smaller(&disk, file_capacity(&base).await, &img.label)?;
         run(&cloud_overlay_args(&base, &disk_path, &disk)).await
     } else {
         run(&s(&["qemu-img", "create", "-f", "qcow2", &disk_path, &disk])).await
@@ -368,6 +373,34 @@ pub fn cloud_overlay_args(base: &str, disk_path: &str, size: &str) -> Vec<String
 /// where `POST /api/cloud-images/fetch` puts it - else in `ISO_DIR` (older
 /// installs); before, only `ISO_DIR` was looked at, so a base fetched from
 /// the panel into a pool elsewhere was listed as present but refused.
+/// An overlay smaller than its base was accepted: the guest saw a disk cut
+/// short of its own partition table (GPT backup header past the end, root
+/// filesystem larger than the device). Unknown base size: let it through.
+pub fn check_not_smaller(disk: &str, base: Option<u64>, label: &str) -> Result<(), ApiError> {
+    match base {
+        Some(b) if size_bytes(disk) < b => Err(bad(format!("disk too small for {label}: at least {} GiB (size of the base image)", b.div_ceil(1 << 30)), 400)),
+        _ => Ok(()),
+    }
+}
+
+/// Virtual size of a local image file (`qemu-img info`), None when unknown.
+async fn file_capacity(path: &str) -> Option<u64> {
+    let r = run(&s(&["qemu-img", "info", "-U", "--output=json", path])).await;
+    if !r.ok() {
+        return None;
+    }
+    serde_json::from_str::<Value>(&r.out).ok()?.get("virtual-size")?.as_u64().filter(|c| *c > 0)
+}
+
+/// Virtual size of a volume (`vol-info --bytes`), None when unknown.
+async fn vol_capacity(hv: &Hv, pool: &str, vol: &str) -> Option<u64> {
+    let r = virsh(hv, &["vol-info", "--bytes", "--pool", pool, vol]).await;
+    if !r.ok() {
+        return None;
+    }
+    crate::parse::virsh::parse_pool_info(&r.out).map(|u| u.capacity).filter(|c| *c > 0)
+}
+
 async fn cloud_base_path(hv: &Hv, pool: &str, img: &crate::parse::CloudImage) -> Option<String> {
     if hv.remote {
         storage::refresh_pool(hv, pool).await;
@@ -686,9 +719,21 @@ fn busy_check(hv: &Hv, vm: &str) -> Result<(), ApiError> {
     if storage::is_busy(hv, vm) { Err(bad(BUSY_MSG, 409)) } else { Ok(()) }
 }
 
+/// All digits: what virsh resolves as a running domain's ID before any name.
+pub fn is_domain_id(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
 async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
     let Some(input) = pct_decode(seg0).filter(|s| valid_name(s)) else { return Err(bad("invalid VM name", 400)) };
     let name = vm_id_of(&input);
+    // virsh tries a numeric argument as a domain ID first: `/api/vms/3/stop`
+    // (no VM named "3" in the panel) destroyed whatever domain had ID 3.
+    // Domains KisaVM creates are uuids; a numeric display name was resolved
+    // just above, so what is still numeric here is never ours.
+    if is_domain_id(&name) {
+        return Err(bad("VM not found (a numeric name is a libvirt domain ID)", 404));
+    }
     let dname = vm_disp(&name);
     let t = format!("{}{dname}", c.t);
     let hv = &c.hv;
@@ -1500,6 +1545,12 @@ pub fn clean_schedules(list: &[Value]) -> Result<Vec<ScheduleEntry>, &'static st
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn numeric_names_are_domain_ids() {
+        assert!(is_domain_id("3") && is_domain_id("0042"));
+        assert!(!is_domain_id("") && !is_domain_id("web-3") && !is_domain_id("0b9e4c1a-0000-4000-8000-000000000001"));
+    }
+
     use super::*;
 
     #[test]

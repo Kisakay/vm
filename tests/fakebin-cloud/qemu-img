@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# fake qemu-img: records, touches the last arg (output file)
+# fake qemu-img: records, touches the last arg (output file); `info` reports
+# base images as 3 GiB virtual (debian genericcloud), anything else 20 GiB.
 ST="${FAKE_STATE:-/tmp/fake-cloud-state}"
 mkdir -p "$ST"
 printf '%s\n' "$@" >> "$ST/qemu-img.log"
 if [ "$1" = "create" ]; then touch "${@: -1}"; fi
+if [ "$1" = "info" ]; then
+  case "${@: -1}" in */base-*) echo '{"virtual-size": 3221225472, "format": "qcow2"}' ;; *) echo '{"virtual-size": 21474836480, "format": "qcow2"}' ;; esac
+fi
 exit 0

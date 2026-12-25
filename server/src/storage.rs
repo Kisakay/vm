@@ -11,10 +11,10 @@ use crate::db::{udb, vm_disp};
 use crate::exec::virsh;
 use crate::hv::audit_prefix;
 use crate::jobs;
-use crate::parse::{local_now, parse_hv_pool_path, parse_pool_list, parse_snapshot_list};
+use crate::parse::{local_now, parse_hv_pool_path, parse_pool_list};
 use crate::types::Hv;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
@@ -753,6 +753,46 @@ pub fn auto_snapshot_victims(names: &[String], keep: u32) -> Vec<String> {
     auto.into_iter().skip(keep.max(1) as usize).cloned().collect()
 }
 
+/// `virsh snapshot-list <vm> --parent`: (name, parent). Rows are
+/// `name  YYYY-MM-DD HH:MM:SS +ZZZZ  state  [parent]`.
+pub fn parse_snapshot_parents(out: &str) -> Vec<(String, Option<String>)> {
+    out.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let date_ok = f.get(1).is_some_and(|d| d.len() == 10 && d.as_bytes()[4] == b'-');
+            (date_ok && (5..=6).contains(&f.len())).then(|| (f[0].to_string(), f.get(5).map(|p| p.to_string())))
+        })
+        .collect()
+}
+
+/// Auto snapshots to delete, in a deletable order. After a revert, the
+/// snapshot reverted to has two children and libvirt refuses to delete it
+/// ("deletion of external disk snapshot with multiple children snapshots not
+/// supported", seen on h2): the rotation failed on it every day for good
+/// while auto snapshots piled up. The abandoned branch's auto snapshots go
+/// first (newest first: leaves before parents), then `keep` applies to the
+/// current lineage. Manual snapshots are never touched.
+pub fn rotation_plan(rows: &[(String, Option<String>)], current: Option<&str>, keep: u32) -> Vec<String> {
+    let parent: HashMap<&str, &str> = rows.iter().filter_map(|(n, p)| p.as_deref().map(|p| (n.as_str(), p))).collect();
+    let mut lineage: HashSet<&str> = HashSet::new();
+    let mut cur = current;
+    while let Some(c) = cur {
+        if !lineage.insert(c) {
+            break;
+        }
+        cur = parent.get(c).copied();
+    }
+    let all: Vec<String> = rows.iter().map(|(n, _)| n.clone()).collect();
+    if current.is_none() || lineage.is_empty() {
+        return auto_snapshot_victims(&all, keep);
+    }
+    let mut dead: Vec<String> = all.iter().filter(|n| is_auto_snapshot(n) && !lineage.contains(n.as_str())).cloned().collect();
+    dead.sort();
+    dead.reverse();
+    let live: Vec<String> = all.iter().filter(|n| lineage.contains(n.as_str())).cloned().collect();
+    dead.into_iter().chain(auto_snapshot_victims(&live, keep)).collect()
+}
+
 pub fn auto_snapshot_name() -> String {
     let d = local_now();
     format!("auto-{:04}{:02}{:02}-{:02}{:02}", d.year, d.month, d.day, d.hour, d.minute)
@@ -776,12 +816,13 @@ pub async fn run_auto_snapshot(hv: &Hv, vm: &str, keep: u32) {
     }
     audit("snapshot", &target, &format!("scheduled {snap} ok"), None);
     notify("vm.snapshot", serde_json::json!({ "hv": hv.name, "vm": dname, "snapshot": snap, "ok": true, "scheduled": true }));
-    let ls = virsh(hv, &["snapshot-list", vm]).await;
+    let ls = virsh(hv, &["snapshot-list", vm, "--parent"]).await;
     if !ls.ok() {
         return;
     }
-    let names: Vec<String> = parse_snapshot_list(&ls.out).into_iter().map(|s| s.name).collect();
-    for old in auto_snapshot_victims(&names, keep) {
+    let cur = virsh(hv, &["snapshot-current", vm, "--name"]).await;
+    let current = cur.ok().then(|| cur.out.trim().to_string()).filter(|c| !c.is_empty());
+    for old in rotation_plan(&parse_snapshot_parents(&ls.out), current.as_deref(), keep) {
         let del = virsh(hv, &["snapshot-delete", vm, &old]).await;
         audit("snapshot-delete", &target, &format!("{old} (auto rotation) -> {}", if del.ok() { "ok".to_string() } else { del.err }), None);
     }
@@ -793,6 +834,28 @@ mod tests {
 
     fn b(n: &str) -> Backup {
         Backup { name: n.into(), size: 1 }
+    }
+
+    #[test]
+    fn rotation_after_a_revert() {
+        // Real `snapshot-list --parent` layout (h2): a1 reverted to, a2 abandoned.
+        let out = " Name                   Creation Time               State           Parent\n\
+-----------------------------------------------------------------------------------------\n \
+auto-20261201-0300   2026-12-01 03:00:00 +0100   disk-snapshot\n \
+auto-20261202-0300   2026-12-02 03:00:00 +0100   disk-snapshot   auto-20261201-0300\n \
+manual               2026-12-02 12:00:00 +0100   disk-snapshot   auto-20261202-0300\n \
+auto-20261203-0300   2026-12-03 03:00:00 +0100   disk-snapshot   auto-20261201-0300\n \
+auto-20261204-0300   2026-12-04 03:00:00 +0100   disk-snapshot   auto-20261203-0300\n";
+        let rows = parse_snapshot_parents(out);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0], ("auto-20261201-0300".to_string(), None));
+        assert_eq!(rows[4].1.as_deref(), Some("auto-20261203-0300"));
+        // Abandoned branch: its auto snapshot first (manual kept), then the
+        // oldest of the current lineage beyond keep=2.
+        assert_eq!(rotation_plan(&rows, Some("auto-20261204-0300"), 2), ["auto-20261202-0300", "auto-20261201-0300"]);
+        assert_eq!(rotation_plan(&rows, Some("auto-20261204-0300"), 7), ["auto-20261202-0300"]);
+        // No current snapshot known: the old rule.
+        assert_eq!(rotation_plan(&rows, None, 3), ["auto-20261201-0300"]);
     }
 
     #[test]

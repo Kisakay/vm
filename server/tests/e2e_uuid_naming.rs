@@ -80,6 +80,9 @@ async fn e2e_uuid_naming() {
     }
     c.ok(ssh_connect(ssh_port, "web-prod", &client).await.is_err_and(|e| e == "auth refused"), "SSH display refused (uuid required)");
 
+    // 5b. A numeric name is a libvirt domain ID for virsh: never sent to it.
+    let n = srv.k("POST", "/api/vms/1/action", Some(json!({ "action": "destroy" }))).await;
+    c.ok(n["ok"] != true && n["error"].as_str().is_some_and(|e| e.contains("domain ID")), format!("numeric VM name refused, never a domain ID ({n})"));
     // 6. Serial ticket via display, WS working.
     let tick = srv.k("POST", "/api/vms/web-prod/serial-ticket", Some(json!({}))).await;
     c.ok(tick["ok"] == true && tick["path"].is_string(), "serial ticket via display");

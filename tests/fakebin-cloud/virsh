@@ -54,6 +54,8 @@ case "$1" in
     done
     [ -f "$ST/vols/$vol" ] || { echo "error: no storage vol" >&2; exit 1; }
     echo "Name: $vol"
+    # Base images: 3 GiB virtual (debian genericcloud); anything else 20 GiB.
+    case "$vol" in base-*) echo "Capacity:       3221225472 bytes" ;; *) echo "Capacity:       21474836480 bytes" ;; esac
     ;;
   vol-create-as)
     # vol-create-as POOL VOL CAP ... [--backing-vol B --backing-vol-format F]

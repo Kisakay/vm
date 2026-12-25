@@ -132,6 +132,10 @@ async fn e2e_cloud() {
         c.ok(n_dl(&dl_after) == n_dl(&dl_before), "no job started when the pool is not writable");
     }
 
+    // 2b. Disk smaller than the base image (3 GiB): refused before any volume exists.
+    let small = srv.k("POST", "/api/vms", Some(json!({ "name": "tiny", "method": "cloud", "diskSize": "2G", "memory": "1G", "cpu": 1, "cloud": cloud(json!({ "hostname": "tiny" })) }))).await;
+    c.ok(small["ok"] != true && small["error"].as_str().is_some_and(|e| e.contains("at least 3 GiB")), format!("disk smaller than the base image → 400 ({small})"));
+    c.ok(!std::fs::read_to_string(state.join("calls.log")).unwrap_or_default().contains("tiny"), "no volume created for the refused VM");
     // 3. Cloud creation OK.
     let created = srv.k("POST", "/api/vms", Some(json!({ "name": "web-prod", "method": "cloud", "diskSize": "20G", "memory": "2G", "cpu": 1, "cloud": cloud(json!({})) }))).await;
     let vm_id = created["id"].as_str().unwrap_or_default().to_string();
@@ -173,7 +177,8 @@ async fn e2e_cloud() {
     c.ok(has("--import") && !has("--cdrom"), "--import without --cdrom ISO");
     c.ok(vi_args.iter().any(|a| a.starts_with("path=") && a.contains("-seed.iso") && a.contains("device=cdrom")), "seed attached as cdrom");
     c.ok(has("--serial") && has("--console"), "serial kept");
-    c.ok(vi_args.iter().any(|a| a.starts_with("path=") && a.ends_with(".qcow2,format=qcow2")), "overlay disk");
+    c.ok(vi_args.iter().any(|a| a.starts_with("path=") && a.ends_with(".qcow2,format=qcow2,bus=virtio,discard=unmap")), "overlay disk on virtio with discard (never IDE)");
+    c.ok(vi_args.windows(2).any(|w| w[0] == "--machine" && w[1] == "q35") && vi_args.windows(2).any(|w| w[0] == "--os-variant" && w[1] == "linux2024"), "cloud import: q35 + generic modern Linux");
 
     // 6. Overlay: backing to the base (qemu-img -b locally, --backing-vol remotely).
     let qemu_log = lines(state.join("qemu-img.log"));

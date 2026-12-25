@@ -83,10 +83,19 @@ pub fn parse_disk_to_g(s: &str) -> Result<String, String> {
     if n <= 0.0 {
         return Err(err());
     }
-    Ok(match unit {
-        Some(_) => t.clone(),
-        None => format!("{t}G"),
-    })
+    // Whole MiB, written as G when exact: virsh and qemu-img take integers
+    // only, so `1.5G` used to reach `vol-create-as … 1.5G` and fail (500).
+    let mib = match unit {
+        Some('G') | None => n * 1024.0,
+        Some('M') => n,
+        _ => n / 1024.0,
+    }
+    .ceil();
+    if !(1.0..=(64u64 << 20) as f64).contains(&mib) {
+        return Err(format!("invalid disk size: {t} (1M to 64T)"));
+    }
+    let mib = mib as u64;
+    Ok(if mib % 1024 == 0 { format!("{}G", mib / 1024) } else { format!("{mib}M") })
 }
 
 /// Bytes of a normalized size (`20G`, `512M`, `64K`).
@@ -424,8 +433,18 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
         "--vcpus".into(),
         s.vcpus.to_string(),
         "--disk".into(),
-        s.disk.clone(),
+        // A cloud image has no installer for virt-install to detect: the OS
+        // stayed "unknown", hence an i440fx machine and an emulated IDE disk
+        // (slow, no discard: freed blocks never went back to the pool).
+        // Every cloud image KisaVM imports is a modern Linux.
+        match s.media {
+            Media::CloudSeed(_) => format!("{},bus=virtio,discard=unmap", s.disk),
+            Media::Cdrom(_) => s.disk.clone(),
+        },
     ]);
+    if matches!(s.media, Media::CloudSeed(_)) {
+        a.extend(["--machine".into(), "q35".into()]);
+    }
     match &s.media {
         Media::Cdrom(iso) => a.extend(["--cdrom".into(), iso.clone()]),
         Media::CloudSeed(seed) => a.extend(["--import".into(), "--disk".into(), format!("path={seed},device=cdrom")]),
@@ -442,7 +461,9 @@ pub fn virt_install_args(s: &InstallSpec) -> Vec<String> {
         // (`balloon.usable`), else the panel only sees the allocation.
         "model=virtio,freePageReporting=on,stats.period=10",
         "--os-variant",
-        "detect=on,require=off",
+        // An ISO is detected (Windows keeps its SATA disk); a cloud image is
+        // a generic recent Linux (virtio devices).
+        if matches!(s.media, Media::CloudSeed(_)) { "linux2024" } else { "detect=on,require=off" },
         "--graphics",
         &format!("vnc,listen={}", s.vnc_listen),
         "--video",
@@ -679,9 +700,11 @@ mod tests {
     fn disk_sizes() {
         assert_eq!(parse_disk_to_g("140G").as_deref(), Ok("140G"));
         assert_eq!(parse_disk_to_g("20").as_deref(), Ok("20G"));
-        assert_eq!(parse_disk_to_g(" 512 m").as_deref(), Ok("512M"));
-        assert_eq!(parse_disk_to_g("1.5G").as_deref(), Ok("1.5G"));
-        for bad in [".", ".G", "0", "0G", "1.2.3G", "G", "", "10T", "-1G"] {
+        assert_eq!(parse_disk_to_g("1.5G").as_deref(), Ok("1536M"), "virsh/qemu-img take integers only");
+        assert_eq!(parse_disk_to_g("1048576K").as_deref(), Ok("1G"));
+        assert_eq!(parse_disk_to_g("0.1M").as_deref(), Ok("1M"), "rounded up, never to 0");
+        assert_eq!(parse_disk_to_g("2048M").as_deref(), Ok("2G"));
+        for bad in [".", ".G", "0", "0G", "1.2.3G", "G", "", "10T", "-1G", "70000G"] {
             assert!(parse_disk_to_g(bad).is_err(), "{bad}");
         }
         assert_eq!(size_bytes("2G"), 2 * 1024 * 1024 * 1024);
@@ -779,7 +802,14 @@ mod tests {
         let local = InstallSpec { connect: None, media: Media::CloudSeed("/isos/0b9e-seed.iso".into()), disk: "path=/img/0b9e.qcow2,format=qcow2".into(), ..spec };
         let b = virt_install_args(&local);
         assert_eq!(b[1], "--name");
-        assert_eq!(&b[9..12], ["--import", "--disk", "path=/isos/0b9e-seed.iso,device=cdrom"]);
+        assert_eq!(b[8], "path=/img/0b9e.qcow2,format=qcow2,bus=virtio,discard=unmap", "cloud disk: virtio + discard, never IDE");
+        assert_eq!(&b[9..11], ["--machine", "q35"]);
+        assert_eq!(&b[11..14], ["--import", "--disk", "path=/isos/0b9e-seed.iso,device=cdrom"]);
+        let ov = b.iter().position(|x| x == "--os-variant").unwrap();
+        assert_eq!(b[ov + 1], "linux2024", "cloud image: nothing to detect, generic modern Linux");
+        let ov = a.iter().position(|x| x == "--os-variant").unwrap();
+        assert_eq!(a[ov + 1], "detect=on,require=off", "ISO: detected (Windows keeps SATA)");
+        assert!(!a.contains(&"q35".to_string()));
         assert!(!b.contains(&"--cdrom".to_string()));
     }
 
