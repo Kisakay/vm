@@ -26,7 +26,20 @@ ct_json() {
 
 case "$1" in
   info) echo "config: {}"; echo "api_version: \"1.0\"" ;;
+  profile) [ "$2 $3 $4 $5 $6" = "device get default root pool" ] || die "unexpected profile call"; echo default ;;
+  operation)
+    # A launch still running in the daemon (see launch-late below).
+    sep=""; printf '['
+    for f in "$ST"/../op-*; do
+      [ -e "$f" ] || continue
+      printf '%s{"status":"Running","resources":{"instances":["/1.0/instances/%s"]}}' "$sep" "${f##*/op-}"; sep=","
+    done
+    printf ']\n' ;;
   query)
+    if [ "$2" = "/1.0/storage-pools/default/resources" ]; then
+      total=$(cat "$ST/../pool-total" 2>/dev/null || echo 214748364800)
+      printf '{"inodes":{"total":0,"used":0},"space":{"total":%s,"used":1073741824}}\n' "$total"; exit 0
+    fi
     # /1.0/metrics: 20 MiB of disk cache per started container (usage 50 MiB).
     [ "$2" = "/1.0/metrics" ] || die "fake-incus: unexpected query: $*"
     echo "# TYPE incus_memory_Cached_bytes gauge"
@@ -49,6 +62,13 @@ case "$1" in
     [ -n "$n" ] || die "missing name"
     [ -d "$ST/$n" ] && die "Instance already exists"
     case "$img" in images:*) ;; *) die "bad image $img" ;; esac
+    if [ -e "$ST/../launch-late" ]; then
+      # The client gave up (timeout) but the daemon goes on and creates the
+      # instance a moment later.
+      touch "$ST/../op-$n"
+      ( sleep 1; mkdir -p "$ST/$n/snaps"; put "$n" status Running; put "$n" image "fake late"; put "$n" cpu 1; put "$n" mem 1MiB; put "$n" size 1GiB; echo "late-created $n" >> "$ST/../incus.log"; rm -f "$ST/../op-$n" ) >/dev/null 2>&1 &
+      die "timeout"
+    fi
     mkdir -p "$ST/$n/snaps"
     put "$n" status Running; put "$n" image "fake ${img#images:}"; put "$n" cpu ""; put "$n" mem ""; put "$n" size ""
     while [ $# -gt 0 ]; do

@@ -168,14 +168,34 @@ async fn create(c: &Ctx) -> Handled {
     }
     let hv = &c.hv;
     let id = spec.id.clone();
+    if let Some(free) = incus::pool_free(hv).await
+        && spec.disk_bytes > free
+    {
+        if let Some(d) = db {
+            let _ = d.delete_vm_name(&id);
+        }
+        return Err(bad(format!("not enough space in the storage pool: {} GiB free, {} requested", free >> 30, spec.disk_bytes.div_ceil(1 << 30)), 409));
+    }
     let args = launch_args(&spec);
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     let r = incus::incus_t(hv, &argv, LAUNCH_TIMEOUT).await;
     if !r.ok() {
-        // A half-created instance (image fetched, start failed) must not linger.
-        let _ = incus::incus(hv, &["delete", "--force", &id]).await;
-        if let Some(d) = db {
-            let _ = d.delete_vm_name(&id);
+        // A half-created instance (image fetched, start failed) must not
+        // linger, nor one a timed-out launch creates later: the name stays
+        // reserved until the instance is gone with no operation left on it.
+        if incus::reap_failed_launch(hv, &id, 1).await {
+            if let Some(d) = db {
+                let _ = d.delete_vm_name(&id);
+            }
+        } else {
+            let (hv, id) = (hv.clone(), id.clone());
+            tokio::spawn(async move {
+                let clean = incus::reap_failed_launch(&hv, &id, 120).await;
+                if clean && let Some(d) = udb() {
+                    let _ = d.delete_vm_name(&id);
+                }
+                crate::audit::audit("ct-create", &id, &if clean { "late instance of a failed launch removed".to_string() } else { "failed launch: instance still present after 30 min, delete it by hand".to_string() }, None);
+            });
         }
         c.audit("ct-create", &format!("{}{display}", c.t), &format!("FAILED: {}", r.msg()));
         return Err(incus_err(&r, "incus launch"));
@@ -387,6 +407,11 @@ async fn limits(c: &Ctx, id: &str, t: &str) -> Handled {
         let cur_bytes = (cur.disk_gib as u64) * 1024 * 1024 * 1024;
         if cur.disk_gib > 0 && nb <= cur_bytes {
             return Err(bad(format!("new disk size must exceed the current one ({} GiB) - shrinking is unsupported", cur.disk_gib), 400));
+        }
+        if let Some(free) = incus::pool_free(hv).await
+            && nb.saturating_sub(cur_bytes) > free
+        {
+            return Err(bad(format!("not enough space in the storage pool: {} GiB free", free >> 30), 409));
         }
     }
     let mut applied: Vec<String> = Vec::new();

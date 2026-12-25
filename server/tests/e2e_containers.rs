@@ -30,7 +30,7 @@ async fn e2e_containers() {
         let seed = Seed::create(&db);
         seed.user(email, PASSWORD)
     };
-    let srv = Server::start(t.path(), ServerOpts::new("d".repeat(40)).fakebin("fakebin-incus").users_db(&db).env("FAKE_STATE", &state)).await;
+    let srv = Server::start(t.path(), ServerOpts::new("d".repeat(40)).fakebin("fakebin-incus").users_db(&db).env("FAKE_STATE", &state).env("INCUS_REAP_MS", "200")).await;
     let mut c = Checks::new();
 
     // 1. Node capacity.
@@ -186,6 +186,49 @@ async fn e2e_containers() {
     // The display is reusable after deletion.
     let again = srv.k("POST", "/api/containers", Some(json!({ "name": "web-ct", "image": "alpine/3.22", "cpu": 1, "memory": "256M", "disk": "2G" }))).await;
     c.ok(again["ok"] == true && again["container"]["id"] != id.as_str(), "display reusable, new id");
+    // 12. Pool capacity: a disk larger than the free space is refused (pool 5 GiB, 1 used).
+    std::fs::write(state.join("pool-total"), (5u64 << 30).to_string()).unwrap();
+    let big = srv.k("POST", "/api/containers", Some(json!({ "name": "big-ct", "image": "alpine/3.22", "cpu": 1, "memory": "256M", "disk": "10G" }))).await;
+    c.ok(big["ok"] != true && big["error"].as_str().is_some_and(|e| e.contains("4 GiB free")), format!("disk over the pool's free space → 409 ({big})"));
+    c.ok(!std::fs::read_to_string(state.join("incus.log")).unwrap_or_default().contains("big-ct"), "nothing launched");
+    let grow = srv.k("PUT", "/api/containers/web-ct/limits", Some(json!({ "disk": "20G" }))).await;
+    c.ok(grow["ok"] != true && grow["error"].as_str().is_some_and(|e| e.contains("free")), format!("resize over the pool's free space → 409 ({grow})"));
+    std::fs::remove_file(state.join("pool-total")).unwrap();
+    // 13. A launch that times out client-side while the daemon goes on: the
+    // instance appearing later is reaped, the name released afterwards.
+    std::fs::write(state.join("launch-late"), "").unwrap();
+    let log_at = std::fs::read_to_string(state.join("incus.log")).unwrap_or_default().len();
+    let late = srv.k("POST", "/api/containers", Some(json!({ "name": "late-ct", "image": "alpine/3.22", "cpu": 1, "memory": "256M", "disk": "2G" }))).await;
+    c.ok(late["ok"] != true, "launch failure reported");
+    std::fs::remove_file(state.join("launch-late")).unwrap();
+    let new_log = || std::fs::read_to_string(state.join("incus.log")).unwrap_or_default()[log_at..].to_string();
+    let late_id = new_log().lines().find(|l| l.starts_with("launch ")).and_then(|l| l.split_whitespace().nth(2)).unwrap_or_default().to_string();
+    let mut appeared = false;
+    let mut reaped = false;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let exists = state.join("incus").join(&late_id).exists();
+        let log = new_log();
+        // Deleted AFTER it appeared (the delete right after the failure found nothing).
+        let after = log.split(&format!("late-created {late_id}")).nth(1);
+        appeared |= after.is_some();
+        let deleted_after = after.is_some_and(|a| a.lines().any(|l| l.trim() == format!("delete --force {late_id}")));
+        if !late_id.is_empty() && !exists && !state.join(format!("op-{late_id}")).exists() && deleted_after {
+            reaped = true;
+            break;
+        }
+    }
+    c.ok(!late_id.is_empty(), format!("late launch seen ({late_id})"));
+    c.ok(appeared && reaped, format!("late instance of a timed-out launch deleted once it appeared (appeared={appeared})"));
+    let mut reuse = Value::Null;
+    for _ in 0..20 {
+        reuse = srv.k("POST", "/api/containers", Some(json!({ "name": "late-ct", "image": "alpine/3.22", "cpu": 1, "memory": "256M", "disk": "2G" }))).await;
+        if reuse["ok"] == true {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    c.ok(reuse["ok"] == true, format!("name released once the instance is gone ({reuse})"));
     c.finish("e2e containers");
 }
 

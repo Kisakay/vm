@@ -601,6 +601,57 @@ pub async fn list(hv: &Hv) -> Result<Vec<CtInfo>, String> {
 }
 
 /// One container of `hv` (Ok(None) = no such instance).
+/// Free bytes of the storage pool new containers land in (the default
+/// profile's root device): `/1.0/storage-pools/<pool>/resources`. None when
+/// unknown (the launch is then not blocked on it).
+pub async fn pool_free(hv: &Hv) -> Option<u64> {
+    let p = incus(hv, &["profile", "device", "get", "default", "root", "pool"]).await;
+    let name = p.out.trim();
+    let pool = if p.ok() && !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) { name } else { "default" };
+    let r = incus(hv, &["query", &format!("/1.0/storage-pools/{pool}/resources")]).await;
+    if !r.ok() {
+        return None;
+    }
+    parse_pool_free(&r.out)
+}
+
+/// `space.total - space.used` of a pool resources document.
+pub fn parse_pool_free(out: &str) -> Option<u64> {
+    let v: Value = serde_json::from_str(out).ok()?;
+    let total = v["space"]["total"].as_u64().filter(|t| *t > 0)?;
+    Some(total.saturating_sub(v["space"]["used"].as_u64().unwrap_or(0)))
+}
+
+/// Is an Incus operation still working on instance `id`? A launch whose
+/// `ssh` was killed at LAUNCH_TIMEOUT keeps running in the daemon.
+pub async fn op_pending(hv: &Hv, id: &str) -> bool {
+    let r = incus(hv, &["operation", "list", "--format", "json"]).await;
+    r.ok() && r.out.contains(&format!("/instances/{id}\""))
+}
+
+/// After a failed launch: delete the instance whenever it shows up, until it
+/// is gone with no operation left on it. True = clean. The deletion right
+/// after the failure ran before a timed-out launch had created anything,
+/// and the instance appeared minutes later, running, with nobody's name on
+/// it (audit 2026-12-25).
+pub async fn reap_failed_launch(hv: &Hv, id: &str, rounds: u32) -> bool {
+    for i in 0..rounds {
+        if i > 0 {
+            tokio::time::sleep(*REAP_EVERY).await;
+        }
+        let _ = incus(hv, &["delete", "--force", id]).await;
+        if matches!(get(hv, id).await, Ok(None)) && !op_pending(hv, id).await {
+            return true;
+        }
+    }
+    false
+}
+
+/// Period of [`reap_failed_launch`] (`INCUS_REAP_MS`, e2e tests).
+static REAP_EVERY: LazyLock<Duration> = LazyLock::new(|| {
+    Duration::from_millis(std::env::var("INCUS_REAP_MS").ok().and_then(|v| v.parse().ok()).filter(|m| *m >= 50).unwrap_or(15_000))
+});
+
 pub async fn get(hv: &Hv, id: &str) -> Result<Option<CtInfo>, String> {
     Ok(list(hv).await?.into_iter().find(|c| c.id == id))
 }
@@ -754,6 +805,14 @@ incus_memory_RSS_bytes{name=\"web\",project=\"default\",type=\"container\"} 1\n"
         assert_eq!(r[dd - 1], "root@h");
         assert_eq!(&r[dd + 1..], ["'incus'", "'config'", "'set'", "'ct-1'", "'user.x=it'\\''s'"]);
         assert!(r.contains(&"BatchMode=yes".to_string()));
+    }
+
+    #[test]
+    fn pool_free_space() {
+        // Real h2 answer (btrfs loop file, 200 GiB).
+        assert_eq!(parse_pool_free(r#"{"inodes":{"total":0,"used":0},"space":{"total":214748364800,"used":530882560}}"#), Some(214217482240));
+        assert_eq!(parse_pool_free(r#"{"space":{"total":0}}"#), None);
+        assert_eq!(parse_pool_free("garbage"), None);
     }
 
     #[test]
