@@ -18,7 +18,7 @@ Internet ◀── edge VPS ◀─SNAT I→P─── wg tunnel ◀── tunnel
 
 1. Picks the internal address: the NIC's existing DHCP reservation if there is one, otherwise the lowest free host of the subnet (outside the dynamic DHCP range and other reservations). An admin can also type one.
 2. Node: `virsh net-update <net> add-last ip-dhcp-host "<host mac=… ip=…/>" --config --live`, and, if the VM has no NIC on that network, `virsh attach-device` of a virtio NIC with libvirt's `clean-traffic` filter (no MAC/IP/ARP spoofing) when the node has it. Persistent, and live too when the VM runs: the guest then has to bring the new interface up with DHCP (or reboot).
-3. Optionally, **public IP only** (dedicated): the VM's NICs on `default` are detached, so it can only go out through its public address. Release re-attaches one.
+3. Optionally, **public IP only** (dedicated): the VM's NICs on `default` are detached, so it can only go out through its public address. When it had exactly one, the edge NIC takes its PCI slot (detach first, attach at that address): the guest sees the same interface name (`ens3`, `enp1s0`…) and its existing DHCP configuration brings it up, instead of a new `ens7` it never configures. Release re-attaches one.
 4. Edge: KisaVM sends the edge's complete desired state (`{subnet, interfaces, [{public, internal}…]}`) to `sudo -n /usr/local/sbin/kisavm-edge apply`. The helper validates it again and loads its own nftables table atomically.
 
 Release does the reverse, **edge first** (the mapping disappears before the internal address can be reused). If the edge cannot be reached, nothing changes and the panel offers a forced release (node cleaned up, the edge keeps forwarding until its next successful **Sync**). Deleting a VM releases its address; reinstalling it keeps the address ([below](#reinstalling-a-vm-that-has-a-public-ip)); migrating a VM that has one is refused.
@@ -45,7 +45,7 @@ Example values: relay VPS `relay.example.net` with out interface `ens3`, WireGua
 
 The node must provide, for the tenant subnet (any distro can):
 
-- a **libvirt network** on the subnet, gateway `.1` on the bridge, MTU 1420 (tunnel), DHCP served by libvirt (a small dynamic range is fine, KisaVM pins addresses with host reservations), forward mode `open` or `route` (no NAT: the subnet must leave the node unchanged);
+- a **libvirt network** on the subnet, gateway `.1` on the bridge, MTU 1420 (tunnel), DHCP served by libvirt with a dynamic range **at least as large as the number of tenant VMs** (KisaVM pins each address with a host reservation, but libvirt sets dnsmasq's `dhcp-lease-max` to the size of the ranges only: with a one-address range the second tenant gets `DHCPNAK … no leases left`; KisaVM refuses an assignment the range cannot serve and prints the `virsh net-update` to run). Put the range at the top of the subnet, e.g. `.200-.250`: reserved addresses are allocated from the bottom, forward mode `open` or `route` (no NAT: the subnet must leave the node unchanged);
 - **policy routing**: traffic *from* the subnet goes into the WireGuard tunnel only (a dedicated routing table with the edge as default route, `ip rule from 10.99.1.0/24 lookup <table>`), never to the home LAN or the node's own default route;
 - **isolation**: tenants reach only the tunnel and the node's DHCP/DNS on the bridge; nothing towards the node's other networks or services;
 - the WireGuard peer for the edge on the node allows `0.0.0.0/0` (or at least the Internet) **from** the edge, since tenant replies come from anywhere.

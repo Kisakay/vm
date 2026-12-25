@@ -628,6 +628,83 @@ pub fn nic_xml(network: &str, mac: &str, filter_ip: Option<&str>) -> String {
     format!("<interface type='network'><source network='{network}'/><mac address='{mac}'/><model type='virtio'/>{filter}</interface>")
 }
 
+
+/// Number of leases dnsmasq may hand out on a libvirt network: libvirt sets
+/// `dhcp-lease-max` to the total size of the dynamic ranges, the `<host>`
+/// reservations do NOT count (bridge_driver.c, networkDnsmasqConfDHCP).
+pub fn lease_capacity(ranges: &[(u32, u32)]) -> u64 {
+    ranges.iter().map(|(a, b)| u64::from(b.saturating_sub(*a)) + 1).sum()
+}
+
+/// Refusal when the network cannot lease one more reserved address: with a
+/// one-address range, the first tenant takes the only lease and every other
+/// one gets `DHCPNAK … no leases left` despite its reservation (incident
+/// 2026-12-25). `extra` = reservations this operation adds.
+pub fn lease_shortage(network: &str, subnet: &Subnet, net: &NetXml, extra: usize) -> Option<String> {
+    let macs: HashSet<&str> = net.hosts.iter().map(|h| h.mac.as_str()).collect();
+    let needed = (macs.len() + extra) as u64;
+    let cap = lease_capacity(&net.ranges);
+    if cap >= needed {
+        return None;
+    }
+    let b = subnet.broadcast();
+    let (lo, hi) = (Ipv4Addr::from(b.saturating_sub(55)), Ipv4Addr::from(b.saturating_sub(5)));
+    Some(format!(
+        "libvirt network '{network}' can lease only {cap} address(es) at a time (dnsmasq dhcp-lease-max = size of its DHCP ranges; reservations do not count) and {needed} VM(s) would need one: the guest would get no address. Widen the range on the node first, e.g. virsh net-update {network} add ip-dhcp-range \"<range start='{lo}' end='{hi}'/>\" --live --config"
+    ))
+}
+
+/// Full `<interface …>…</interface>` element of the NIC with `mac` in a
+/// domain XML.
+pub fn dom_nic_block(xml: &str, mac: &str) -> Option<String> {
+    let want = mac.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(i) = xml[from..].find("<interface") {
+        let s = from + i;
+        let e = xml[s..].find("</interface>").map(|j| s + j + "</interface>".len())?;
+        let block = &xml[s..e];
+        if block.to_ascii_lowercase().contains(&format!("address='{want}'")) || block.to_ascii_lowercase().contains(&format!("address=\"{want}\"")) {
+            return Some(block.to_string());
+        }
+        from = e;
+    }
+    None
+}
+
+/// The `<address type='pci' …/>` tag of an interface element.
+pub fn pci_address_tag(block: &str) -> Option<String> {
+    for (s, e) in find_tags(block, "address") {
+        let tag = &block[s..e];
+        if attr_of(tag, "type") == Some("pci") {
+            let t = tag.trim_end_matches('>').trim_end_matches('/').trim_end();
+            return Some(format!("{t}/>"));
+        }
+    }
+    None
+}
+
+/// An interface element made re-attachable: runtime-only children
+/// (`<target dev='vnetN'/>`, `<alias/>`) removed.
+pub fn reattachable_nic(block: &str) -> String {
+    let mut out = String::new();
+    for line in block.split_inclusive('>') {
+        let l = line.trim_start();
+        if l.starts_with("<target ") || l.starts_with("<alias ") {
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// `nic_xml` at a given PCI address (the slot of the NIC it replaces).
+pub fn nic_xml_at(network: &str, mac: &str, filter_ip: Option<&str>, address: Option<&str>) -> String {
+    let x = nic_xml(network, mac, filter_ip);
+    match address {
+        Some(a) => x.replacen("</interface>", &format!("{a}</interface>"), 1),
+        None => x,
+    }
+}
 /// `virsh attach-device|detach-interface` flags for a persistent change,
 /// applied live too when the domain runs.
 pub fn persist_flags(live: bool) -> Vec<&'static str> {
@@ -776,6 +853,9 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
     let mut used: HashSet<u32> = d.edge_internals(&e.id)?.iter().filter_map(|s| parse_ipv4(s)).map(u32::from).collect();
     used.extend(net.hosts.iter().filter(|h| h.mac != mac).filter_map(|h| parse_ipv4(&h.ip)).map(u32::from));
     let own = net.hosts.iter().find(|h| h.mac == mac).cloned();
+    if let Some(why) = lease_shortage(&e.network, &sn, &net, usize::from(own.is_none())) {
+        return Err(bad(why, 409));
+    }
     let internal: Ipv4Addr = match (&opts.internal, &own) {
         (Some(want), _) => {
             let a = parse_ipv4(want).ok_or_else(|| bad("invalid internal address", 400))?;
@@ -810,10 +890,29 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
     }
     let mut out = AssignOutcome { address: ip.address.clone(), internal: internal_s.clone(), mac: mac.clone(), nic_added: existing.is_none(), live, ..Default::default() };
 
+    // Dedicated mode with exactly one NIC on `default`: the edge NIC takes its
+    // PCI slot (detach first, then attach at that address). The guest sees
+    // the same interface name (ens3, enp1s0…) and its existing DHCP config
+    // brings it up; a NIC hot-plugged at a new slot gets a new name (ens7)
+    // that the guest never configures (incident 2026-12-25).
+    let defaults: Vec<&DomIf> = ifaces.iter().filter(|i| i.kind == "network" && i.source == "default").collect();
+    let swap: Option<(String, String, String)> = if opts.dedicated && existing.is_none() && defaults.len() == 1 {
+        let x = virsh(hv, &["dumpxml", vm]).await;
+        let old = defaults[0].mac.clone();
+        if x.ok() { dom_nic_block(&x.out, &old).and_then(|b| pci_address_tag(&b).map(|a| (old, reattachable_nic(&b), a))) } else { None }
+    } else {
+        None
+    };
+
     // Node: DHCP reservation, then the NIC. Undo in reverse on failure.
     let host = dhcp_host_xml(&mac, &internal_s);
     let added_host = own.is_none();
     let node_ops = async {
+        let undo_host = || async {
+            if added_host {
+                let _ = virsh(hv, &net_update_args(&e.network, false, &host, true).iter().map(String::as_str).collect::<Vec<_>>()).await;
+            }
+        };
         if added_host {
             let r = virsh(hv, &net_update_args(&e.network, true, &host, true).iter().map(String::as_str).collect::<Vec<_>>()).await;
             if !r.ok() {
@@ -821,16 +920,32 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
             }
         }
         if existing.is_none() {
+            if let Some((old, _, _)) = &swap {
+                let mut args = vec!["detach-interface", vm, "network", "--mac", old.as_str()];
+                args.extend(persist_flags(live));
+                let r = virsh(hv, &args).await;
+                if !r.ok() {
+                    undo_host().await;
+                    return Err(err_of(&r, &format!("detach NIC {old} on default")));
+                }
+            }
             let anti = has_clean_traffic(hv).await;
-            let x = TmpXml::new(&nic_xml(&e.network, &mac, anti.then_some(internal_s.as_str())))?;
+            let x = TmpXml::new(&nic_xml_at(&e.network, &mac, anti.then_some(internal_s.as_str()), swap.as_ref().map(|s| s.2.as_str())))?;
             let path = x.path();
             let mut args = vec!["attach-device", vm, path.as_str()];
             args.extend(persist_flags(live));
             let r = virsh(hv, &args).await;
             if !r.ok() {
-                if added_host {
-                    let _ = virsh(hv, &net_update_args(&e.network, false, &host, true).iter().map(String::as_str).collect::<Vec<_>>()).await;
+                // Put the default NIC back where it was before reporting.
+                if let Some((_, block, _)) = &swap
+                    && let Ok(back) = TmpXml::new(block)
+                {
+                    let p = back.path();
+                    let mut a = vec!["attach-device", vm, p.as_str()];
+                    a.extend(persist_flags(live));
+                    let _ = virsh(hv, &a).await;
                 }
+                undo_host().await;
                 return Err(err_of(&r, "NIC attach (attach-device)"));
             }
             return Ok(anti);
@@ -847,7 +962,7 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
     if existing.is_some() {
         out.warnings.push(format!("the VM already had a NIC on {} (kept as is, no anti-spoofing filter added by KisaVM)", e.network));
     }
-    if live && existing.is_none() {
+    if live && existing.is_none() && swap.is_none() {
         out.warnings.push("the NIC was hot-plugged: the guest must bring it up with DHCP (or reboot)".into());
     }
     if live && added_host && existing.is_some() {
@@ -856,8 +971,9 @@ pub async fn assign(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow, vm: &str, op
 
     // Dedicated: drop the NIC(s) on `default` (best effort, reported).
     if opts.dedicated {
-        let mut detached = 0;
-        for i in ifaces.iter().filter(|i| i.kind == "network" && i.source == "default") {
+        // The default NIC whose slot the edge NIC took is already gone.
+        let mut detached = usize::from(swap.is_some());
+        for i in ifaces.iter().filter(|i| i.kind == "network" && i.source == "default" && swap.as_ref().is_none_or(|s| s.0 != i.mac)) {
             let mut args = vec!["detach-interface", vm, "network", "--mac", i.mac.as_str()];
             args.extend(persist_flags(live));
             let r = virsh(hv, &args).await;
@@ -926,6 +1042,9 @@ pub async fn reserve_for_pending(d: &Db, hv: &Hv, e: &EdgeRow, ip: &PublicIpRow,
         return Err(bad(format!("libvirt network '{}' is not active on node {}: start it first", e.network, hv.name), 409));
     }
     let net = node_network(hv, e).await.map_err(|x| bad(x, 400))?;
+    if let Some(why) = lease_shortage(&e.network, &sn, &net, 1) {
+        return Err(bad(why, 409));
+    }
     let taken: HashSet<&str> = net.hosts.iter().map(|h| h.mac.as_str()).collect();
     let mut mac = random_mac();
     while taken.contains(mac.as_str()) {
@@ -1038,6 +1157,52 @@ pub async fn release(d: &Db, e: &EdgeRow, ip: &PublicIpRow, force: bool, vm_gone
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn netxml(ranges: &[(&str, &str)], hosts: &[(&str, &str)]) -> NetXml {
+        NetXml {
+            bridge: None,
+            ip: None,
+            ranges: ranges.iter().map(|(a, b)| (u32::from(parse_ipv4(a).unwrap()), u32::from(parse_ipv4(b).unwrap()))).collect(),
+            hosts: hosts.iter().map(|(m, i)| DhcpHost { mac: m.to_string(), ip: i.to_string() }).collect(),
+        }
+    }
+
+    #[test]
+    fn lease_capacity_is_the_range_size() {
+        let sn = Subnet::parse("10.99.1.0/24").unwrap();
+        // Incident 2026-12-25: one-address range, one tenant already leased.
+        let one = netxml(&[("10.99.1.2", "10.99.1.2")], &[("52:54:00:00:00:02", "10.99.1.2")]);
+        assert_eq!(lease_capacity(&one.ranges), 1);
+        let why = lease_shortage("pub-m", &sn, &one, 1).expect("second tenant refused");
+        assert!(why.contains("can lease only 1") && why.contains("2 VM(s)"), "{why}");
+        assert!(why.contains("virsh net-update pub-m add ip-dhcp-range \"<range start='10.99.1.200' end='10.99.1.250'/>\" --live --config"), "{why}");
+        // Re-assigning a VM that already has its reservation adds nothing.
+        assert!(lease_shortage("pub-m", &sn, &one, 0).is_none());
+        let wide = netxml(&[("10.99.1.2", "10.99.1.2"), ("10.99.1.200", "10.99.1.250")], &[("52:54:00:00:00:02", "10.99.1.2")]);
+        assert_eq!(lease_capacity(&wide.ranges), 52);
+        assert!(lease_shortage("pub-m", &sn, &wide, 1).is_none());
+        // No range at all: nothing can be leased.
+        assert!(lease_shortage("pub-m", &sn, &netxml(&[], &[]), 1).is_some());
+    }
+
+    #[test]
+    fn nic_pci_slot_reuse() {
+        let xml = "<domain><devices>\
+<interface type='network'>\n  <mac address='52:54:00:0B:ED:DF'/>\n  <source network='default'/>\n  <target dev='vnet8'/>\n  <model type='virtio'/>\n  <alias name='net0'/>\n  <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0'/>\n</interface>\
+<interface type='network'><mac address='52:54:00:aa:bb:cc'/><source network='pub-m'/></interface>\
+</devices></domain>";
+        let b = dom_nic_block(xml, "52:54:00:0b:ed:df").expect("found case-insensitively");
+        assert!(b.starts_with("<interface") && b.ends_with("</interface>") && b.contains("default") && !b.contains("pub-m"));
+        assert_eq!(pci_address_tag(&b).as_deref(), Some("<address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0'/>"));
+        let r = reattachable_nic(&b);
+        assert!(!r.contains("vnet8") && !r.contains("alias") && r.contains("slot='0x03'") && r.contains("52:54:00:0B:ED:DF"), "{r}");
+        assert!(dom_nic_block(xml, "52:54:00:99:99:99").is_none());
+        assert!(pci_address_tag(&dom_nic_block(xml, "52:54:00:aa:bb:cc").unwrap()).is_none());
+        let n = nic_xml_at("pub-m", "52:54:00:10:53:92", Some("10.7.1.3"), Some("<address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0'/>"));
+        assert!(n.ends_with("<address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0'/></interface>"), "{n}");
+        assert!(n.contains("<parameter name='IP' value='10.7.1.3'/>"));
+        assert_eq!(nic_xml_at("pub-m", "m", None, None), nic_xml("pub-m", "m", None));
+    }
 
     fn edge() -> EdgeRow {
         EdgeRow {

@@ -29,7 +29,7 @@ async fn e2e_public_ips() {
     }
     // rent-vm: stopped VM, one card on default.
     std::fs::write(st.join("doms/rent-vm"), "").unwrap();
-    std::fs::write(st.join("ifaces/rent-vm"), "network default 52:54:00:11:22:33\n").unwrap();
+    std::fs::write(st.join("ifaces/rent-vm"), "network default 52:54:00:11:22:33 0x03\n").unwrap();
     // legacy-vm: configured by hand (already on pub-m, reservation 10.99.1.2), running.
     std::fs::write(st.join("doms/legacy-vm"), "").unwrap();
     std::fs::write(st.join("running/legacy-vm"), "").unwrap();
@@ -100,6 +100,13 @@ async fn e2e_public_ips() {
     c.ok(r["ok"] != true, "hostile VM name → 400");
     let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"rent-vm","internal":"10.99.1.1"}))).await;
     c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("not a host address"), "internal address = gateway → 400");
+    // One-address DHCP range (dhcp-lease-max = 1, already used by legacy-vm): refused before any change.
+    std::fs::write(st.join("net-range-small"), "").unwrap();
+    let hosts0 = read(st.join("nethosts"));
+    let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"rent-vm","dedicated":true}))).await;
+    std::fs::remove_file(st.join("net-range-small")).unwrap();
+    c.ok(r["ok"] != true && r["error"].as_str().unwrap_or("").contains("can lease only 1") && r["error"].as_str().unwrap_or("").contains("virsh net-update pub-m add ip-dhcp-range"), format!("DHCP range too small → refused with the fix {r}"));
+    c.ok(read(st.join("nethosts")) == hosts0 && read(st.join("ifaces/rent-vm")).contains("default"), "range too small: nothing changed on the node");
     let r = srv.k("POST", "/api/public-ips/11.22.33.34/assign", Some(json!({"vm":"rent-vm","dedicated":true}))).await;
     c.ok(r["ok"] == true, format!("assignment {r}"));
     let a = &r["assignment"];
@@ -110,6 +117,11 @@ async fn e2e_public_ips() {
     let ifs = read(st.join("ifaces/rent-vm"));
     c.ok(ifs.contains(&format!("network pub-m {mac}")) && !ifs.contains("default"), "pub-m card present, default card removed");
     c.ok(read(st.join("nic-rent-vm.xml")).contains("<filterref filter='clean-traffic'><parameter name='IP' value='10.99.1.3'/>"), "card XML: anti-spoofing on the internal IP");
+    c.ok(read(st.join("nic-rent-vm.xml")).contains("slot='0x03'"), "edge card at the PCI slot of the removed default card (same guest interface name)");
+    let cl: Vec<String> = read(st.join("calls.log")).lines().map(str::to_string).collect();
+    let det = cl.iter().position(|l| l.starts_with("detach-interface rent-vm network --mac 52:54:00:11:22:33"));
+    let att = cl.iter().rposition(|l| l.starts_with("attach-device rent-vm"));
+    c.ok(matches!((det, att), (Some(d), Some(a)) if d < a), "default card detached before the edge card is attached at its slot");
     let calls = read(st.join("calls.log"));
     c.ok(calls.contains("--config") && !calls.lines().any(|l| l.starts_with("attach-device") && l.contains("--live")), "VM stopped: persistent change only");
     let s1 = state_json(&st);

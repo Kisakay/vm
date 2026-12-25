@@ -34,16 +34,17 @@ case "$1" in
   dumpxml)
     # Cards: full XML attached/updated (nic-<dom>-<mac>.xml), otherwise generic.
     dom_or_die "$2"; echo "<domain type='kvm'><name>$2</name><devices>"
-    [ -f "$ST/ifaces/$2" ] && while read -r t s m; do
+    [ -f "$ST/ifaces/$2" ] && while read -r t s m slot; do
+      addr=""; [ -n "$slot" ] && addr="<address type='pci' domain='0x0000' bus='0x00' slot='$slot' function='0x0'/>"
       if [ -f "$ST/nic-$2-$m.xml" ]; then cat "$ST/nic-$2-$m.xml"; echo
-      else echo "<interface type='$t'><mac address='$m'/><source $t='$s'/><model type='virtio'/></interface>"; fi
+      else echo "<interface type='$t'><mac address='$m'/><source $t='$s'/><target dev='vnet9'/><model type='virtio'/><alias name='net0'/>$addr</interface>"; fi
     done < "$ST/ifaces/$2"
     echo "</devices></domain>" ;;
   domiflist)
     dom_or_die "$2"
     echo " Interface   Type      Source    Model    MAC"
     echo "-------------------------------------------------"
-    [ -f "$ST/ifaces/$2" ] && while read -r t s m; do echo " -           $t   $s   virtio   $m"; done < "$ST/ifaces/$2"
+    [ -f "$ST/ifaces/$2" ] && while read -r t s m _slot; do echo " -           $t   $s   virtio   $m"; done < "$ST/ifaces/$2"
     exit 0 ;;
   net-info)
     [ -f "$ST/net-gone-$2" ] && { echo "error: network '$2' not found" >&2; exit 1; }
@@ -54,6 +55,8 @@ case "$1" in
     [ "$2" = "pub-m" ] || { echo "error: network '$2' not found" >&2; exit 1; }
     echo "<network><name>pub-m</name><forward mode='open'/><bridge name='virbr-pub' stp='on' delay='0'/><mtu size='1420'/>"
     echo "  <ip address='10.99.1.1' netmask='255.255.255.0'><dhcp><range start='10.99.1.2' end='10.99.1.2'/>"
+    # $ST/net-range-small: only that one-address range (dhcp-lease-max = 1).
+    [ -f "$ST/net-range-small" ] || echo "    <range start='10.99.1.200' end='10.99.1.250'/>"
     while read -r m i; do [ -n "$m" ] && echo "    <host mac='$m' ip='$i'/>"; done < "$ST/nethosts"
     echo "  </dhcp></ip></network>" ;;
   nwfilter-list) printf ' UUID                                  Name\n----\n 0a1b  clean-traffic\n 0a1c  no-ip-spoofing\n' ;;
@@ -73,12 +76,13 @@ case "$1" in
     cp "$3" "$ST/nic-$2.xml"
     mac=$(sed -n "s/.*mac address='\([^']*\)'.*/\1/p" "$3"); net=$(sed -n "s/.*source network='\([^']*\)'.*/\1/p" "$3")
     cp "$3" "$ST/nic-$2-$mac.xml"
-    echo "network $net $mac" >> "$ST/ifaces/$2" ;;
+    slot=$(sed -n "s/.*slot='\(0x[0-9a-f]*\)'.*/\1/p" "$3")
+    echo "network $net $mac $slot" >> "$ST/ifaces/$2" ;;
   update-device)
     # update-device DOM FILE --config [--live]: the card (same MAC) must exist.
     dom_or_die "$2"
     mac=$(sed -n "s/.*mac address='\([^']*\)'.*/\1/p" "$3")
-    grep -q " $mac\$" "$ST/ifaces/$2" || { echo "error: no interface with MAC $mac" >&2; exit 1; }
+    awk -v m="$mac" '$3==m{f=1} END{exit !f}' "$ST/ifaces/$2" || { echo "error: no interface with MAC $mac" >&2; exit 1; }
     cp "$3" "$ST/nic-$2-$mac.xml" ;;
   attach-interface)
     # attach-interface DOM network NET --model virtio --config [--live]
@@ -87,8 +91,8 @@ case "$1" in
   detach-interface)
     # detach-interface DOM network --mac M --config [--live]
     dom_or_die "$2"
-    grep -q " $5\$" "$ST/ifaces/$2" || { echo "error: no interface with MAC $5" >&2; exit 1; }
-    grep -v " $5\$" "$ST/ifaces/$2" > "$ST/ifaces/$2.t"; mv "$ST/ifaces/$2.t" "$ST/ifaces/$2" ;;
+    awk -v m="$5" '$3==m{f=1} END{exit !f}' "$ST/ifaces/$2" || { echo "error: no interface with MAC $5" >&2; exit 1; }
+    awk -v m="$5" '$3!=m' "$ST/ifaces/$2" > "$ST/ifaces/$2.t"; mv "$ST/ifaces/$2.t" "$ST/ifaces/$2" ;;
   destroy) exit 0 ;;
   vol-delete) echo "error: no storage vol" >&2; exit 1 ;;
   undefine)
