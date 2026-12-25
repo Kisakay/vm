@@ -88,8 +88,23 @@ pub fn s(v: &[&str]) -> Vec<String> {
 
 /// Directory holding per-node SSH keys.
 pub fn ssh_dir() -> String {
-    let f = if cfg().ssh_key_file.is_empty() { "/var/lib/kisavm/ssh/id_hv" } else { cfg().ssh_key_file.as_str() };
-    std::path::Path::new(f).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into())
+    let f = if cfg().ssh_key_file.is_empty() { default_ssh_key_file() } else { cfg().ssh_key_file.clone() };
+    std::path::Path::new(&f).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into())
+}
+
+#[cfg(not(test))]
+fn default_ssh_key_file() -> String {
+    "/var/lib/kisavm/ssh/id_hv".into()
+}
+
+/// Unit tests reach `reload_hvs` (node routes, onboarding) without
+/// `SSH_KEY_FILE`: the production directory would get their `hv.conf` and
+/// lose its ControlMaster sockets. The nightly suite runs as root on the
+/// panel host, so it emptied the live `hv.conf` and every node added from
+/// the panel failed host key verification (2026-12-25).
+#[cfg(test)]
+fn default_ssh_key_file() -> String {
+    std::env::temp_dir().join(format!("kisavm-unit-ssh-{}", std::process::id())).join("id_hv").to_string_lossy().into_owned()
 }
 
 /// Node SSH private key: historic `id_hv` for legacy, `hv-<id>` otherwise.
@@ -287,6 +302,14 @@ mod tests {
         assert_eq!(host_of_uri("qemu+ssh://u@[fd00::1]:22/system").as_deref(), Some("fd00::1"));
         assert_eq!(host_of_uri("qemu:///system"), None);
         assert_eq!(host_of_uri("garbage"), None);
+    }
+
+    #[test]
+    fn unit_tests_never_use_the_production_ssh_dir() {
+        if cfg().ssh_key_file.is_empty() {
+            assert!(!ssh_dir().starts_with("/var/lib/kisavm"), "{}", ssh_dir());
+            assert!(ssh_dir().starts_with(&*std::env::temp_dir().to_string_lossy()));
+        }
     }
 
     #[test]
