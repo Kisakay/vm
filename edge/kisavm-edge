@@ -253,13 +253,26 @@ render_nft() {
 	while read -r _p _i; do
 		printf '\t\tiifname "%s" ip daddr %s dnat to %s\n' "$_o" "$_p" "$_i"
 	done <"$1/maps"
+	# Hairpin: a tenant reaching a public address of this relay (its own,
+	# or another tenant's) came in on the tunnel and was dropped as traffic
+	# to the relay itself.
+	while read -r _p _i; do
+		printf '\t\tiifname "%s" ip saddr %s ip daddr %s dnat to %s\n' "$_w" "$_s" "$_p" "$_i"
+	done <"$1/maps"
 	printf '\t}\n\n'
 	printf '\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat - 10; policy accept;\n'
 	while read -r _p _i; do
 		printf '\t\toifname "%s" ip saddr %s snat to %s\n' "$_o" "$_i" "$_p"
 	done <"$1/maps"
+	# Hairpin: the target sees the caller's public address and answers
+	# through the relay (conntrack undoes both translations).
+	while read -r _p _i; do
+		printf '\t\toifname "%s" ip saddr %s ct status dnat snat to %s\n' "$_w" "$_i" "$_p"
+	done <"$1/maps"
 	printf '\t}\n\n'
 	printf '\tchain forward {\n\t\ttype filter hook forward priority filter - 10; policy accept;\n'
+	printf '\t\t# hairpin: tenant to a public address of the relay, DNATed above\n'
+	printf '\t\tiifname "%s" ip saddr %s oifname "%s" ct status dnat ip daddr @mapped accept\n' "$_w" "$_s" "$_w"
 	printf '\t\t# tenants: out only through %s, only from an assigned address\n' "$_o"
 	printf '\t\tiifname "%s" ip saddr %s oifname "%s" ip saddr @mapped accept\n' "$_w" "$_s" "$_o"
 	printf '\t\tiifname "%s" ip saddr %s drop\n' "$_w" "$_s"

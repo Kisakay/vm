@@ -16,6 +16,8 @@ table ip kisavm_pubip {
 
 	chain forward {
 		type filter hook forward priority filter - 10; policy accept;
+		# hairpin: tenant to a public address of the relay, DNATed above
+		iifname "wg0" ip saddr 10.99.1.0/24 oifname "wg0" ct status dnat ip daddr @mapped accept
 		# tenants: out only through ens3, only from an assigned address
 		iifname "wg0" ip saddr 10.99.1.0/24 oifname "ens3" ip saddr @mapped accept
 		iifname "wg0" ip saddr 10.99.1.0/24 drop
