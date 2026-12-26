@@ -332,6 +332,21 @@ pub fn selected_config(cfg: &serde_json::Map<String, Value>) -> serde_json::Map<
 }
 
 /// One element of the `incus list` array (None for VMs / foreign names).
+/// Interface names of the container's `nic` devices (`name`, else the key).
+fn nic_names(devices: Option<&serde_json::Map<String, Value>>) -> std::collections::HashSet<String> {
+    devices
+        .into_iter()
+        .flatten()
+        .filter(|(_, d)| d.get("type").and_then(Value::as_str) == Some("nic"))
+        .map(|(k, d)| d.get("name").and_then(Value::as_str).unwrap_or(k).to_string())
+        .collect()
+}
+
+/// Interfaces a guest creates itself (used when the NIC devices are unknown).
+fn guest_made_iface(name: &str) -> bool {
+    ["docker", "br-", "veth", "tailscale", "tun", "tap", "wg", "virbr", "lxcbr", "cni", "flannel", "zt"].iter().any(|p| name.starts_with(p))
+}
+
 pub fn parse_instance(v: &Value) -> Option<CtInfo> {
     let id = v.get("name").and_then(Value::as_str)?.to_string();
     if !is_ct_id(&id) {
@@ -373,8 +388,16 @@ pub fn parse_instance(v: &Value) -> Option<CtInfo> {
         if let Some(net) = st.get("network").and_then(Value::as_object) {
             let mut ifs: Vec<(&String, &Value)> = net.iter().collect();
             ifs.sort_by(|a, b| a.0.cmp(b.0));
+            // Only the NICs Incus gave the container: a tenant's docker0,
+            // tailscale0 or wg0 are inside it, and their addresses showed up
+            // as the container's IPs and their traffic in its counters
+            // (counted twice for docker: veth + bridge).
+            let nics = nic_names(devices);
             for (name, nic) in ifs {
                 if name == "lo" || nic.get("type").and_then(Value::as_str) == Some("loopback") {
+                    continue;
+                }
+                if !nics.is_empty() && !nics.contains(name.as_str()) || nics.is_empty() && guest_made_iface(name) {
                     continue;
                 }
                 if let Some(c) = nic.get("counters") {
@@ -731,6 +754,20 @@ incus_memory_RSS_bytes{name=\"web\",project=\"default\",type=\"container\"} 1\n"
         assert_eq!(j["usage"]["procs"], 23);
         assert!(j["owner"].is_null() && j.get("owner").is_some());
         assert!(ct_json(web, "web-ct", None, "", None).get("owner").is_none(), "owner only for admins");
+    }
+
+    #[test]
+    fn only_incus_nics_count() {
+        let net = r#"{"eth0":{"type":"broadcast","counters":{"bytes_received":100,"bytes_sent":10},"addresses":[{"family":"inet","address":"10.42.0.5","scope":"global"}]},
+            "docker0":{"type":"broadcast","counters":{"bytes_received":5000,"bytes_sent":5000},"addresses":[{"family":"inet","address":"172.17.0.1","scope":"global"}]},
+            "tailscale0":{"type":"point-to-point","counters":{"bytes_received":7000,"bytes_sent":7000},"addresses":[{"family":"inet","address":"100.64.0.9","scope":"global"}]},
+            "lo":{"type":"loopback","counters":{"bytes_received":1,"bytes_sent":1},"addresses":[]}}"#;
+        let mk = |devices: &str| format!(r#"{{"name":"ct-aaaaaaaaaaaa","type":"container","status":"Running","expanded_config":{{}},"expanded_devices":{devices},"state":{{"status":"Running","network":{net}}}}}"#);
+        let with = parse_instance(&serde_json::from_str(&mk(r#"{"root":{"type":"disk","path":"/"},"eth0":{"type":"nic","network":"incusbr0"}}"#)).unwrap()).unwrap();
+        assert_eq!((with.ipv4.clone(), with.rx_bytes, with.tx_bytes), (vec!["10.42.0.5".to_string()], 100, 10));
+        // NIC devices unknown (inherited, not expanded): guest-made interfaces skipped by name.
+        let without = parse_instance(&serde_json::from_str(&mk(r#"{"root":{"type":"disk","path":"/"}}"#)).unwrap()).unwrap();
+        assert_eq!((without.ipv4, without.rx_bytes), (vec!["10.42.0.5".to_string()], 100));
     }
 
     #[test]

@@ -890,9 +890,12 @@ async fn vm_routes(c: &Ctx, seg0: &str, rest: &str) -> Handled {
                 c.audit("action", &t, &format!("{action} failed: {}", r.err));
                 return Err(bad(if r.err.is_empty() { format!("{action} failed") } else { r.err }, 500));
             }
-            c.audit("action", &t, &action);
-            notify("vm.action", json!({ "hv": hv.name, "vm": dname, "action": action }));
-            done(&json!({ "ok": true, "message": format!("{action} -> {dname}") }))
+            // shutdown/reboot only send the guest an ACPI request it may
+            // ignore (no agent, GRUB, Windows asking): the audit said done.
+            let requested = matches!(action.as_str(), "shutdown" | "reboot");
+            c.audit("action", &t, &if requested { format!("{action} requested (ACPI, the guest may ignore it)") } else { action.clone() });
+            notify("vm.action", json!({ "hv": hv.name, "vm": dname, "action": action, "requested": requested }));
+            done(&json!({ "ok": true, "message": if requested { format!("{action} requested -> {dname} (the guest decides)") } else { format!("{action} -> {dname}") } }))
         }
         ("/config", &Method::POST) => {
             let b = c.json().await?;

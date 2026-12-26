@@ -188,7 +188,11 @@ async fn dispatch(req: Request, peer: Option<std::net::IpAddr>) -> Response {
         if rel == "defaults.json" || rel == "mandatory.json" {
             return no_store(([(header::CONTENT_TYPE, "application/json")], "{}").into_response());
         }
-        return serve_file(Path::new(&c.novnc_dir), rel).await;
+        // The console token is in this page's URL: with `same-origin` every
+        // noVNC asset request carried it in its Referer (nginx access log).
+        let mut r = serve_file(Path::new(&c.novnc_dir), rel).await;
+        r.headers_mut().insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+        return r;
     }
     if let Some(rel) = p.strip_prefix("/spice/") {
         return serve_asset(public_sub("spice"), "spice/", rel).await;
